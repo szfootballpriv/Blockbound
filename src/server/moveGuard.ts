@@ -153,7 +153,7 @@ export class MoveGuard {
     return {
       speed: p.stats.speedFactor() * (soul && onSouls(this.world, p) ? soulFactor(soul) : 1), soul: soul > 0, strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
       grace: e.has('dolphins_grace'), feather: e.has('slow_falling'),
-      lift: e.has('levitation') ? e.get('levitation')!.amplifier + 1 : 0, wings: carries(p.inventory.armor[1]) && p.riding === null,
+      lift: e.has('levitation') ? e.get('levitation')!.amplifier + 1 : 0, wings: carries(p.inventory.armor[1]) && p.riding === null && !p.wingless,
     };
   }
 

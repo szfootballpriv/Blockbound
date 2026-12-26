@@ -359,7 +359,8 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
   - and in every mode but PvP Practice: a **border** (2000: nobody gets past
     2000 blocks from the middle, at any height and in every dimension) and
     **Combat Logging: Deadly** (for 15 seconds after a hit between players,
-    whoever leaves dies there).
+    whoever leaves dies there), and **Elytra in Combat: Not Allowed** (wings
+    stay shut in a fight between players and for 30 seconds after it).
 - **On the screen** (each can be hidden under Options): how long potion effects
   last, the durability of your armor on the left, the combat timer on the right.
   **Low Fire** makes the flames small when you burn.

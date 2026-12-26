@@ -48,6 +48,9 @@ export class Online {
   match: ArenaView | null = null;
   /** In a fight with a player: until when (performance.now), and with whom. */
   combat: { until: number; foe: string } | null = null;
+  /** Until when our wings stay shut because of a fight (0: they do not). */
+  wingless = 0;
+  onWings: (until: number) => void = () => undefined;
   onRules: (r: ServerRules) => void = () => undefined;
   onCombat: (c: { until: number; foe: string } | null) => void = () => undefined;
   lines: ChatLine[] = [];
@@ -238,7 +241,8 @@ export class Online {
       case 'rules': this.rules = n.rules; if (this.link) this.link.info.server.rules = n.rules; this.onRules(n.rules); this.onChange(); break;
       case 'match': this.match = n.view; this.onMatch(n.view); break;
       case 'combat': this.combat = n.seconds > 0 ? { until: performance.now() + n.seconds * 1000, foe: n.foe ?? '' } : null; this.onCombat(this.combat); break;
-      case 'left': this.combat = null; this.link = null; this.who = []; this.match = null; this.onLeft(n); break;
+      case 'wings': this.wingless = n.seconds > 0 ? performance.now() + n.seconds * 1000 : 0; this.onWings(this.wingless); break;
+      case 'left': this.combat = null; this.wingless = 0; this.link = null; this.who = []; this.match = null; this.onLeft(n); break;
     }
   }
 }

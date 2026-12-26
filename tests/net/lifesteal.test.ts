@@ -214,3 +214,39 @@ it('combat logging: leaving a fight is death; a broken line leaves the body stan
   expect(app.body(d).stats).toMatchObject({ dead: false, hearts: 8 });
   a.close(); d.close();
 }, 90_000);
+
+it('elytra not allowed in combat: wings shut at a blow, stay shut for 45 seconds after the last one, and rejoining does not open them', async () => {
+  const [a, b] = await two('Wing_1', 'Wing_2');
+  const s = await open(a, 'No wings', { mode: 'survival', pvp: true, elytraCombat: false, difficulty: 'peaceful' });
+  expect(s.rules).toMatchObject({ elytraCombat: false });
+  await a.join(s.id); await b.join(s.id);
+  await until(() => a.stats && b.stats);
+  const room = app.room(s.id), wear = (n: NetPlayer) => { app.body(n).inventory.armor[1] = { item: 'blockbound:elytra', count: 1 }; }, may = (n: NetPlayer) => { const p = app.body(n), was = p.onGround; p.onGround = false; const r = room.server.mayGlide(p); p.onGround = was; return r; };
+  wear(a); wear(b);
+  expect([may(a), may(b)]).toEqual([true, true]);
+  await hit(a, b);
+  await until(() => a.notice('wings').length && b.notice('wings').length, 2000, 'both to be told');
+  expect(b.notice('wings')[0].seconds).toBe(45);
+  expect(lines(b)).toContain('No elytra in combat, nor for 30 seconds after it.');
+  expect([may(a), may(b)]).toEqual([false, false]);
+  // (Combat logging is another rule, and off here.)
+  expect(b.notice('combat')).toHaveLength(0);
+  // Out and in again: still shut.
+  await b.leave(); await b.join(s.id);
+  await until(() => b.stats);
+  expect(may(b)).toBe(false);
+  expect(b.notice('wings').at(-1)!.seconds).toBeGreaterThan(20);
+  // The time is up.
+  for (const c of (room as unknown as { clipped: Map<string, { until: number }> }).clipped.values()) c.until = room.server.tickCount + 20;
+  await until(() => a.notice('wings').at(-1)!.seconds === 0 && b.notice('wings').at(-1)!.seconds === 0, 4000, 'the wings to open');
+  expect([may(a), may(b)]).toEqual([true, true]);
+  // Allowed again by the owner in the middle of a fight: at once.
+  await hit(a, b);
+  await until(() => !may(b));
+  await a.ask('editServer', { id: s.id, rules: { ...s.rules, elytraCombat: true } });
+  await until(() => may(b), 2000, 'the rule to be gone');
+  await hit(a, b);
+  await wait(300);
+  expect(may(b)).toBe(true);
+  a.close(); b.close();
+}, 40_000);

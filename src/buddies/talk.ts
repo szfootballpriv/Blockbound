@@ -176,7 +176,8 @@ function read(text: string, question: boolean): Order | null {
 
   const beast = first(BEASTS, words), it = thing(words);
   if (is(/\b(kill|attack|slay|murder|hunt|fight|destroy|get rid of|shoot|hit)\b/)) {
-    if (beast) return { do: 'hunt', mobs: beast.value, n: amount(words, beast.at) };
+    // ("The pigs": every one there is.)
+    if (beast) return { do: 'hunt', mobs: beast.value, n: amount(words, beast.at) ?? (is(/\b(all|every)\b|\bthe \w+(s|men|wolves)\b/) ? 99 : null) };
     if (is(/hunt/) && (!it || it.item === '#meal')) return { do: 'get', item: '#meal', n: it?.n ?? null };
     return { do: 'fight' };
   }

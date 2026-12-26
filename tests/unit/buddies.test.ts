@@ -15,6 +15,14 @@ describe('who comes along', () => {
     for (const b of c.crew.buddies) expect(Math.hypot(b.player.x - c.me.x, b.player.z - c.me.z)).toBeLessThan(7);
     expect(c.crew.add('Fourth')).toBe(false);
   });
+  it('what is said before all have come is heard by all', () => {
+    const c = company({ names: ['Max'] });
+    c.crew.add('Leo'); c.crew.add('Zoe');
+    c.crew.heard('everyone stay here');
+    c.run(80);
+    expect(c.crew.buddies.length).toBe(3);
+    expect(c.crew.buddies.map((b) => b.stance.kind)).toEqual(['stay', 'stay', 'stay']);
+  });
   it('a name is tidied, and nobody is called the same as another', () => {
     expect(tidyName('  <b>Bob</b> ', [])).toBe('bBobb');
     expect(tidyName('max', ['Max'])).toBe('max 2');

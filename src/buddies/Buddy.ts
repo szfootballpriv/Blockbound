@@ -166,7 +166,7 @@ export class Buddy {
   private act(): void {
     const { body, player: p } = this, st = p.stats;
     if (p.sleeping) { if (!this.job || this.queue.length) body.say({ t: 'leaveBed' }); else if (this.job.next().done) { this.job = null; this.order = null; } return; }
-    if (body.ticks % 40 === 0 && !body.creative) this.battle.dress();
+    if (body.ticks % 40 === 0 && !body.creative && !(this.order?.do === 'get' && !this.order.self) && this.order?.do !== 'give') this.battle.dress();
     if (this.reflex) { if (this.reflex.next().done) this.reflex = null; return; }
     if (!body.creative && body.burning && this.now('burn', 40)) {
       const f = footing(body.world, body.x, body.y, body.z, 5);
@@ -471,11 +471,10 @@ export class Buddy {
   }
 
   private *hunt(mobs: string[], n: number | null): Doing {
-    const { work } = this, name = MOBS[mobs[0] as MobType]?.displayName.toLowerCase() ?? mobs[0], many = n ?? (mobs.length > 8 ? 5 : 1);
+    const { work } = this, name = MOBS[mobs[0] as MobType]?.displayName.toLowerCase() ?? mobs[0], many = n ?? (mobs.length > 8 ? 5 : 1), all = n !== null && n >= 90;
     if (mobs[0] === 'ender_dragon' && !this.body.server.world.dimension.id.includes('end')) { this.say("the dragon is in the End. lead the way and i'm with you"); return false; }
     work.doing = `hunting ${mobs.length > 8 ? 'monsters' : `${name}s`}`;
-    let k = 0, last: Mob | null = null;
-    const ok = yield* work.hunt(mobs, () => { const m = work.findMob(mobs, 4); if (last && !alive(last)) { k++; last = null; } if (m) last = m; return k >= many; }, many);
+    const ok = yield* work.hunt(mobs, () => work.kills >= many || (all && work.kills > 0 && !work.findMob(mobs, 40)), many), k = work.kills;
     this.say(ok || k ? any([`done, killed ${max(k, 1)}`, 'got it', 'dealt with']) : `${work.why || `i can't find a ${name}`}`);
     return ok;
   }

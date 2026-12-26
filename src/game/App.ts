@@ -494,6 +494,7 @@ export class App {
     };
     o.onRules = (r) => { const g = this.game; if (!g?.link) return; g.setBorder(r.border); this.hud.setHardcore(this.oneLife(g)); };
     o.onCombat = (c) => { if (this.game?.link) this.hud.setCombat(c); };
+    o.onWings = (until) => { const g = this.game; if (g?.link) { g.wingless = until; this.hud.setWingless(until); } };
     o.onMatch = (v) => this.matchHud.setVisible(!!v && !!this.game?.link);
     o.onLeft = (n) => {
       const g = this.game, id = g?.link?.info.server.id;
@@ -663,6 +664,10 @@ export class App {
       if (link) game.setBorder(this.online.rules?.border);
       this.hud.setHardcore(this.oneLife(game));
       this.hud.setCombat(link ? this.online.combat : null);
+      game.wingless = link ? this.online.wingless : 0;
+      this.hud.setWingless(game.wingless);
+      let told = 0;
+      game.onWingless = (s) => { const now = performance.now(); if (now - told > 3000) { told = now; this.hud.toast(`No elytra in combat: ${Math.ceil(s)} s left.`); } };
       this.hud.setBoss(game.boss);
       this.applyGameMode();
       this.hud.setVisible(true);

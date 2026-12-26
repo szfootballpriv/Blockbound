@@ -89,6 +89,8 @@ export const SERVER_MODES = ['survival', 'lifesteal', 'hardcore', 'creative', 'a
 export const HEARTS = 10, MAX_HEARTS = 20;
 /** How long a hit between players keeps both of them from leaving, in seconds. */
 export const COMBAT_SECONDS = 15;
+/** Where elytra are not allowed in combat: for how long after it they stay shut. */
+export const WINGS_SECONDS = 30;
 /** How far from the middle a border can lie. */
 export const BORDER = { min: 16, max: 1_000_000 } as const;
 /** The most a mace limit can be. */
@@ -104,6 +106,8 @@ export interface ServerRules {
   border?: number;
   /** Whoever leaves within COMBAT_SECONDS of a fight with a player dies there. */
   combatLog?: boolean;
+  /** False: nobody glides on an elytra in combat with a player, nor for WINGS_SECONDS after it. */
+  elytraCombat?: boolean;
   /** After so many maces are crafted, no more can be (not there: as many as anyone likes). */
   maces?: number;
   /** Who may use a command, where the owner wants it another way than it comes. */
@@ -178,6 +182,8 @@ export type Notice =
   | { n: 'rules'; rules: ServerRules }
   /** In a fight with a player: seconds until they may leave without dying for it (0: from now on). */
   | { n: 'combat'; seconds: number; foe?: string }
+  /** No elytra for so long because of a fight (0: they open again). */
+  | { n: 'wings'; seconds: number }
   /** How the fight in the arena stands; null when there is none. */
   | { n: 'match'; view: ArenaView | null }
   | { n: 'who'; players: { username: string; tag: string; role: Role; ping: number }[] };

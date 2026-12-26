@@ -46,6 +46,8 @@ export class Crew {
   readonly sites: Site[] = [];
   /** Those who are to come as soon as there is ground to stand on. */
   private readonly coming: SavedBuddy[] = [];
+  /** Said to them before all had come. */
+  private readonly unheard: string[] = [];
   private question: { by: Buddy; until: number; yes(): void; no(): void } | null = null;
   private last: { buddy: Buddy; tick: number } | null = null;
   private readonly later: { tick: number; run(): void }[] = [];
@@ -159,6 +161,7 @@ export class Crew {
     this.ticks++;
     const main = this.dims.main.server;
     if (this.ticks % 10 === 0) this.arrive();
+    if (!this.coming.length && this.unheard.length) for (const t of this.unheard.splice(0)) this.heard(t);
     for (let i = 0; i < this.later.length; i++) if (this.later[i].tick <= this.ticks) this.later.splice(i--, 1)[0].run();
     if (this.question && this.question.until < this.ticks) this.question = null;
     if (!this.buddies.length) return;
@@ -249,7 +252,9 @@ export class Crew {
   /** The player wrote something. */
   heard(text: string): void {
     const h = hear(text, this.buddies.map((b) => b.name)), all = [...this.buddies];
-    if (!all.length) { this.tell([{ s: this.coming.length ? 'They are on their way' : 'Nobody is here to answer. Bots can be added in the game menu.', c: '#aaaaaa' }]); return; }
+    // What is said while somebody is still on the way waits until all are there to hear it.
+    if (this.coming.length) { if (!all.length && !this.unheard.length) this.tell([{ s: 'They are on their way', c: '#aaaaaa' }]); if (this.unheard.length < 8) this.unheard.push(text); return; }
+    if (!all.length) { this.tell([{ s: 'Nobody is here to answer. Bots can be added in the game menu.', c: '#aaaaaa' }]); return; }
     const o = this.owner, by = (l: Buddy[]) => [...l].sort((a, b) => this.far(a) - this.far(b)), named = h.to && h.to !== 'all' ? all.filter((b) => (h.to as string[]).includes(b.name)) : null;
     const recent = this.last && this.ticks - this.last.tick < 500 && all.includes(this.last.buddy) ? this.last.buddy : null, one = named?.[0] ?? recent ?? by(all)[0];
     if (!o) return;

@@ -8,7 +8,7 @@ import type { Dimensions } from '../server/Dimensions';
 import type { GameServer, ServerPlayer } from '../server/GameServer';
 import * as B from '../world/blocks';
 import type { World } from '../world/World';
-import { BAD, CLIMB, Clock, DOOR, FREE, FULL, HOT, LOW, NATURAL, WATER, WAY, findRoute, standable, type Able, type Goal, type Step } from './route';
+import { BAD, CLIMB, Clock, DOOR, EDGE, FREE, FULL, HOT, LOW, NATURAL, WATER, WAY, findRoute, standable, type Able, type Goal, type Step } from './route';
 
 /** Something that takes a while: it gives way at the end of every tick, and says at last whether it worked. */
 export type Doing<T = boolean> = Generator<void, T>;
@@ -302,8 +302,55 @@ export class Body {
         return t;
       },
       blocks: o.build === false ? 0 : this.creative ? 64 : min(64, RUBBLE.reduce((n, i) => n + this.count(i), 0)),
-      fall: o.fall ?? (this.player.stats.health > 12 ? 4 : 3), fly: this.creative && this.physics.flying, shun: o.shun,
+      fall: o.fall ?? (this.player.stats.health > 12 ? 4 : 3), fly: this.creative && this.physics.flying, shun: this.creative ? o.shun : this.wary(o.shun),
     };
+  }
+  /** Whom it means to go up to, however dangerous. */
+  prey: number | null = null;
+  /** What a careful player keeps clear of: beasts that could kill it, monsters, lava, and the edges of deep holes. */
+  private wary(also?: Able['shun']): NonNullable<Able['shun']> {
+    const w = this.world, foes: [number, number, number, number, number][] = [];
+    for (const m of this.server.mobs.mobs.values()) {
+      if (!m.alive || m.removed || m.id === this.prey || m.lifeless || abs(m.x - this.x) > 48 || abs(m.z - this.z) > 48) continue;
+      if (m.def.wild && m.def.attack >= 4 && !m.baby) foes.push([m.x, m.y, m.z, /lion|tiger|leopard|bear|crocodile|hippo|gorilla|shark/.test(m.type) ? 12 : 6, 9]);
+      else if (m.type === 'warden') foes.push([m.x, m.y, m.z, 20, 20]);
+      else if (m.def.category === 'monster' && m.type !== 'enderman' && m.type !== 'zombified_piglin') foes.push([m.x, m.y, m.z, 5, 3]);
+    }
+    return (x, y, z) => {
+      let c = also ? also(x, y, z) : 0;
+      for (const [fx, fy, fz, r, k] of foes) if (abs(y - fy) < 6) { const d = hypot(x + 0.5 - fx, z + 0.5 - fz); if (d < r) c += (r - d) * k; }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = WAY[w.getBlock(x + dx, y, z + dz)], b = WAY[w.getBlock(x + dx, y - 1, z + dz)];
+        if (a === BAD || b === BAD) c += 14;
+        else if (a === FREE && b === FREE) { let k = 2; while (k < 6 && WAY[w.getBlock(x + dx, y - k, z + dz)] === FREE) k++; const f = WAY[w.getBlock(x + dx, y - k, z + dz)]; if (f === BAD) c += 14; else if (k > 5) c += 4; }
+      }
+      return c;
+    };
+  }
+  /** Would it come down badly there: in lava or fire, or from too high? */
+  deadly(px: number, pz: number): boolean {
+    const w = this.world, x = floor(px), z = floor(pz);
+    for (let y = floor(this.y + 0.13), k = 0; k < 24; k++, y--) { const a = WAY[w.getBlock(x, y, z)]; if (a === BAD) return true; if (a === EDGE || a === WATER || a === CLIMB) return false; if (a !== FREE) return k > (this.player.stats.health > 12 ? 7 : 5); }
+    return true;
+  }
+  /** The last place it stood, to get back to when it is about to come down somewhere bad. */
+  private stood = { x: 0, z: 0 };
+  /** It means to jump over that. */
+  private bold = false;
+  /** Nobody who can play runs over an edge: on the ground hold back, in the air steer back. */
+  private mind(): void {
+    const p = this.physics, w = this.want;
+    if (this.creative || p.flying || p.inWater || p.climbing || this.bold || this.player.riding !== null) { this.stood = { x: p.x, z: p.z }; return; }
+    if (!p.onGround) { if (this.deadly(p.x, p.z)) { this.steer(this.stood.x - p.x, this.stood.z - p.z); w.sprint = false; } return; }
+    this.stood = { x: p.x, z: p.z };
+    const s = sin(this.yaw), c = cos(this.yaw), dx = -s * w.forward - c * w.strafe, dz = -c * w.forward + s * w.strafe, d = hypot(dx, dz);
+    if (d < 0.05 && hypot(p.vx, p.vz) < 0.05) return;
+    for (const k of w.jump ? [0.6, 1.2, 1.9] : [0.45, 0.9]) {
+      const x = p.x + p.vx * 2 + (d > 0.05 ? dx / d * k : 0), z = p.z + p.vz * 2 + (d > 0.05 ? dz / d * k : 0);
+      if (!this.deadly(x, z)) continue;
+      w.sneak = true; w.sprint = false; w.jump = false;
+      return;
+    }
   }
 
   /** Get there. */
@@ -400,9 +447,11 @@ export class Body {
       doors.push([dx, dy, dz]);
       yield;
     }
+    this.bold = s.how === 'jump';
     const sx = p.x, sz = p.z, last = !next, line = next && next.how === 'walk' && s.how === 'walk';
     let best = Infinity, stuck = 0;
     for (let i = 0; i < 160; i++) {
+      this.bold = s.how === 'jump';
       const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz);
       const near = d < (last ? 0.3 : line ? 0.55 : 0.36);
       const cell = floor(p.y + 0.13);
@@ -485,7 +534,7 @@ export class Body {
 
   // --- A tick ----------------------------------------------------------------------------
 
-  begin(): void { this.want = Body.still(); this.rested++; }
+  begin(): void { this.want = Body.still(); this.bold = false; this.rested++; }
 
   /** After all is decided: turn, move, and tell the server. */
   end(): void {
@@ -499,6 +548,7 @@ export class Body {
     // Nobody who can swim goes under without meaning to.
     if (p.inWater && !w.dive && (this.wetEyes || w.forward > 0)) w.jump = true;
     if (p.inLava) w.jump = true;
+    this.mind();
     if (pl.sleeping || pl.riding !== null) { this.say({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: true, flying: false, tp: this.teleportId }); return; }
     const slow = using ? 0.2 : 1, sprint = w.sprint && pl.stats.canSprint(this.creative) && !using, boots = this.inv.armor[3];
     const input: MoveInput = {

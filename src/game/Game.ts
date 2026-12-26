@@ -953,7 +953,19 @@ export class Game {
   /** The server sends us to another dimension: show nothing of this one any more, and wait for the ground over there. */
   private border = Infinity;
   /** How far the world goes (a server's rule), in whatever dimension. */
+  /** Wings stay shut until then (by performance.now()): the rule of a server after a fight. */
+  wingless = 0;
+  /** They tried to open them all the same. */
+  onWingless: (seconds: number) => void = () => undefined;
   setBorder(limit: number | undefined): void { this.border = this.world.border = limit ?? Infinity; }
+
+  private opens(): boolean {
+    if (!carries(this.inventory.armor?.[1])) return false;
+    const left = this.wingless - performance.now();
+    if (left <= 0) return true;
+    if (this.jumpQueued && !this.toggled && !this.physics.onGround && !this.physics.flying && !this.physics.inWater && this.state === 'playing') this.onWingless(left / 1000);
+    return false;
+  }
 
   private depart(id: string, x: number, y: number, z: number): void {
     const p = this.physics;
@@ -1734,7 +1746,7 @@ export class Game {
         sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, yaw: this.yaw,
         // (Any key, button or tap that jumps opens the wings: the press counts, not the holding.)
-        pitch: this.pitch, wings: carries(this.inventory.armor?.[1]), pressed: playing && this.jumpQueued && !this.toggled, rockets: this.boosts.length,
+        pitch: this.pitch, wings: this.opens(), pressed: playing && this.jumpQueued && !this.toggled, rockets: this.boosts.length,
         lift: this.effects.level('levitation'),
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),

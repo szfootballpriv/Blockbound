@@ -53,6 +53,8 @@ export class Worker {
   private readonly bad = new Map<string, number>();
   /** Until when it does not look for trees again. */
   private treeless = 0;
+  /** No meat about: not looked for again before this tick. */
+  private lean = 0;
   /** The tunnel it mines in. */
   private tunnel: { dx: number; dz: number; y: number } | null = null;
   private heading = Math.random() * PI * 2;
@@ -198,7 +200,8 @@ export class Worker {
       if (e.pickupDelay > 0 && least < 1.4) { yield; if (e.pickupDelay > 40) tried.add(e.id); continue; }
       const got = yield* me.go(near(e.x, e.y, e.z, 1), { dig: 'soft', tries: 2, most: 2500, until: () => e.removed });
       if (!got && !e.removed) { tried.add(e.id); continue; }
-      for (let i = 0; i < 14 && !e.removed; i++) { me.steer(e.x - me.x, e.z - me.z, min(1, hypot(e.x - me.x, e.z - me.z))); yield; }
+      // (Into the hole it lies in, if it lies in one: at its edge one only stands above it.)
+      for (let i = 0; i < 24 && !e.removed; i++) { const deep = e.y < me.y - 0.4, x = (deep ? floor(e.x) + 0.5 : e.x) - me.x, z = (deep ? floor(e.z) + 0.5 : e.z) - me.z; me.steer(x, z, min(1, hypot(x, z) * (deep ? 2 : 1))); yield; }
       if (!e.removed) tried.add(e.id);
     }
     return true;
@@ -530,6 +533,12 @@ export class Worker {
   }
   /** Fight one to the end. */
   *kill(m: Mob): Doing {
+    this.me.prey = m.id;
+    try { return yield* this.slay(m); } finally { this.me.prey = null; }
+  }
+  /** How many `hunt` has killed. */
+  kills = 0;
+  private *slay(m: Mob): Doing {
     const begin = this.me.ticks;
     while (alive(m) && this.me.ticks - begin < 2400) {
       if (!this.battle.fight(m)) { this.battle.rest(); this.avoid(m.id, 0, -1); return false; }
@@ -538,14 +547,15 @@ export class Worker {
     this.battle.rest();
     return !alive(m);
   }
-  *hunt(types: readonly string[], enough: () => boolean, most = 80): Doing {
-    let roams = 0;
+  *hunt(types: readonly string[], enough: () => boolean, most = 80, far = 8): Doing {
+    let roams = 0, since = this.me.ticks;
+    this.kills = 0;
     for (let k = 0; k < most && !enough();) {
       const m = this.findMob(types);
-      if (!m) { if (++roams > 8) { this.why = `I can't find a ${MOBS[types[0] as MobType]?.displayName.toLowerCase() ?? types[0]}`; return false; } yield* this.explore(); continue; }
+      if (!m) { if (++roams > far || this.me.ticks - since > 2400) { this.why = `I can't find a ${MOBS[types[0] as MobType]?.displayName.toLowerCase() ?? types[0]}`; return false; } yield* this.explore(); continue; }
       const { x, y, z } = m;
       if (hypot(x - this.me.x, z - this.me.z) > 12) yield* this.me.go(near(x, y, z, 6), { tries: 2, until: () => !alive(m) || hypot(m.x - x, m.z - z) > 10 });
-      if (yield* this.kill(m)) { k++; yield* this.wait(22); yield* this.collect(8); }
+      if (yield* this.kill(m)) { k++; this.kills++; since = this.me.ticks; yield* this.wait(22); yield* this.collect(8); }
     }
     return enough();
   }
@@ -575,10 +585,11 @@ export class Worker {
   // --- Giving and keeping -------------------------------------------------------------------
 
   /** Take somebody so many of what it has. */
-  *give(to: ServerPlayer, mark: (s: ItemStack) => boolean, n = Infinity, again = true): Doing<number> {
-    const { me } = this, close = again ? 2.5 : 0.6;
-    if (!(yield* me.go(near(to.x, to.y, to.z, again ? 2 : 0.7), { tries: 6, until: () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < close })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
-    if (!again) for (let i = 0; i < 20 && hypot(to.x - me.x, to.z - me.z) > 0.25; i++) { me.steer(to.x - me.x, to.z - me.z, min(1, hypot(to.x - me.x, to.z - me.z) * 2)); yield; }
+  *give(to: ServerPlayer, mark: (s: ItemStack) => boolean, n = Infinity, tries = 3): Doing<number> {
+    // On a level with them and in sight: out of a hole it would only hit the edge.
+    const { me } = this, first = tries === 3, close = first ? 2.5 : 0.6, there = () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < close && to.y - me.y < 0.6 && me.y - to.y < 2 && me.sees(to.x, to.y + 0.4, to.z);
+    if (!(yield* me.go(near(to.x, to.y, to.z, first ? 1.5 : 0.7), { tries: 6, until: there })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
+    if (!first) for (let i = 0; i < 20 && hypot(to.x - me.x, to.z - me.z) > 0.25; i++) { me.steer(to.x - me.x, to.z - me.z, min(1, hypot(to.x - me.x, to.z - me.z) * 2)); yield; }
     let given = 0;
     for (let i = 0; i < me.inv.slots.length && given < n; i++) {
       const s = me.inv.slots[i];
@@ -598,16 +609,16 @@ export class Worker {
     }
     // A step back, so as not to pick it up again itself; and a look whether it got there.
     if (given) yield* me.go(away(to.x, to.z, 4), { dig: 'none', tries: 1, most: 1500 });
-    if (given && again) {
+    if (given && tries > 1) {
       const lies = () => [...me.server.entities.items.values()].filter((e) => mark(e.stack) && hypot(e.x - to.x, e.y - to.y, e.z - to.z) < 5);
       for (let i = 0; i < 45 && lies().length; i++) yield;
       const l = lies();
       if (l.length && hypot(to.x - me.x, to.z - me.z) < 14 && to.inventory.roomFor(l[0].stack) > 0) {
         const had = me.count((s) => mark({ item: s, count: 1 }));
-        yield* this.collect(9, (e) => mark(e.stack), 100);
+        for (let i = 0; i < 3 && lies().length; i++) yield* this.collect(9, (e) => mark(e.stack), 100);
         const back = me.count((s) => mark({ item: s, count: 1 })) - had;
         // (Closer this time: right at the feet.)
-        if (back > 0) yield* this.give(to, mark, back, false);
+        if (back > 0) yield* this.give(to, mark, back, tries - 1);
       }
     }
     return given;
@@ -945,7 +956,7 @@ export class Worker {
     if (!tool('pickaxe', 1)) return get('stone_pickaxe', 1, 'making stone tools');
     if (!tool('sword', 1)) return get('stone_sword', 1, 'making a sword');
     if (!tool('axe', 1)) return get('stone_axe', 1, 'making an axe');
-    if (meals < 5) return { say: 'getting food', how: () => this.meals(6) };
+    if (meals < 5 && me.ticks > this.lean) return { say: 'getting food', how: () => this.meals(6) };
     if (c('torch') < 8) return get('torch', 16, 'making torches');
     const worn = (k: number) => me.inv.armor[k] !== null, iron = ['helmet', 'chestplate', 'leggings', 'boots'];
     // Iron all at once, for what is still to be made of it.
@@ -965,7 +976,7 @@ export class Worker {
   *meals(n: number): Doing {
     const { me } = this, raws = ['beef', 'porkchop', 'mutton', 'chicken'], count = () => raws.reduce((k, r) => k + me.count(`blockbound:${r}`), 0), cooked = () => raws.reduce((k, r) => k + me.count(`blockbound:cooked_${r}`), 0) + me.count('blockbound:bread');
     if (cooked() >= n) return true;
-    if (!(yield* this.hunt(['cow', 'pig', 'sheep', 'chicken'], () => count() + cooked() >= n, 12)) && !count()) return false;
+    if (!(yield* this.hunt(['cow', 'pig', 'sheep', 'chicken'], () => count() + cooked() >= n, 12)) && !count()) { this.lean = me.ticks + 6000; return cooked() > 0; }
     for (const r of raws) { const k = me.count(`blockbound:${r}`); if (k) yield* this.smelt(`blockbound:${r}`, `blockbound:cooked_${r}`, min(k, 32)); }
     return cooked() > 0;
   }

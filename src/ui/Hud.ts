@@ -3,7 +3,7 @@ import { loadedLook, type Hand, type InventorySnapshot, type ItemStack } from '.
 import { isSpent } from '../player/glide';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
-import { COMBAT_SECONDS } from '../net/wire';
+import { COMBAT_SECONDS, WINGS_SECONDS } from '../net/wire';
 import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
@@ -72,6 +72,7 @@ export class Hud {
       <div class="worn hidden" data-testid="armor-durability"></div>
       <div class="boss hidden" data-testid="boss-bar" role="meter" aria-valuemin="0" aria-valuemax="100"><span></span><i><b></b></i></div>
       <div class="combat hidden" data-testid="combat-timer" role="timer"><img alt="" src="${itemIcon('blockbound:iron_sword')}"><div><span>In combat</span><b></b></div><i></i></div>
+      <div class="combat wings hidden" data-testid="wings-timer" role="timer"><img alt="" src="${itemIcon('blockbound:elytra')}"><div><span>No elytra</span><b></b></div><i></i></div>
       <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
       <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
@@ -267,7 +268,7 @@ export class Hud {
 
   /** Per frame: animate the bars at 20 Hz (low-health jiggle, hunger shake, blinking). */
   update(now: number): void {
-    if (this.combat) this.drawCombat(now);
+    if (this.combat || this.wingless) this.drawCombat(now);
     if (!this.stats || this.creative) return;
     if (now - this.lastTickAt < 50) return;
     this.lastTickAt = now;
@@ -424,13 +425,21 @@ export class Hud {
   setCombat(c: { until: number; foe: string } | null): void { this.combat = c; this.drawCombat(performance.now()); }
   private combat: { until: number; foe: string } | null = null;
   private combatOn = true;
+  /** How long the wings stay shut after a fight (0: not at all). */
+  setWingless(until: number): void { this.wingless = until; this.drawCombat(performance.now()); }
+  private wingless = 0;
   private drawCombat(now: number): void {
-    const el = this.root.querySelector<HTMLElement>('.combat')!, left = this.combat ? (this.combat.until - now) / 1000 : 0, on = this.combatOn && left > 0;
+    this.drawTimer('.combat:not(.wings)', this.combat ? (this.combat.until - now) / 1000 : 0, COMBAT_SECONDS);
+    // (Only for who has wings to miss.)
+    this.drawTimer('.combat.wings', this.armorWorn[1]?.item === 'blockbound:elytra' ? (this.wingless - now) / 1000 : 0, COMBAT_SECONDS + WINGS_SECONDS);
+  }
+  private drawTimer(which: string, left: number, most: number): void {
+    const el = this.root.querySelector<HTMLElement>(which)!, on = this.combatOn && left > 0;
     if (el.classList.contains('hidden') === on) el.classList.toggle('hidden', !on);
     if (!on) return;
     const text = `${Math.ceil(left)}s`, b = el.querySelector('b')!;
     if (b.textContent !== text) b.textContent = text;
-    el.querySelector<HTMLElement>('i')!.style.transform = `scaleX(${Math.max(0, Math.min(1, left / COMBAT_SECONDS))})`;
+    el.querySelector<HTMLElement>('i')!.style.transform = `scaleX(${Math.max(0, Math.min(1, left / most))})`;
   }
 
   /** Low flames, times under the effects, and the armor on the left: as the player wants them. */

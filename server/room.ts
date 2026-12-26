@@ -1,5 +1,6 @@
 import { exploredBy } from '../src/world/gen/structures/index';
-import { COMBAT_SECONDS, FRAME_MOVES, FRAME_STEP, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules, type Unread } from '../src/net/wire';
+import { WINGS_SECONDS, COMBAT_SECONDS, FRAME_MOVES, FRAME_STEP, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules, type Unread } from '../src/net/wire';
+import { carries } from '../src/player/glide';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
 import { mortal } from '../src/game/protocol';
@@ -295,6 +296,7 @@ export class Room {
       this.server.commands.greet(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
+      this.clip(id);
       if (this.bound(id) > 0) this.host.notice(id, { n: 'combat', seconds: this.bound(id), foe: this.fights.get(id)!.foe });
       return { dimension: p.dimension, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
     } catch (e) {
@@ -394,6 +396,7 @@ export class Room {
     // For good in Hardcore, as in vanilla; elsewhere operators may change it while they play.
     for (const l of this.levels) l.server.difficultyLocked = r.mode === 'hardcore';
     if (!r.combatLog) for (const id of [...this.fights.keys()]) this.calm(id);
+    if (r.elytraCombat !== false) for (const id of [...this.clipped.keys()]) this.unclip(id);
     // Another mode: whoever was out is in again, and everyone has the hearts that go with it.
     if (other) for (const s of this.seats.values()) if (s.p) {
       if (this.set.get(s.p.id) === 'spectator') this.set.delete(s.p.id);
@@ -447,7 +450,14 @@ export class Room {
   /** Two players hurt each other: neither leaves for a while. */
   private fight(p: ServerPlayer, by: { id: string; name: string }): void {
     const other = this.seats.get(by.id)?.p;
-    if (!this.rules.combatLog || this.arena || !other || other === p || p.stats.dead) return;
+    if (this.arena || !other || other === p || p.stats.dead) return;
+    if (this.rules.elytraCombat === false) for (const [a, b] of [[p, other], [other, p]]) {
+      if (!mortal(a.gameMode) || a.stats.dead) continue;
+      if (!this.clipped.has(a.id) && carries(a.inventory.armor[1])) this.host.notice(a.id, { n: 'system', text: `No elytra in combat, nor for ${WINGS_SECONDS} seconds after it.`, kind: 'warn' });
+      this.clipped.set(a.id, { until: this.server.tickCount + (COMBAT_SECONDS + WINGS_SECONDS) * 20, foe: b.id });
+      this.clip(a.id);
+    }
+    if (!this.rules.combatLog) return;
     for (const [a, b] of [[p, other], [other, p]]) {
       if (!mortal(a.gameMode) || a.stats.dead) continue;
       if (!this.fights.has(a.id)) this.host.notice(a.id, { n: 'system', text: `You are in combat with ${b.name}. Leave within ${COMBAT_SECONDS} seconds and you die${this.rules.mode === 'lifesteal' ? ' and lose a heart' : ''}.`, kind: 'warn' });
@@ -456,6 +466,29 @@ export class Room {
     }
   }
   private calm(id: string): void { if (this.fights.delete(id)) this.host.notice(id, { n: 'combat', seconds: 0 }); }
+  /** Whose wings stay shut after a fight, until when, and whom it was with. (Going away and coming back does not open them.) */
+  private clipped = new Map<string, { until: number; foe: string }>();
+  private clip(id: string): void {
+    const p = this.seats.get(id)?.p, c = this.clipped.get(id);
+    if (!p || !c) return;
+    p.wingless = true; p.gliding = false;
+    this.host.notice(id, { n: 'wings', seconds: Math.max(0, (c.until - this.server.tickCount) / 20) });
+  }
+  private unclip(id: string): void {
+    this.clipped.delete(id);
+    const p = this.seats.get(id)?.p;
+    if (p) { p.wingless = false; this.host.notice(id, { n: 'wings', seconds: 0 }); }
+  }
+  private watchWings(): void {
+    const now = this.server.tickCount;
+    for (const [id, c] of [...this.clipped]) {
+      const s = this.seats.get(id), them = this.seats.get(c.foe)?.p;
+      if (c.until <= now || s?.p?.stats.dead) { this.unclip(id); continue; }
+      // The other one is dead or gone: the fight is over now, and only the time after it is left.
+      if ((!them || them.stats.dead) && c.until > now + WINGS_SECONDS * 20) { c.until = now + WINGS_SECONDS * 20; this.clip(id); }
+    }
+  }
+
   /** Seconds they have to stay yet. */
   private bound(id: string): number { const f = this.fights.get(id); return f ? Math.max(0, (f.until - this.server.tickCount) / 20) : 0; }
 
@@ -594,6 +627,7 @@ export class Room {
         this.dimensions.tick();
         this.arena?.tick();
         if (this.fights.size) this.watchFights();
+        if (this.clipped.size) this.watchWings();
         for (const s of this.seats.values()) {
           if (!s.p) continue;
           if (!this.dimensions.travelling(s.p.id)) this.levelOf(s.p.id).chunks.move(s.p.id, s.p.x, s.p.z);

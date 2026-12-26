@@ -573,8 +573,13 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .combat span { font-size: calc(7 * var(--px)); color: #e0a49a; }
 .combat b { font-size: calc(9 * var(--px)); font-weight: normal; color: #ff6b57; }
 .combat i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(2 * var(--px)); background: #ff5540; transform-origin: right; }
+.combat.wings { top: calc(42% + 28 * var(--px)); }
+.combat.wings span { color: #b9b4d8; }
+.combat.wings b { color: #b7a6ff; }
+.combat.wings i { background: #8f7bf0; }
 .combat.hidden { display: none; }
 .hud.touch .combat { top: calc(8px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
+.hud.touch .combat.wings { top: calc(12px + 26 * var(--px) + env(safe-area-inset-top)); }
 .hud.touch .effects-hud { right: calc(56px + env(safe-area-inset-right)); top: 8px; }
 body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + env(safe-area-inset-right)); }
 .hud .fps { transform: translateY(calc(var(--effect-rows, 0) * 26 * var(--px))); }

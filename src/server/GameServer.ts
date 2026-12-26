@@ -177,6 +177,8 @@ export interface ServerPlayer {
    * hears of sprinting only when it changes). This is what W-tapping resets.
    */
   sprintSpent: boolean;
+  /** Their wings stay shut (a server's rule after a fight). */
+  wingless: boolean;
   /** Upward motion while in the air, from its moves (blocks a tick). */
   airVy: number;
   /** How far its last move went (vanilla getKnownMovement), and in which tick: what it throws or shoots has this motion as well. */
@@ -252,7 +254,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
-    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
+    lag: 0, entityId: 0, sprintSpent: false, wingless: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -1156,7 +1158,7 @@ export class GameServer {
   }
 
   /** Do their wings carry them, by what the server knows (vanilla canGlide)? */
-  mayGlide(p: ServerPlayer): boolean { return !p.onGround && !p.flying && p.riding === null && !p.stats.dead && !p.stats.effects.has('levitation') && carries(p.inventory.armor[1]); }
+  mayGlide(p: ServerPlayer): boolean { return !p.wingless && !p.onGround && !p.flying && p.riding === null && !p.stats.dead && !p.stats.effects.has('levitation') && carries(p.inventory.armor[1]); }
 
   /** Open wings, for as long as they say so and may; true for a tick that was spent on them. */
   private wing(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>, wet: boolean): boolean {

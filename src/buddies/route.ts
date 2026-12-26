@@ -186,7 +186,7 @@ export function* findRoute(w: BlockSource, from: { x: number; y: number; z: numb
           // A gap of one: a running jump.
           if (held && !digs.length && way(w, nx, y, nz) === FREE && way(w, nx, y + 1, nz) === FREE && way(w, x, y + 2, z) === FREE && way(w, nx, y + 2, nz) === FREE) {
             const fx = nx + dx, fz = nz + dz;
-            for (const ny of [y, y - 1]) if (way(w, fx, y + 1, fz) === FREE && way(w, fx, y + 2, fz) === FREE && way(w, fx, y, fz) === FREE && way(w, fx, ny, fz) === FREE && stands(fx, ny, fz) === 0) { go(fx, ny, fz, 11, 3, 0); break; }
+            for (const ny of [y, y - 1]) if (way(w, fx, y + 1, fz) === FREE && way(w, fx, y + 2, fz) === FREE && way(w, fx, y, fz) === FREE && way(w, fx, ny, fz) === FREE && stands(fx, ny, fz) === 0) { go(fx, ny, fz, below === FREE || below === BAD || k > can.fall + 2 ? 45 : 11, 3, 0); break; }
           }
         }
       }
