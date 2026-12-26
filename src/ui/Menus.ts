@@ -1,3 +1,4 @@
+import { MOST_BUDDIES, NAME_LENGTH, USUAL_NAMES, type BotActions } from '../buddies/names';
 import type { WorldMeta } from '../save/WorldStorage';
 import { GAME_VERSION } from '../version';
 import { clipName } from '../clips/lengths';
@@ -67,7 +68,9 @@ export interface MenuActions {
   skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean, cheats: boolean): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean, cheats: boolean, bots: string[]): void;
+  /** Those who play along in this world; null: it is no world for that. */
+  bots(): BotActions | null;
   /** May commands be used in the open world? Null where that is not for this menu to say. */
   cheats(): boolean | null;
   setCheats(on: boolean): void;
@@ -247,7 +250,10 @@ export class Menus {
       <button class="btn" data-action="difficulty">Difficulty: Normal</button>
       <button class="btn" data-action="cheats">Allow Commands: OFF</button>
       <button class="btn" data-action="worldType" style="margin-bottom:calc(6*var(--px))">World Type: Default</button>
-      <div class="btn-row">
+      <button class="btn" data-action="bots">Bots: None</button>
+      <div class="hint mc-text" data-bots-hint style="font-size:calc(6*var(--px));color:#a0a0a0"></div>
+      <div data-bot-names></div>
+      <div class="btn-row" style="margin-top:calc(6*var(--px))">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
       </div>`, { dirt: true, id: 'create' });
@@ -279,7 +285,25 @@ export class Menus {
     typeBtn.addEventListener('click', () => { flat = !flat; typeBtn.textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`; });
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat, may());
+    // Players who come along and can be talked to: none to three, each with a name of its own.
+    let bots = 0;
+    const botBtn = el.querySelector<HTMLButtonElement>('[data-action=bots]')!, botNames = el.querySelector<HTMLDivElement>('[data-bot-names]')!, fields: HTMLInputElement[] = [];
+    botBtn.addEventListener('click', () => {
+      bots = (bots + 1) % (MOST_BUDDIES + 1);
+      botBtn.textContent = `Bots: ${bots || 'None'}`;
+      el.querySelector('[data-bots-hint]')!.textContent = bots ? 'They play with you, help you and do what you ask. Talk to them in the chat.' : '';
+      while (fields.length < bots) {
+        const k = fields.length, d = document.createElement('div');
+        d.className = 'field';
+        d.innerHTML = `<label for="bot-${k}">Name of Bot ${k + 1}</label><input id="bot-${k}" type="text" maxlength="${NAME_LENGTH}" value="${USUAL_NAMES[k]}" autocomplete="off">`;
+        const input = d.querySelector('input')!;
+        input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+        fields.push(input);
+        botNames.append(d);
+      }
+      fields.forEach((f, k) => f.parentElement!.classList.toggle('hidden', k >= bots));
+    });
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat, may(), fields.slice(0, bots).map((f) => f.value));
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
@@ -351,7 +375,7 @@ export class Menus {
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
-      <button class="btn" data-action="options">Options...</button>
+      ${!match && this.actions.bots() ? '<div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="bots">Bots...</button></div>' : '<button class="btn" data-action="options">Options...</button>'}
       ${EXTRAS}
       ${match ? '<button class="btn" data-action="controls">Controls...</button>' : '<div class="btn-row"><button class="btn half" data-action="controls">Controls...</button><button class="btn half" data-action="waypoints">Waypoints...</button></div>'}
       ${this.clipButton()}
@@ -360,6 +384,7 @@ export class Menus {
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));
+    el.querySelector('[data-action=bots]')?.addEventListener('click', () => this.bots(() => this.pause(worldName, match)));
     this.extras(el, () => this.pause(worldName, match), true);
     el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     if (match) for (const k of ['restart', 'setup', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => match[k]());
@@ -367,6 +392,25 @@ export class Menus {
       el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
       el.querySelector('[data-action=waypoints]')!.addEventListener('click', () => this.actions.waypoints());
     }
+  }
+
+  /** Who plays along in this world: more of them, fewer, other names. */
+  bots(back: () => void): void {
+    const act = this.actions.bots();
+    if (!act) { back(); return; }
+    const names = act.names(), hardcore = act.hardcore;
+    const el = this.show(`
+      <h2>Bots</h2>
+      <p class="mc-text" style="color:#a0a0a0;margin-top:0;max-width:86vw;text-align:center">They play with you, help you and do what you ask. Talk to them in the chat: "get 10 iron", "build a big stone house", "follow me", "what can you do".</p>
+      ${names.map((n, k) => `<div class="field"><label for="bot-${k}">Name of Bot ${k + 1}</label><div class="btn-row"><input id="bot-${k}" type="text" maxlength="${NAME_LENGTH}" value="${esc(n)}" autocomplete="off" style="flex:1;min-width:0"><button class="btn" data-remove="${k}" style="width:auto;padding:0 calc(6*var(--px))">Remove</button></div></div>`).join('')}
+      ${names.length < MOST_BUDDIES ? `<button class="btn" data-action="add">Add a Bot</button>` : ''}
+      ${hardcore ? '<p class="mc-text" style="color:#ffb0a0;margin:0">In Hardcore a bot that dies is gone for good.</p>' : ''}
+      <button class="btn" data-action="done" data-main>Done</button>`, { dim: true, id: 'bots' });
+    const inputs = [...el.querySelectorAll<HTMLInputElement>('input')], keep = () => { inputs.forEach((f, k) => { if (f.value.trim() && f.value !== names[k]) names[k] = act.rename(names[k], f.value) ?? names[k]; }); };
+    for (const f of inputs) f.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { keep(); f.blur(); } });
+    el.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((b) => b.addEventListener('click', () => { keep(); act.remove(names[+b.dataset.remove!]); this.bots(back); }));
+    el.querySelector('[data-action=add]')?.addEventListener('click', () => { keep(); act.add(''); this.bots(back); });
+    el.querySelector('[data-action=done]')!.addEventListener('click', () => { keep(); back(); });
   }
 
   /** The keys the player has chosen. */

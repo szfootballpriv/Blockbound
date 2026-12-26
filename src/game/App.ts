@@ -1,3 +1,5 @@
+import type { SavedCrew } from '../buddies/Crew';
+import { USUAL_NAMES, tidyName } from '../buddies/names';
 import { exploredBy } from '../world/gen/structures/index';
 import { ClipRecorder, download } from '../clips/ClipRecorder';
 import { Gallery, fileName } from '../clips/Gallery';
@@ -215,7 +217,8 @@ export class App {
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
-      createWorld: (name, seed, mode, difficulty, hardcore, flat, cheats) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat, cheats)),
+      createWorld: (name, seed, mode, difficulty, hardcore, flat, cheats, bots) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat, cheats, bots)),
+      bots: () => { const c = this.session ? null : this.game?.crew; return c ? { hardcore: c.hardcore, names: () => c.names, add: (n) => { c.add(n); }, remove: (n) => c.remove(n), rename: (a, b) => c.rename(a, b) } : null; },
       cheats: () => (this.game && !this.session && !this.game.link ? this.game.cheats : null),
       setCheats: (on) => { if (this.game) this.game.cheats = on; },
       difficulty: () => (this.game && !this.session && !(this.game.link && (this.online.role === 'member' || this.online.rules?.mode === 'arena')) ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
@@ -260,7 +263,8 @@ export class App {
       close: () => this.chatClosed(),
       command: (text) => this.game?.send({ t: 'command', text }),
       advise: (id, text) => this.game?.send({ t: 'suggest', id, text }),
-      alone: (text) => this.chat.addRich([{ s: `<${this.game?.playerName ?? 'Player'}> ${text}` }]),
+      alone: (text) => { this.chat.addRich([{ s: `<${this.game?.playerName ?? 'Player'}> ${text}` }]); if (this.game?.crew?.names.length) this.game.crew.heard(text); },
+      company: () => !!this.game?.crew?.names.length,
     });
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
       play: (id, password) => this.once(() => this.joinServer(id, password)),
@@ -408,7 +412,7 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false, cheats = mode === 'creative'): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false, cheats = mode === 'creative', bots: string[] = []): Promise<void> {
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
@@ -416,6 +420,7 @@ export class App {
       dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (flat ? FLAT : 0),
       // Hardcore (vanilla): survival, Hard and locked.
       difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}), commands: { cheats },
+      ...(bots.length ? { crew: { buddies: bots.reduce<SavedCrew['buddies']>((l, n, look) => [...l, { name: tidyName(n, ['Player', ...l.map((b) => b.name)], USUAL_NAMES[look]), look }], []) } } : {}),
     };
     await this.storage.saveWorld(meta);
     await this.startWorld(meta);
@@ -654,7 +659,7 @@ export class App {
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
       // (The chat of a server is opened by `enterServer`, with what was said before.)
-      if (!link && !this.session) { this.chat.setVisible(true, true); this.touch.setChat(true); }
+      if (!link && !this.session) { game.onSay = (line) => this.chat.addRich(line); this.chat.setVisible(true, true); this.touch.setChat(true); }
       if (link) game.setBorder(this.online.rules?.border);
       this.hud.setHardcore(this.oneLife(game));
       this.hud.setCombat(link ? this.online.combat : null);

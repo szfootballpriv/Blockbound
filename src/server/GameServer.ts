@@ -155,6 +155,8 @@ export interface ServerPlayer {
   using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge; /** Since when, by the clock on the wall (ms). */ since?: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
+  /** A companion in a world of one's own (src/buddies): the night does not wait for it to sleep. */
+  helper?: boolean;
   /** How many ticks behind they see others (online). */
   lag: number;
   /** The tick whose picture of the others they have before them, as they say. */
@@ -2005,7 +2007,7 @@ export class GameServer {
 
   /** "N/M players sleeping" for everyone, when more than one player is online (vanilla SleepStatus). */
   private announceSleepers(): void {
-    const awake = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
+    const awake = [...this.players.values()].filter((o) => !o.stats.dead && !o.helper && o.gameMode !== 'spectator');
     if (awake.length < 2) return;
     const n = awake.filter((o) => o.sleeping).length, part = this.gamerules.get('players_sleeping_percentage');
     if (part > 100) return; // (then nobody can skip the night)
@@ -2019,11 +2021,12 @@ export class GameServer {
    */
   private checkSleep(): void {
     // Spectators do not need to sleep (vanilla SleepStatus counts only non-spectators).
-    const living = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
+    const living = [...this.players.values()].filter((o) => !o.stats.dead && !o.helper && o.gameMode !== 'spectator');
     if (living.length === 0 || living.filter((o) => o.sleeping && o.sleepTimer >= 100).length < Math.max(1, Math.ceil(living.length * this.gamerules.get('players_sleeping_percentage') / 100))) return;
     if (this.gamerules.get('advance_time')) { const next = this.sim.time.day + 24000; this.setDayTime(next - (next % 24000)); }
     if (this.gamerules.get('advance_weather')) this.sim.resetWeatherCycle();
     for (const o of living) this.wake(o, true);
+    for (const o of this.players.values()) if (o.helper) { o.stats.rest = 0; if (o.sleeping) this.wake(o, true); }
   }
 
   /** A bed head or an anchor was removed: players using it as their respawn point lose it, sleepers wake. */

@@ -1,3 +1,4 @@
+import type { SavedCrew } from '../buddies/Crew';
 import type { DimensionState } from '../server/Dimensions';
 import type { SavedCommands } from '../server/commands/Commands';
 import type { SavedWaypoints, SharedWaypoint } from '../game/waypoints';
@@ -54,6 +55,8 @@ export interface WorldMeta {
   maces?: number;
   /** How many maps were ever begun: the next one's number. */
   maps?: number;
+  /** Companions who play along (src/buddies). */
+  crew?: SavedCrew;
 }
 
 export interface PlayerData {

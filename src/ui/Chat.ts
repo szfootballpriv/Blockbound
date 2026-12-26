@@ -17,6 +17,8 @@ export interface ChatActions {
   advise(id: number, text: string): void;
   /** Say something where nobody else is. */
   alone(text: string): void;
+  /** Is there anybody to talk to in a world of one's own? */
+  company?(): boolean;
 }
 
 /**
@@ -191,7 +193,7 @@ export class Chat {
     if (this.scope === 'party' && !this.online.social.party) this.scope = 'server';
     this.scopeBtn.classList.toggle('hidden', this.alone || this.input.value[0] === '/');
     this.scopeBtn.textContent = this.scope === 'server' ? 'All' : this.scope === 'party' ? 'Party' : `To ${this.to}`;
-    this.input.placeholder = this.alone ? 'Write / for a command' : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
+    this.input.placeholder = this.alone ? (this.actions.company?.() ? 'Talk to your bots, or write / for a command' : 'Write / for a command') : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
   }
 
   /** Who is on (vanilla PlayerTabOverlay), while Tab is held. */

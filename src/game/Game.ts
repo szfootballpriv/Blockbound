@@ -1,3 +1,5 @@
+import type { Rich } from '../commands/rich';
+import { Crew } from '../buddies/Crew';
 import { Bobbers } from '../engine/Bobbers';
 import { discOf, type Disc } from '../inventory/discs';
 import { DISC_RANGE } from '../audio/MusicPlayer';
@@ -867,7 +869,12 @@ export class Game {
     if (this.storage) { const { storage, meta } = this; server.maps.fetch = (id) => storage.loadMap(meta.id, id); }
     server.waypoints.loadPlayer(this.playerId, saved?.waypoints);
     server.commands.greet(this.serverPlayer);
+    if (this.storage) this.crew = new Crew(dims, this.playerId, this.meta.crew, !!this.meta.hardcore, (line) => this.onSay?.(line));
   }
+  /** Companions, in a world of one's own. */
+  crew: Crew | null = null;
+  /** Something is said here that is not from a server. */
+  onSay: ((line: Rich) => void) | null = null;
 
   /** What the player is called here. */
   get playerName(): string { return this.serverPlayer?.name ?? 'Player'; }
@@ -1624,6 +1631,7 @@ export class Game {
     else {
       const from = performance.now();
       this.dimensions!.tick();
+      this.crew?.tick();
       this.ease.took(performance.now() - from);
       for (const r of this.dimensions!.all) r.server.mobs.strain = this.ease.level;
     }
@@ -1968,6 +1976,7 @@ export class Game {
           waypoints: main.waypoints.savePlayer(this.playerId),
         });
       }
+      if (this.crew) { const c = this.crew.save(); this.meta.crew = c.buddies.length || c.home ? c : undefined; }
       const drawn = main.maps.collect();
       if (drawn.maps.length) try { await storage.saveMaps(this.meta.id, drawn.maps); } catch (e) { drawn.again(); throw e; }
       if (main.maps.made) this.meta.maps = main.maps.made;
