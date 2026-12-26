@@ -98,4 +98,276 @@ New blocks, items and mobs have textures, models and pictures of our own: pillag
 - Villagers with a bed upstairs stood all night in front of the ladder.
 - A spectator inside rock saw nothing of the caves around. Now it is as in Java.
 - The set-up screen of Bot PvP had grown too tall for a screen.
+- Some browser tests stumbled over chance: an animal that walked in front of the hand, leaves that fell in the meantime, the light of the early morning. The tests were made steady, not weaker.
 
+## 10. Tests
+
+| | |
+| --- | --- |
+| **Rules and network, complete run** | 2323 of 2323 passed, in 168 files (the last run, after the last change) |
+| **Browser, complete run** | 213 tests in 85 parts: 202 passed, 3 failed, and 8 did not run because the one before them had failed. All three failures were faults of the tests. After mending them the parts concerned, and two more with the same change, were run again: 31 of 31 passed. So each of the 213 has passed, but not all in one single run |
+| **Type checks, builds** | Clean; page and server build |
+
+In the complete run before the last one, one network test failed (a boat over a line with 280 ms: the server put the rider in place once more than expected). It passed in the last complete run and in 31 further runs of its own, also with seven at once, so its cause was not found.
+
+The sixteen points of the brief:
+
+1. and 2. The complete suites: above. 3. Type checks and builds: above.
+4. **Every kind of structure** is looked for, drawn and checked: in its biome, made of blocks there are, its chests known, and the same whichever chunk comes first.
+5. **Several seeds:** another seed gives other places; the browser tests use worlds of their own.
+6. **Spacing and chunk borders:** no two buildings meet, whichever kinds they are.
+7. **Heights:** on hills, at the sea's floor, on beaches, in snow, and in the depths.
+8. **Below y 0:** dungeon, ancient city, trial chambers and vaults.
+9. **Loot and chests:** the same for the same seed, made once, still there after saving and loading, shared by two players.
+10. **Spawners and dungeons**, 11. **trial chambers** with one player and with two, ominous ones too, 12. **villagers and villages** with work, beds, trade, children, golems and a siege.
+13. **Separate browsers:** two players at one spawner, one chest and one village on a real server.
+14. **Old worlds:** a world was made and saved by the version that is live now (9.5), then opened by this one in the same browser. All 234,792 blocks looked at were the same, and so were the chest, the things carried and the cow with a name. A village stood in new land 865 blocks away, with 16 villagers and a golem.
+15. **Computer, phone, controller:** all three, the phone and the controller imitated.
+16. **Speed:** next.
+
+## 11. Speed
+
+Measured on the test computer: 4 processor cores, 16 GB, no graphics card, headless Chromium, nothing else running.
+
+| | Before (9.7's land) | Stage 10 |
+| --- | --- | --- |
+| Making a chunk, mean of 256, two rounds | 21.1 and 19.3 ms | 22.3 and 20.5 ms |
+| The slowest twentieth takes at least | 24 to 26 ms | 26 to 36 ms |
+
+One step of the game's rules, for which there are 50 ms, with one player there (mean, and what 95 of 100 stay under):
+
+| Open land | Village | Mansion | Ocean monument | Ancient city | Trial chambers | Mineshaft |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.6 / 3.2 ms | 4.3 / 7.5 ms | 2.0 / 3.1 ms | 1.3 / 3.1 ms | 4.3 / 6.8 ms | 1.8 / 2.8 ms | 1.4 / 2.4 ms |
+
+**In the browser**, render distance 6, a tour of 17 kinds of structures one after the other: the page's own work for a picture was 3 to 26 ms (open land: 11 to 19 ms), and steps of the rules 1 to 5 ms. Memory stayed between 127 and 202 MB and was 131 MB at the end, back in open land: nothing piles up.
+What the graphics card has to do is not in these numbers. On the free server itself nothing was measured, since this version is not there yet.
+
+## 12. What is missing or not known
+
+- Not tried: a real phone, a real controller, a real graphics card, Safari.
+- The End: a stronghold's portal takes eyes of ender, but leads nowhere yet.
+- Raids and ravagers are not in the game. Outposts have no patterned banners. There are no nitwits.
+- Villages show at any time a few doors opening and closing, and each redraws a piece of the picture; on a slow computer a village costs more than open land.
+- The boat test named above.
+- In a world from before, structures stand only where nobody has been, so one may have to walk for a while.
+
+## 13. Files and commit
+
+Branch `stage-10`, measured from Update 9.7. The commit is the one that holds this report; its number is in the message that came with it. Every file changed:
+
+```
+M docs/ARCHITECTURE.md
+M docs/AUDIO_CREDITS.md
+M docs/ROADMAP.md
+A docs/STAGE10_REPORT.md
+M playwright.config.ts
+M server/chunkTasks.ts
+M server/directory.ts
+M server/hub.ts
+M server/room.ts
+M server/workers.ts
+M src/audio/Soundscape.ts
+M src/audio/bank/index.json
+A src/audio/bank/structures.mp3
+M src/audio/blocks.ts
+M src/audio/effects.ts
+M src/audio/names.ts
+M src/audio/voices.ts
+M src/bot/BotClient.ts
+M src/bot/Brain.ts
+M src/bot/skill.ts
+M src/clips/ClipRecorder.ts
+A src/clips/fragments.ts
+M src/engine/BlockDecor.ts
+M src/engine/ChunkRenderer.ts
+M src/engine/HeldItem.ts
+M src/engine/ItemEntities.ts
+A src/engine/MapSheets.ts
+M src/engine/Particles.ts
+M src/engine/Renderer.ts
+M src/engine/TexturePainter.ts
+M src/engine/findTiles.ts
+M src/engine/mesher.ts
+M src/engine/mobs/MobRenderer.ts
+A src/engine/mobs/breeze.ts
+A src/engine/mobs/eldritch.ts
+A src/engine/mobs/guardian.ts
+A src/engine/mobs/illagers.ts
+A src/engine/mobs/ironGolem.ts
+M src/engine/mobs/villager.ts
+A src/engine/mobs/warden.ts
+M src/engine/player/PlayerRenderer.ts
+M src/engine/player/playerModel.ts
+A src/engine/player/trimMarks.ts
+A src/engine/structureItemTiles.ts
+A src/engine/structureTiles.ts
+M src/engine/tiles.ts
+M src/game/App.ts
+M src/game/Game.ts
+M src/game/GameSounds.ts
+M src/game/activeEffects.ts
+M src/game/gamerules.ts
+A src/game/maps.ts
+M src/game/protocol.ts
+M src/interaction/InteractionController.ts
+M src/interaction/breaking.ts
+M src/inventory/Inventory.ts
+M src/inventory/bannerPatterns.ts
+M src/inventory/creativeTabs.ts
+M src/inventory/discs.ts
+M src/inventory/enchantments.ts
+M src/inventory/items.ts
+M src/inventory/recipes.ts
+M src/inventory/stations.ts
+A src/inventory/structureItems.ts
+M src/inventory/trims.ts
+M src/mobs/defs.ts
+M src/mobs/effects.ts
+M src/mobs/trades.ts
+M src/net/RemoteLink.ts
+M src/net/bag.ts
+M src/net/shadow.ts
+M src/net/wire.ts
+M src/player/physics.ts
+M src/pvp/kit.ts
+M src/save/WorldStorage.ts
+M src/server/BlockUses.ts
+M src/server/GameServer.ts
+M src/server/PlayerStats.ts
+M src/server/WorldSim.ts
+M src/server/blockEntities.ts
+M src/server/commands/list/world.ts
+M src/server/commands/locating.ts
+M src/server/entities.ts
+M src/server/explosions.ts
+M src/server/loot.ts
+A src/server/lootLines.ts
+A src/server/maps.ts
+M src/server/menus.ts
+M src/server/mobs/Mob.ts
+A src/server/mobs/breeze.ts
+M src/server/mobs/finalize.ts
+M src/server/mobs/goals.ts
+A src/server/mobs/golem.ts
+A src/server/mobs/guardian.ts
+A src/server/mobs/haunts.ts
+A src/server/mobs/illagers.ts
+M src/server/mobs/manager.ts
+M src/server/mobs/pathfinding.ts
+M src/server/mobs/piglin.ts
+M src/server/mobs/spawner.ts
+A src/server/mobs/village.ts
+M src/server/mobs/villager.ts
+A src/server/mobs/warden.ts
+A src/server/mobs/wardenMind.ts
+M src/server/moveGuard.ts
+M src/server/placement.ts
+M src/server/pvp.ts
+M src/server/redstone/dispensers.ts
+M src/server/redstone/engine.ts
+M src/server/redstone/host.ts
+A src/server/sculk.ts
+M src/server/spears.ts
+M src/server/stationMenus.ts
+A src/server/structureLoot.ts
+A src/server/structureUses.ts
+M src/server/thrown.ts
+A src/server/trials.ts
+A src/server/wind.ts
+M src/styles.css
+M src/ui/Hud.ts
+M src/ui/InventoryScreen.ts
+M src/ui/OnlineMenus.ts
+M src/ui/PvpMenus.ts
+M src/ui/effectIcons.ts
+M src/ui/icons.ts
+M src/ui/itemText.ts
+M src/ui/stationPanels.ts
+M src/version.ts
+M src/world/Chunk.ts
+M src/world/WorkerPool.ts
+M src/world/blockData.ts
+M src/world/blocks.ts
+M src/world/chunk.worker.ts
+M src/world/gen/ChunkGenerator.ts
+M src/world/gen/OverworldGenerator.ts
+M src/world/gen/TerrainGenerator.ts
+M src/world/gen/nether/structures/draw.ts
+M src/world/gen/random.ts
+M src/world/gen/ruins.ts
+A src/world/gen/structures/city.ts
+A src/world/gen/structures/depths.ts
+A src/world/gen/structures/ground.ts
+A src/world/gen/structures/grow.ts
+A src/world/gen/structures/haunts.ts
+A src/world/gen/structures/index.ts
+A src/world/gen/structures/kinds.ts
+A src/world/gen/structures/monument.ts
+A src/world/gen/structures/page.ts
+A src/world/gen/structures/patches.ts
+A src/world/gen/structures/raiders.ts
+A src/world/gen/structures/seas.ts
+A src/world/gen/structures/stronghold.ts
+A src/world/gen/structures/temples.ts
+A src/world/gen/structures/trials.ts
+A src/world/gen/structures/village.ts
+A src/world/mapColors.ts
+M src/world/netherBlocks.ts
+M src/world/props.ts
+M src/world/rules.ts
+M src/world/shapes.ts
+M src/world/signals.ts
+A src/world/structureBlocks.ts
+M src/world/ticks.ts
+M src/world/uses.ts
+M tests/e2e/atlas.spec.ts
+A tests/e2e/clipSound.spec.ts
+A tests/e2e/explore.spec.ts
+M tests/e2e/helpers.ts
+A tests/e2e/mace.spec.ts
+M tests/e2e/magic.spec.ts
+M tests/e2e/online.spec.ts
+M tests/e2e/onlineBlow.spec.ts
+A tests/e2e/onlineExplore.spec.ts
+M tests/e2e/onlineFeel.spec.ts
+M tests/e2e/onlineRedstone.spec.ts
+M tests/e2e/pvp.spec.ts
+M tests/e2e/stage2.spec.ts
+M tests/e2e/update.spec.ts
+M tests/net/lifesteal.test.ts
+A tests/net/maps.test.ts
+M tests/net/player.ts
+M tests/unit/afar.ts
+A tests/unit/attribute-swap.test.ts
+A tests/unit/clipSound.test.ts
+M tests/unit/dispensers.test.ts
+M tests/unit/enchantments.test.ts
+M tests/unit/far-use.test.ts
+M tests/unit/fighters.ts
+A tests/unit/haunts.test.ts
+A tests/unit/ladder-climb.test.ts
+A tests/unit/maps.test.ts
+M tests/unit/nether-blocks.test.ts
+M tests/unit/netherite-pvp.test.ts
+A tests/unit/outlaws.test.ts
+A tests/unit/pearls.test.ts
+M tests/unit/physics.test.ts
+A tests/unit/places.ts
+M tests/unit/pvp-combat.test.ts
+M tests/unit/sound.test.ts
+M tests/unit/stage85-items.test.ts
+A tests/unit/still-water.test.ts
+A tests/unit/structure-blocks.test.ts
+A tests/unit/structures.test.ts
+A tests/unit/traps.test.ts
+A tests/unit/trials.test.ts
+A tests/unit/village-life.test.ts
+A tests/unit/warden.test.ts
+M tools/sounds/build.py
+M tools/sounds/licences.py
+A tools/sounds/recipes/structures.py
+M README.md
+```
+
+(A: new, M: changed.)

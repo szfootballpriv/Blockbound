@@ -179,6 +179,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   creative inventory. In the same update: Lifesteal and Hardcore servers, team fights against bots,
   Shield Training, a recipe book, and online play that hides the way to the server.
   Results in [docs/STAGE9_REPORT.md](docs/STAGE9_REPORT.md).
+- **Stage 10, Structures, Dungeons and Exploration:** five kinds of villages whose people work, trade and
+  sleep; outposts, mansions, pyramids, jungle temples, witch huts, igloos, ocean monuments, wrecks, ruins and
+  buried treasure; mineshafts, dungeons, vaults, strongholds, ancient cities with the warden, and
+  trial chambers with the breeze; loot, treasure and explorer maps, brushes; the mace, wind charges and
+  attribute swapping. Worlds from before keep what they have and get the new things in new land.
+  Results in [docs/STAGE10_REPORT.md](docs/STAGE10_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image

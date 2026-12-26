@@ -274,6 +274,14 @@ The brief is in [STAGE9_BRIEF.md](STAGE9_BRIEF.md), the results in [STAGE9_REPOR
 In the same update: Lifesteal and Hardcore servers, borders, combat logging ([LIFESTEAL_BRIEF.md](LIFESTEAL_BRIEF.md)); team fights and
 Shield Training against bots; the recipe book; blows, breaking and placing online that show at once. The server stays where it is.
 
+## Stage 10 — Structures, Dungeons & Exploration
+
+The brief is in [STAGE10_BRIEF.md](STAGE10_BRIEF.md), the results in [STAGE10_REPORT.md](STAGE10_REPORT.md).
+
+- Villages, outposts, mansions, temples, monuments, wrecks, ruins, mineshafts, dungeons, strongholds, ancient cities, trial chambers.
+- Villagers with a home, work and hours; iron golems; the illagers, guardians, the warden and the breeze.
+- Loot, maps, archaeology; the mace and wind charges.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
@@ -319,3 +327,4 @@ Order may change; each item lists what already exists to build on.
 | Update 9.5 | Clip gallery, Mods screen, waypoints; calmer caves, weaker skeletons, steadier skins and blows online, less lag on the free server |
 | Update 9.6 | Single-player much faster with many animals about: no overcrowded land, and those far off rest while the page is busy |
 | Update 9.7 | Online: everything one does shows at once instead of after the trip to the server and back; friends are shown sooner and move evenly; arrows count where they were seen to strike |
+| Stage 10 | Structures of the Overworld above and below the ground, village life, trial chambers, the ancient city, loot, maps, archaeology; mace, spear enchantments and attribute swapping; more critical hits and ender pearls for the bot; clips with sound |
