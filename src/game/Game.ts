@@ -48,7 +48,10 @@ import { AmbientFx } from '../engine/AmbientFx';
 import { BlockDecor } from '../engine/BlockDecor';
 import { Lightning } from '../engine/Lightning';
 import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
-import { HAND_FOV, HeldItem, drawnLook, viewBob } from '../engine/HeldItem';
+import { Fireworks } from '../engine/fireworks';
+import { ROCKET, carries } from '../player/glide';
+import { ROCKET_WORN } from '../server/thrown';
+import { HAND_FOV, HeldItem, drawnLook, loadOf, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/WorldStorage';
@@ -222,6 +225,11 @@ export class Game {
   private bobAmount = 0;
   private prevBobAmount = 0;
   /** Eye height, easing between standing and crouching (vanilla Camera.eyeHeight). */
+  /** Rockets that push us along on our wings: ticks left of each, and what it was thought to last until the server says. */
+  private boosts: { left: number; guess: number }[] = [];
+  /** Creative flight was switched with this very press. */
+  private toggled = false;
+  private fireworks!: Fireworks;
   private eyeH = EYE_HEIGHT;
   private prevEyeH = EYE_HEIGHT;
   private fovBoost = 1;
@@ -398,6 +406,7 @@ export class Game {
       });
     };
     this.ambient = new AmbientFx(this.world, this.particles);
+    this.fireworks = new Fireworks(this.particles, (what, x, y, z, volume) => this.ear.play(`entity.firework_rocket.${what}${Math.hypot(x - this.physics.x, y - this.physics.y, z - this.physics.z) > 16 ? '_far' as const : ''}` as const, { x, y, z, volume, pitch: 0.95 + Math.random() * 0.1 }));
     this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
     this.ambient.sound = (kind, x, y, z) => this.ear.ambientBlock(kind, x, y, z);
     this.hand = new HeldItem(renderer.uniforms);
@@ -405,7 +414,12 @@ export class Game {
     const game = this;
     this.interaction = new InteractionController({
       get world() { return game.world; },
-      send: (m) => this.send(m),
+      send: (m) => {
+        // A rocket pushes from the moment it is lit; how long exactly, the server tells.
+        const lit = m.t === 'useItem' && this.physics.gliding ? (m.hand === 'off' ? this.inventory.offhand : this.inventory.slots[this.inventory.selected]) : null;
+        if (lit?.item === ROCKET) { const n = 10 * (1 + (lit.rocket?.flight ?? 1)) + 1; this.boosts.push({ left: n, guess: n }); }
+        this.send(m);
+      },
       mode: () => this.mode,
       onGround: () => this.physics.onGround,
       eyesInWater: () => this.env.submerged === 'water',
@@ -414,6 +428,7 @@ export class Game {
       swing: (hand) => this.hand.swingHand(hand),
       coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
+      gliding: () => !!this.physics.gliding,
       haste: () => this.effects.level('haste'),
       fatigue: () => this.effects.level('mining_fatigue'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
@@ -706,6 +721,13 @@ export class Game {
         if (msg.halt) p.vy = msg.vy; else if (msg.add) { p.vx += msg.vx; p.vy += msg.vy; p.vz += msg.vz; } else { p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz; }
         break;
       }
+      case 'boost': {
+        // (Lit here already, for as long as such a rocket burns at least: now it is known for how long.)
+        const b = this.boosts.find((o) => o.guess);
+        if (b) { b.left += msg.ticks - b.guess; b.guess = 0; } else this.boosts.push({ left: msg.ticks, guess: 0 });
+        break;
+      }
+      case 'firework': this.fireworks.add(msg); break;
       case 'explosion':
         this.particles.explosion(msg.x, msg.y, msg.z, msg.power, !!msg.broke);
         this.ear.explosion(msg.x, msg.y, msg.z);
@@ -863,7 +885,7 @@ export class Game {
     link.start({
       get world() { return game.world; },
       pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, levels: () => this.stats.level, mode: () => this.mode, others: () => this.others.bodies(),
-      player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching }),
+      player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching, prone: p.prone, gliding: p.gliding }),
       blow: (id) => this.blow(id), nameOf: (id) => this.others.nameOf(id),
       stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), facing: () => this.interaction.target,
     });
@@ -875,7 +897,7 @@ export class Game {
     if (!at || this.mode === 'spectator') return null;
     const p = this.physics, held = this.inventory.slots[this.inventory.selected];
     return foresee(this.world, {
-      x: p.x, y: p.y, z: p.z, yaw: this.yaw, height: poseHeight(p.crouching), eye: eyeHeight(p.crouching), onGround: p.onGround, sprinting: p.sprinting,
+      x: p.x, y: p.y, z: p.z, yaw: this.yaw, height: poseHeight(p.crouching, p.prone), eye: eyeHeight(p.crouching, p.prone), onGround: p.onGround, sprinting: p.sprinting,
       falling: p.vy < 0 && !p.flying && !this.mount && !isClimbing(this.world, p) && !isInWater(this.world, p) && !this.stats.effects.includes('blindness'),
       strength: this.interaction.attackStrength(0.5), knockback: enchantLevel(held, 'knockback'), weapon: held?.item,
     }, at);
@@ -1291,6 +1313,7 @@ export class Game {
           this.physics.vy = this.physics.flying && this.physics.onGround ? JUMP_VELOCITY : 0;
           this.hooks.onFlyingChanged(this.physics.flying);
           this.lastJumpPress = -1e9;
+          this.toggled = true;
         } else this.lastJumpPress = at;
       }
       if (this.spectating) {
@@ -1544,8 +1567,8 @@ export class Game {
   private showHands(): void {
     const inv = this.inventory, main = inv.slots[inv.selected], off = inv.offhand;
     const mapOf = (s: typeof main | undefined) => (s?.map ? s.map.id : null);
-    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main), main?.lodestone, mapOf(main));
-    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off), off?.lodestone, mapOf(off));
+    this.hand.setItem(main?.item ?? null, 'main', loadOf(main), glints(main), main?.lodestone, mapOf(main));
+    this.hand.setItem(off?.item ?? null, 'off', loadOf(off), glints(off), off?.lodestone, mapOf(off));
   }
 
   selectSlot(slot: number): void {
@@ -1564,6 +1587,12 @@ export class Game {
     this.items.tick();
     for (const b of this.items.burning()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla PrimedTnt.tick
     for (const b of this.items.winds()) if (Math.random() < 0.6) this.particles.whirl(b.x + (Math.random() - 0.5) * 0.3, b.y + 0.12 + (Math.random() - 0.5) * 0.3, b.z + (Math.random() - 0.5) * 0.3, 0.18);
+    for (const b of this.items.rockets()) {
+      // vanilla FireworkRocketEntity.tick: sparks behind it (under one's own feet if it is one's own).
+      const at = b.bob === ROCKET_WORN && this.boosts.length && Math.hypot(b.x - this.physics.x, b.y - this.physics.y, b.z - this.physics.z) < 12 ? this.physics : b, g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.1;
+      this.particles.spark(at.x, at.y, at.z, g(), -(b.y - b.py) * 0.5, g(), 0xffffff);
+    }
+    this.fireworks.tick();
     for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
     this.books.tick((x, y, z) => {
@@ -1633,7 +1662,7 @@ export class Game {
     this.portalWas = this.portalNow;
     if (this.trip) { this.portalWas = this.portalNow = 0; this.travelled(this.trip); if (this.trip) return; }
     // vanilla LocalPlayer.handlePortalTransitionEffect: full after four seconds, gone in one. What has just brought someone here leaves them alone.
-    const inPortal = this.state !== 'dead' && !this.spectating && !this.mount && !!touchedPortal(this.world, p, PLAYER_WIDTH, poseHeight(p.crouching));
+    const inPortal = this.state !== 'dead' && !this.spectating && !this.mount && !!touchedPortal(this.world, p, PLAYER_WIDTH, poseHeight(p.crouching, p.prone));
     if (!inPortal) this.fresh = false;
     if (inPortal && !this.fresh && this.portalNow === 0) this.ear.portal('trigger');
     this.portalNow = Math.max(0, Math.min(1, this.portalNow + (inPortal && !this.fresh ? 0.0125 : -0.05)));
@@ -1661,6 +1690,7 @@ export class Game {
       this.useTick();
       return;
     }
+    this.boosts = this.boosts.filter((b) => b.left > 0);
     const wasFlying = p.flying;
     const creative = !mortal(this.mode);
     const playing = this.state === 'playing' && !this.held;
@@ -1680,6 +1710,9 @@ export class Game {
         descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
         sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, yaw: this.yaw,
+        // (Any key, button or tap that jumps opens the wings: the press counts, not the holding.)
+        pitch: this.pitch, wings: carries(this.inventory.armor?.[1]), pressed: playing && this.jumpQueued && !this.toggled, rockets: this.boosts.length,
+        lift: this.effects.level('levitation'),
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
         soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'), creep: enchantLevel(this.inventory.armor?.[2], 'swift_sneak'),
@@ -1687,21 +1720,23 @@ export class Game {
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world));
     }
-    this.jumpQueued = false;
+    this.jumpQueued = this.toggled = false;
+    for (const b of this.boosts) b.left--;
     this.prevEyeH = this.eyeH;
-    this.eyeH += (eyeHeight(p.crouching) - this.eyeH) * 0.5;
+    this.eyeH += (eyeHeight(p.crouching, p.prone) - this.eyeH) * 0.5;
     if (wasFlying !== p.flying) this.hooks.onFlyingChanged(p.flying);
     // View bobbing follows horizontal distance walked on the ground.
     this.prevBobAmount = this.bobAmount;
     const hd = Math.hypot(p.x - this.prev.x, p.z - this.prev.z);
     this.prevBobPhase = this.bobPhase;
     this.bobPhase += hd * 0.6;
+    this.ear.flight(p.gliding ? p.vx * p.vx + p.vy * p.vy + p.vz * p.vz : null);
     this.ear.body(p, p.x - this.prev.x, p.y - this.prev.y, p.z - this.prev.z);
     const targetBob = p.onGround && !p.flying ? Math.min(0.1, hd) : 0;
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
-      sprinting: p.sprinting, sneaking: p.crouching, jumped: p.jumped, tp: this.teleportId,
+      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), jumped: p.jumped, tp: this.teleportId,
     });
     this.useTick();
   }
@@ -1946,7 +1981,7 @@ export class Game {
   private cuts = new CutPushes();
   private shoved: Shoved = { tick: -1, by: [0, 0, 0] };
   private pushedBy(m: Moving, from: number, step: number, so: Shoved): void {
-    const p = this.physics, h = PLAYER_WIDTH / 2, ht = poseHeight(p.crouching);
+    const p = this.physics, h = PLAYER_WIDTH / 2, ht = poseHeight(p.crouching, p.prone);
     if (this.mode === 'spectator' || this.mount || this.sleeping || this.trip || this.state === 'dead' || Math.abs(p.x - m.x - 0.5) > 3 || Math.abs(p.z - m.z - 0.5) > 3 || Math.abs(p.y - m.y) > 4) return;
     const all = shoveOf(m, from, step, { minX: p.x - h, minY: p.y, minZ: p.z - h, maxX: p.x + h, maxY: p.y + ht, maxZ: p.z + h }, p.onGround);
     if (!all) return;

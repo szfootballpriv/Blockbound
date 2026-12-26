@@ -40,6 +40,8 @@ import { PlayerSync, type Step } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/protocol';
 import type { GameRules } from '../game/gamerules';
+import { ROCKET, WEAR_TICKS, carries, crashDamage } from '../player/glide';
+import { flyRocket, lightHeld, setOff, shoot } from './fireworks';
 import { PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
@@ -86,7 +88,7 @@ import { STIR, Sculk } from './sculk';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
 import { lidFree } from '../world/boxLid';
-import { EFFECTS, FIRE_CAUSES, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
+import { EFFECTS, FIRE_CAUSES, attackBonus, fallBy, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
@@ -207,8 +209,11 @@ export interface ServerPlayer {
   /** Ticks until a gateway takes them again, and where they were a tick ago. */
   gateRest: number;
   stepped?: { x: number; y: number; z: number };
-  /** Flying on their wings. */
+  /** Flying on their wings, for so many ticks, with the speed the last one left them; lying flat, for that or for want of room; and until when rockets push them. */
   gliding: boolean;
+  prone: boolean;
+  glide: { ticks: number; vx: number; vz: number };
+  rockets: number[];
   /** The mount they came through a portal with, to sit on again when they are there. */
   remount: number | null;
   /** Respawn point: the head of the bed last used, or null for the world spawn. */
@@ -245,10 +250,12 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
+/** How fast a crossbow shoots a rocket (vanilla). */
+const ROCKET_SPEED = 1.6;
 /** One pearl in twenty lets an endermite out (vanilla ThrownEnderpearl.onHit). */
 const MITE_CHANCE = 0.05;
 const TOTEM = 'blockbound:totem_of_undying';
@@ -594,7 +601,7 @@ export class GameServer {
           const d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2;
           if (d < near) { near = d; best = p; }
         }
-        return best && { x: best.x, y: best.y, z: best.z, eye: eyeHeight(best.sneaking) };
+        return best && { x: best.x, y: best.y, z: best.z, eye: eyeHeight(best.sneaking, best.prone) };
       },
     };
     this.entities.cloudHost = {
@@ -609,6 +616,7 @@ export class GameServer {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
       winds: () => this.windsAloft(),
+      rocket: (t) => flyRocket(this, t),
       hitBlock: (t, x, y, z, nx, ny, nz) => {
         this.redstone.struck(x, y, z, [t.x, t.y, t.z], false);
         this.knocksDown(x, y, z);
@@ -856,7 +864,7 @@ export class GameServer {
     const cx = x + 0.5, cz = z + 0.5;
     for (const p of this.players.values()) {
       if (p.stats.dead) continue;
-      if (Math.abs(p.x - cx) <= 3.3 && Math.abs(p.z - cz) <= 3.3 && p.y + poseHeight(p.sneaking) >= y - 3 && p.y <= y + 6 + 3) {
+      if (Math.abs(p.x - cx) <= 3.3 && Math.abs(p.z - cz) <= 3.3 && p.y + poseHeight(p.sneaking, p.prone) >= y - 3 && p.y <= y + 6 + 3) {
         if (p.gameMode !== 'creative') p.stats.ignite(160);
         this.damage(p, 5, 'lightning');
       }
@@ -1098,18 +1106,20 @@ export class GameServer {
     p.onGround = msg.onGround;
     p.motion = { x: dx, y: dy, z: dz, tick: this.tickCount };
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
-    if (p.stats.dead || p.gameMode === 'spectator') return;
+    if (p.stats.dead || p.gameMode === 'spectator') { p.gliding = p.prone = false; return; }
     const creative = p.gameMode === 'creative';
     if (!msg.sprinting) p.sprintSpent = false;
     p.sprinting = !!msg.sprinting && !p.sprintSpent && p.stats.canSprint(creative);
-    p.airVy = p.onGround ? GROUND_VY : (dy - gravityOf(0.08, p.stats.effects.has('slow_falling'), dy)) * 0.98;
-    p.sneaking = !!msg.sneaking && !p.flying;
-    const inWater = isInWater(this.world, p);
+    const inWater = isInWater(this.world, p), glided = this.wing(p, msg, inWater);
+    p.airVy = p.onGround ? GROUND_VY : p.gliding ? dy : fallBy(dy, 0.08, p.stats.effects.has('slow_falling'), p.stats.effects.has('levitation') ? p.stats.effects.get('levitation')!.amplifier + 1 : 0) * 0.98;
+    p.sneaking = !!msg.sneaking && !p.flying && !p.gliding;
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     if (p.liftedFrom && (p.onGround || p.flying || inWater)) softLanding(this, p);
+    // (vanilla checkFallDistanceAccumulation: nobody falls who glides down gently.)
+    if (glided && dy > -0.5 && p.stats.fallDistance > 1) p.stats.fallDistance = 1;
     const falling = p.stats.fallDistance;
-    const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking)) >= 0;
-    const slides = dy < -0.04 && dy > -0.2 && !p.onGround && !p.flying && byHoney(this.world, p, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone)) >= 0;
+    const slides = dy < -0.04 && dy > -0.2 && !p.onGround && !p.flying && byHoney(this.world, p, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
     if (slides) this.smear(p);
     const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught || slides, flying: p.flying }, this.softness(p));
     // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
@@ -1130,6 +1140,7 @@ export class GameServer {
       this.damage(p, fall, 'fall');
       p.stats.lastFall = lastFall;
     }
+    if (glided) this.crash(p, dx, dz);
     if (creative) return;
     // Vanilla Player.checkMovementStatistics exhaustion (ignore implausible jumps such as teleports).
     const horiz = Math.hypot(dx, dz);
@@ -1138,6 +1149,32 @@ export class GameServer {
       else if (p.sprinting && p.onGround) p.stats.addExhaustion(0.1 * horiz);
     }
     if (msg.jumped) p.stats.addExhaustion(p.sprinting ? 0.2 : 0.05);
+  }
+
+  /** Do their wings carry them, by what the server knows (vanilla canGlide)? */
+  mayGlide(p: ServerPlayer): boolean { return !p.onGround && !p.flying && p.riding === null && !p.stats.dead && !p.stats.effects.has('levitation') && carries(p.inventory.armor[1]); }
+
+  /** Open wings, for as long as they say so and may; true for a tick that was spent on them. */
+  private wing(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>, wet: boolean): boolean {
+    const was = p.gliding;
+    p.gliding = !!msg.gliding && !wet && this.mayGlide(p);
+    // Flat on their wings, and after that for as long as there is no room above them.
+    p.prone = p.gliding || ((p.prone || was) && !p.flying && !fitsPose(this.world, p, true));
+    if (p.gliding && !was) p.glide = { ticks: 0, vx: 0, vz: 0 };
+    if (p.gliding && ++p.glide.ticks % WEAR_TICKS === 0) this.wearPiece(p, 1, 1);
+    return p.gliding || was;
+  }
+
+  /** Into a wall on open wings: the speed lost to it hurts. */
+  private crash(p: ServerPlayer, dx: number, dz: number): void {
+    const g = p.glide, before = Math.hypot(g.vx, g.vz), h = PLAYER_WIDTH / 2, box = { minX: p.x - h, maxX: p.x + h, minY: p.y + 1e-3, maxY: p.y + poseHeight(p.sneaking, p.prone) - 1e-3, minZ: p.z - h, maxZ: p.z + h };
+    const wall = (vx: number, vz: number): boolean => collectCollisions(this.world, { ...box, minX: box.minX + Math.min(0, vx), maxX: box.maxX + Math.max(0, vx), minZ: box.minZ + Math.min(0, vz), maxZ: box.maxZ + Math.max(0, vz) }, []).length > 0;
+    g.vx = g.vx && wall(Math.sign(g.vx) * 0.01, 0) ? 0 : dx;
+    g.vz = g.vz && wall(0, Math.sign(g.vz) * 0.01) ? 0 : dz;
+    const hurts = crashDamage(before, Math.hypot(g.vx, g.vz));
+    if (hurts <= 0 || before < 0.3 || (g.vx === dx && g.vz === dz)) return;
+    this.sound(hurts > 4 ? 'entity.player.big_fall' : 'entity.player.small_fall', p.x, p.y, p.z);
+    this.damage(p, hurts, 'flyIntoWall');
   }
 
   // --- Riding -----------------------------------------------------------------
@@ -1162,6 +1199,7 @@ export class GameServer {
     m.extraVersion++;
     if (m.riders.length === 1) this.mobs.takeReins(m);
     p.riding = m.id;
+    p.gliding = p.prone = false;
     p.yaw = m.yaw; p.pitch = m.pitch;
     p.sneaking = p.sprinting = p.flying = false;
     p.stats.fallDistance = 0;
@@ -1253,7 +1291,7 @@ export class GameServer {
   /** What the player's body is touching, for damage and fire (vanilla baseTick checks). */
   survivalEnv(p: ServerPlayer): SurvivalEnv {
     const w = this.world;
-    const ey = p.y + eyeHeight(p.sneaking);
+    const ey = p.y + eyeHeight(p.sneaking, p.prone);
     const ex = Math.floor(p.x), eyb = Math.floor(ey), ez = Math.floor(p.z);
     const eyeId = w.getBlock(ex, eyb, ez);
     let eyesInWater = false;
@@ -1277,7 +1315,7 @@ export class GameServer {
     // Fire: any fire cell the body overlaps (vanilla entityInside).
     let touchingCactus = false, inFire = false, soulFire = false, thorns = false, campfire = 0;
     const e = 1e-7;
-    for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking) - e); y++) {
+    for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking, p.prone) - e); y++) {
       for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
         for (let x = Math.floor(p.x - h + e); x <= Math.floor(p.x + h - e); x++) {
           const id = w.getBlock(x, y, z);
@@ -1288,7 +1326,7 @@ export class GameServer {
         }
       }
     }
-    const headY = Math.floor(p.y + poseHeight(p.sneaking));
+    const headY = Math.floor(p.y + poseHeight(p.sneaking, p.prone));
     const inRain = this.sim.precipitationAt(ex, headY, ez) === 'rain' && w.getHeight(ex, ez) <= headY;
     // vanilla SweetBerryBushBlock.entityInside: a bush past its first stage hurts whoever moved in it this tick.
     const moved = Math.abs(p.x - p.tickX) >= 0.003 || Math.abs(p.z - p.tickZ) >= 0.003;
@@ -1511,7 +1549,7 @@ export class GameServer {
     const p = m.owner ? this.players.get(m.owner) : undefined;
     if (!p || p.shoulders.length >= 2 || !p.onGround || p.stats.dead || p.gameMode === 'spectator' || p.flying || p.sleeping || isInWater(this.world, p)) return false;
     const r = (PLAYER_WIDTH + m.width) / 2;
-    if (Math.abs(m.x - p.x) >= r || Math.abs(m.z - p.z) >= r || m.y >= p.y + poseHeight(p.sneaking) || m.y + m.height <= p.y) return false;
+    if (Math.abs(m.x - p.x) >= r || Math.abs(m.z - p.z) >= r || m.y >= p.y + poseHeight(p.sneaking, p.prone) || m.y + m.height <= p.y) return false;
     p.shoulders.push(m.save());
     p.shoulderTick = this.tickCount;
     return true;
@@ -2105,7 +2143,7 @@ export class GameServer {
     }
     // A crossbow is drawn back the same way, unless it has its arrow already (then using it shoots: see shootCrossbow).
     if (s && getItem(s.item)?.loads) {
-      if (s.loaded || (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0)) p.send({ t: 'useFinished', done: false });
+      if (s.loaded || (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0 && p.inventory.rocketSlot(hand) < 0)) p.send({ t: 'useFinished', done: false });
       else start();
       return;
     }
@@ -2144,7 +2182,7 @@ export class GameServer {
     for (const o of this.bodies(minX, minY, minZ, maxX, maxY, maxZ)) {
       if (!('inventory' in o) && o.dragon) continue;
       if (!('inventory' in o) && potion && o.def.undead && POTIONS[potion].effects.every((e) => UNDEAD_IMMUNE.has(e.id as EffectId))) continue;
-      yield { id: o.id, x: o.x, y: o.y, z: o.z, halfWidth: 'inventory' in o ? PLAYER_WIDTH / 2 : o.width / 2, height: 'inventory' in o ? poseHeight(o.sneaking) : o.height };
+      yield { id: o.id, x: o.x, y: o.y, z: o.z, halfWidth: 'inventory' in o ? PLAYER_WIDTH / 2 : o.width / 2, height: 'inventory' in o ? poseHeight(o.sneaking, o.prone) : o.height };
     }
   }
 
@@ -2158,7 +2196,7 @@ export class GameServer {
     for (const m of [...this.mobs.touching(minX, minY, minZ, maxX, maxY, maxZ)]) if (!m.def.thing) yield m;
     const h = PLAYER_WIDTH / 2;
     for (const p of this.players.values()) {
-      if (p.stats.dead || p.gameMode === 'spectator' || p.x + h < minX || p.x - h > maxX || p.y > maxY || p.y + poseHeight(p.sneaking) < minY || p.z + h < minZ || p.z - h > maxZ) continue;
+      if (p.stats.dead || p.gameMode === 'spectator' || p.x + h < minX || p.x - h > maxX || p.y > maxY || p.y + poseHeight(p.sneaking, p.prone) < minY || p.z + h < minZ || p.z - h > maxZ) continue;
       yield p;
     }
   }
@@ -2297,7 +2335,7 @@ export class GameServer {
     const inv = p.inventory;
     const ammo = inv.ammoSlot();
     if (ammo < 0 && !creative) return;
-    const ey = p.y + eyeHeight(p.sneaking) - 0.1;
+    const ey = p.y + eyeHeight(p.sneaking, p.prone) - 0.1;
     const bow = inv.at(u.slot), endless = enchantLevel(bow, 'infinity') > 0;
     const a = this.entities.spawnArrow(p.x, ey, p.z);
     a.owner = p.id;
@@ -2328,10 +2366,12 @@ export class GameServer {
     const u = p.using!, inv = p.inventory, s = inv.at(u.slot), creative = p.gameMode === 'creative';
     this.stopUsing(p, true);
     if (!s || s.loaded || u.ticks < loadTicks(s)) return;
-    const ammo = inv.ammoSlot();
+    const held = inv.rocketSlot(u.hand), ammo = held >= 0 ? held : inv.ammoSlot();
     if (ammo < 0 && !creative) return;
+    const rocket = held >= 0 ? inv.at(held)!.rocket : undefined;
+    if (rocket) s.rocket = rocket;
     const spectral = inv.at(ammo)?.item === SPECTRAL;
-    s.loaded = creative ? (spectral ? 'freeSpectral' : 'free') : spectral ? 'spectral' : 'arrow';
+    s.loaded = held >= 0 ? (creative ? 'freeRocket' : 'rocket') : creative ? (spectral ? 'freeSpectral' : 'free') : spectral ? 'spectral' : 'arrow';
     if (!creative) inv.removeFromSlot(ammo, 1);
     this.markInv(p);
     this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, 2);
@@ -2343,12 +2383,20 @@ export class GameServer {
    * critical from a player's hands. It wears by one.
    */
   private shootCrossbow(p: ServerPlayer, yaw: number, pitch: number): void {
-    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded!.startsWith('free'), spectral = /spectral/i.test(s.loaded!);
+    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded!.startsWith('free'), spectral = /spectral/i.test(s.loaded!), rocket = /rocket/i.test(s.loaded!), of = s.rocket;
     delete s.loaded;
-    const ey = p.y + eyeHeight(p.sneaking) - 0.1;
+    delete s.rocket;
+    const ey = p.y + eyeHeight(p.sneaking, p.prone) - 0.1;
     // Multishot: two more to either side, 10 degrees off across the line of sight (vanilla ProjectileWeaponItem.shoot); only the one that was loaded can be picked up.
     const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
     for (const side of enchantLevel(s, 'multishot') ? [0, 1, -1] : [0]) {
+      const k = Math.cos(side * Math.PI / 18), r = Math.sin(side * Math.PI / 18), way = [-sy * cp * k + cy * r, sp * k, -cy * cp * k - sy * r] as const;
+      if (rocket) {
+        // vanilla: slower than an arrow, from a little lower, and it wears the crossbow by three.
+        shoot(this, of, p.x, ey - 0.05, p.z, ...way, ROCKET_SPEED, 1, p.id);
+        this.damageItemIn(p, inv.selected, 3);
+        continue;
+      }
       const a = this.entities.spawnArrow(p.x, ey, p.z);
       a.crossbow = true;
       a.owner = p.id;
@@ -2357,8 +2405,7 @@ export class GameServer {
       a.crit = true;
       a.spectral = spectral;
       this.arrowFrom(a, s);
-      const k = Math.cos(side * Math.PI / 18), r = Math.sin(side * Math.PI / 18);
-      a.shoot(-sy * cp * k + cy * r, sp * k, -cy * cp * k - sy * r, CROSSBOW_SPEED, 1, this.rand);
+      a.shoot(...way, CROSSBOW_SPEED, 1, this.rand);
       this.damageItemIn(p, inv.selected, 1);
     }
     this.markInv(p);
@@ -2390,7 +2437,7 @@ export class GameServer {
       const cp = Math.cos(p.pitch), k = r() * Math.PI * 2, l = 0.02 * r();
       v = [-Math.sin(p.yaw) * cp * 0.3 + Math.cos(k) * l, Math.sin(p.pitch) * 0.3 + 0.1 + (r() - r()) * 0.1, -Math.cos(p.yaw) * cp * 0.3 + Math.sin(k) * l];
     }
-    return this.entities.spawnItem(p.x, p.y + eyeHeight(p.sneaking) - 0.3, p.z, stack, v, PICKUP_DELAY_THROWN);
+    return this.entities.spawnItem(p.x, p.y + eyeHeight(p.sneaking, p.prone) - 0.3, p.z, stack, v, PICKUP_DELAY_THROWN);
   }
 
   /** Pick up items touching the player's box grown by (1, 0.5, 1) (vanilla Player.aiStep). */
@@ -2401,7 +2448,7 @@ export class GameServer {
     const w = p.reached, from = p.lag && w && Math.abs(w.x - p.x) < 2 && Math.abs(w.y - p.y) < 2 && Math.abs(w.z - p.z) < 2 ? w : p;
     p.reached = { x: p.x, y: p.y, z: p.z };
     const { min, max } = Math;
-    for (const e of this.entities.itemsTouching(min(p.x, from.x) - h - 1, v ? v.y : min(p.y, from.y) - 0.5, min(p.z, from.z) - h - 1, max(p.x, from.x) + h + 1, max(p.y, from.y) + poseHeight(p.sneaking) + (v ? 0 : 0.5), max(p.z, from.z) + h + 1)) {
+    for (const e of this.entities.itemsTouching(min(p.x, from.x) - h - 1, v ? v.y : min(p.y, from.y) - 0.5, min(p.z, from.z) - h - 1, max(p.x, from.x) + h + 1, max(p.y, from.y) + poseHeight(p.sneaking, p.prone) + (v ? 0 : 0.5), max(p.z, from.z) + h + 1)) {
       if (e.pickupDelay > 0) continue;
       const before = e.stack.count;
       const left = p.inventory.addStack(e.stack);
@@ -2416,7 +2463,7 @@ export class GameServer {
   /** Orbs touching the same box give their experience one at a time, two ticks apart (vanilla ExperienceOrb.playerTouch). */
   private pickUpXp(p: ServerPlayer): void {
     if (p.xpDelay > 0) return;
-    const h = PLAYER_WIDTH / 2 + 1 + ORB_HALF, top = p.y + poseHeight(p.sneaking) + 0.5;
+    const h = PLAYER_WIDTH / 2 + 1 + ORB_HALF, top = p.y + poseHeight(p.sneaking, p.prone) + 0.5;
     for (const o of this.entities.orbs.values()) {
       if (o.removed || Math.abs(o.x - p.x) > h || Math.abs(o.z - p.z) > h || o.y > top || o.y + ORB_SIZE < p.y - 0.5) continue;
       p.xpDelay = 2;
@@ -2527,11 +2574,11 @@ export class GameServer {
   /** A player as mobs see them. */
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
-      id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
+      id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking, p.prone),
       attackable: p.gameMode !== 'creative' && !p.stats.dead && this._difficulty !== 'peaceful', // (vanilla LivingEntity.canAttack)
       held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
-      halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
+      halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking, p.prone), riding: p.riding ?? undefined,
       rest: p.stats.rest, masked: p.inventory.armor[0]?.item === 'blockbound:carved_pumpkin',
       gold: p.inventory.armor.some((st) => st?.item.startsWith('blockbound:golden_')),
       health: p.stats.health, hasEffect: (id) => p.stats.effects.has(id),
@@ -2580,7 +2627,7 @@ export class GameServer {
     if (!m) return this.batBack(p, id) || attackPlayer(this, p, this.playerSync.byEntity(id));
     if (!m.alive) return false;
     const h = m.width / 2;
-    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
     const struck = m.dragon ? partStruck(this, p, m) : null, part = struck && 'part' in struck ? struck.part : undefined;
     const no = struck ? ('no' in struck ? struck.no : null) : this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
     if (no) { this.reject(p, 'attack', no); return false; }
@@ -2614,7 +2661,7 @@ export class GameServer {
         if (this.mobs.hurt(o, swept, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } }) > 0) afterHit(this, p, o, weapon, true);
       }
       // The sweep arc in front of the player (vanilla sweepAttack particle at the look, half height).
-      this.fxAt('attackSweep', p.x - look[0], p.y + poseHeight(p.sneaking) * 0.5, p.z - look[1]);
+      this.fxAt('attackSweep', p.x - look[0], p.y + poseHeight(p.sneaking, p.prone) * 0.5, p.z - look[1]);
     }
     if (crit) { this.fxAt('attackCrit', at.x, at.y, at.z); this.mobEvent(m, 'crit'); }
     else if (!sweep) this.fxAt(strong ? 'attackStrong' : 'attackWeak', at.x, at.y, at.z);
@@ -2630,7 +2677,7 @@ export class GameServer {
   private batBack(p: ServerPlayer, id: number): boolean {
     const t = this.entities.thrown.get(id);
     if (t?.fireball !== 'big' || t.removed) return false;
-    const ey = p.y + eyeHeight(p.sneaking);
+    const ey = p.y + eyeHeight(p.sneaking, p.prone);
     if (this.outOfReach(p, p.x, ey, p.z, id, { x: t.x, y: t.y - 0.5, z: t.z }, 0.5, 1)) return false;
     const c = Math.cos(p.pitch);
     t.owner = p.id; t.age = 0;
@@ -2907,7 +2954,7 @@ export class GameServer {
   private arrowStruck(a: Arrow): void {
     if (a.crossbow) this.sound('item.crossbow.hit', a.x, a.y, a.z, 1, 1.2 / (Math.random() * 0.2 + 0.9)); else this.fxAt('arrowHit', a.x, a.y, a.z);
   }
-  private *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, owner?: number | string | null): Generator<ArrowTarget> {
+  *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, owner?: number | string | null): Generator<ArrowTarget> {
     // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
     const root = shooter?.rootVehicle;
@@ -2928,7 +2975,7 @@ export class GameServer {
     for (const p of this.players.values()) {
       // vanilla AbstractArrow.canHitEntity: past those of one's own side.
       if (p.stats.dead || p.gameMode === 'spectator' || (typeof owner === 'string' && owner !== p.id && this.rules?.allied?.(owner, p.id))) continue;
-      const ht = poseHeight(p.sneaking), was = p === archer || !ago ? null : this.playerSync.seenBy(archer!, p) ?? past(p.entityId);
+      const ht = poseHeight(p.sneaking, p.prone), was = p === archer || !ago ? null : this.playerSync.seenBy(archer!, p) ?? past(p.entityId);
       if (was) yield { kind: 'player', id: p.id, ...was, halfWidth: h, height: ht };
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };
@@ -3005,7 +3052,7 @@ export class GameServer {
     const cp = Math.cos(pitch);
     if (stack.item === WIND_CHARGE) {
       // vanilla WindChargeItem: straight from the eyes, and another only half a second later.
-      const c = this.entities.spawnThrown(WIND_CHARGE, p.x, p.y + eyeHeight(p.sneaking) - 0.15, p.z);
+      const c = this.entities.spawnThrown(WIND_CHARGE, p.x, p.y + eyeHeight(p.sneaking, p.prone) - 0.15, p.z);
       c.owner = p.id; c.fireball = 'wind'; c.strong = true;
       c.shoot(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, 1.5, 1, () => this.rng.next());
       this.carriedAlong(p, c);
@@ -3014,7 +3061,7 @@ export class GameServer {
       this.spendOne(p);
       return true;
     }
-    const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
+    const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking, p.prone) - 0.1, p.z);
     t.owner = p.id;
     // vanilla SplashPotionItem: lobbed, 20 degrees above the look and slower than an egg.
     const bottle = stack.item === 'blockbound:experience_bottle', splash = bottle || getItem(stack.item)?.splash; // vanilla ExperienceBottleItem: the same, a little faster
@@ -3162,7 +3209,7 @@ export class GameServer {
 
   /** Pick up landed arrows the player may take (vanilla AbstractArrow.playerTouch). */
   private pickUpArrows(p: ServerPlayer): void {
-    const h = PLAYER_WIDTH / 2, ht = poseHeight(p.sneaking);
+    const h = PLAYER_WIDTH / 2, ht = poseHeight(p.sneaking, p.prone);
     for (const a of this.entities.arrows.values()) {
       if (!a.inGround || a.shake > 0 || a.removed) continue;
       if (a.x < p.x - h - 1 || a.x > p.x + h + 1 || a.z < p.z - h - 1 || a.z > p.z + h + 1 || a.y < p.y - 0.5 || a.y > p.y + ht + 0.5) continue;
@@ -3368,7 +3415,7 @@ export class GameServer {
   }
 
   private nearBlock(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    return (p.x - x - 0.5) ** 2 + (p.y + eyeHeight(p.sneaking) - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 <= MENU_RANGE * MENU_RANGE;
+    return (p.x - x - 0.5) ** 2 + (p.y + eyeHeight(p.sneaking, p.prone) - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 <= MENU_RANGE * MENU_RANGE;
   }
 
   /**
@@ -3528,7 +3575,7 @@ export class GameServer {
 
   /** `anyway`: whatever stands between. */
   inReach(p: ServerPlayer, x: number, y: number, z: number, anyway = false): boolean {
-    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
     const dx = x + 0.5 - ex, dy = y + 0.5 - ey, dz = z + 0.5 - ez;
     // Distance to block centre; allow the half-diagonal of the block as slack.
     if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reachFor(p.gameMode) + 0.87 + 0.5) return false;
@@ -3745,7 +3792,7 @@ export class GameServer {
     for (const other of this.players.values()) {
       if (other.stats.dead || other.gameMode === 'spectator') continue;
       const h = PLAYER_WIDTH / 2;
-      const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
+      const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking, other.prone), maxZ: other.z + h };
       const db = { minX: x + box[0], minY: y, minZ: z + box[2], maxX: x + box[3], maxY: y + 2, maxZ: z + box[5] };
       if (boxesIntersect(db, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
     }
@@ -3993,6 +4040,7 @@ export class GameServer {
     if (item?.use === 'fertilize') return this.fertilize(p, x, y, z) || this.fertilizeWater(p, x, y, z, face);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
+    if (stack?.item === ROCKET) return this.inReach(p, x, y, z) && setOff(this, p, stack, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
     if (getBlock(item.block).menu === 'command' && !this.commandBlocks.allowed(p)) { this.reject(p, 'placeBlock', 'operators only'); return false; }
     const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules || this.world.border !== Infinity ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined, height);
@@ -4059,7 +4107,7 @@ export class GameServer {
   private fillBottle(p: ServerPlayer, yaw: number, pitch: number): boolean {
     if (p.stats.dead || p.gameMode === 'spectator') return false;
     const cp = Math.cos(pitch);
-    const hit = raycast(this.world, p.x, p.y + eyeHeight(p.sneaking), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode), true);
+    const hit = raycast(this.world, p.x, p.y + eyeHeight(p.sneaking, p.prone), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode), true);
     if (!hit || FLUID_KIND[hit.block] !== FLUID_WATER) return false;
     this.turnInto(p, potionItem('water'));
     this.fx('fillBottle', p.x, p.y + 1, p.z);
@@ -4090,6 +4138,7 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    if (stack?.item === ROCKET) return lightHeld(this, p, stack);
     if (stack && item?.use === 'map') return this.startMap(p, stack);
     if (stack && item?.use === 'fish') return this.fishing.use(p, hand, yaw, pitch);
     // (No swing of the arm: vanilla answers CONSUME.)
@@ -4097,7 +4146,7 @@ export class GameServer {
     if (stack && item?.use === 'bottle') return bottleBreath(this, p) || this.fillBottle(p, yaw, pitch);
     if (!stack || item?.use !== 'bucket') return false;
     const cp = Math.cos(pitch);
-    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
     const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
     const reach = reachFor(p.gameMode);
     const w = this.world;
@@ -4181,7 +4230,7 @@ export class GameServer {
    */
   private launch(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
     const type = getItem(stack.item)!.craft!, d = CRAFTS[type], w = this.world, cp = Math.cos(pitch);
-    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
     const hit = raycast(w, ex, ey, ez, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 1, true);
     if (!hit || this.rules || p.riding !== null) return false;
     const x = hit.x + hit.at[0] + hit.nx * d.beam / 2, z = hit.z + hit.at[2] + hit.nz * d.beam / 2;
@@ -4206,7 +4255,7 @@ export class GameServer {
 
   /** Set a minecart on the rail one looks at (vanilla MinecartItem.useOn). */
   private setOnRails(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
-    const w = this.world, cp = Math.cos(pitch), hit = raycast(w, p.x, p.y + eyeHeight(p.sneaking), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 0.5);
+    const w = this.world, cp = Math.cos(pitch), hit = raycast(w, p.x, p.y + eyeHeight(p.sneaking, p.prone), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 0.5);
     if (!hit || !IS_RAIL[w.getBlock(hit.x, hit.y, hit.z)] || this.rules || p.gameMode === 'spectator') return false;
     if (getItem(stack.item)!.cart === 'command_block_minecart' && !this.commandBlocks.allowed(p)) { this.reject(p, 'placeBlock', 'operators only'); return false; }
     this.addCart(getItem(stack.item)!.cart!, hit.x + 0.5, hit.y + 0.0625 + (climbs(railOf(w.getBlock(hit.x, hit.y, hit.z))!.shape) ? 0.5 : 0), hit.z + 0.5, stack);

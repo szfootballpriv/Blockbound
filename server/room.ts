@@ -10,6 +10,7 @@ import { GameServer, createServerPlayer, type ServerPlayer } from '../src/server
 import { Haunts } from '../src/server/mobs/haunts';
 import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
+import { pushing } from '../src/server/fireworks';
 import { dimensionType, OVERWORLD } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
 import { CHUNK_SIZE, MAX_Y, SIM_DISTANCE, chunkKey, seaLevelOf } from '../src/world/constants';
@@ -181,6 +182,7 @@ export class Room {
     const guard = new MoveGuard(world, () => server.tickCount, (p) => this.crowd(server, p));
     guard.backs = (p) => server.mobs.backsNear(p);
     guard.charge = (p) => server.chargeNear(p);
+    guard.rockets = (p, late) => pushing(server, p, late);
     server.guard = guard;
     world.onBlockChanged((c) => guard.blockChanged(c.x, c.y, c.z));
     const terrain = { dimension, seed: meta.seed, generator: meta.generator ?? 1, ...(main ? { explored: meta.explored } : {}) };

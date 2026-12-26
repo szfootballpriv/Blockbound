@@ -80,8 +80,8 @@ export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: n
 /** A player attacks another (vanilla Player.attack on a ServerPlayer). */
 export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlayer | undefined): boolean {
   if (!t || t === p || t.stats.dead || t.gameMode === 'spectator' || !server.pvp) return false;
-  const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
-  const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking);
+  const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
+  const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking, t.prone);
   const no = server.outOfReach(p, ex, ey, ez, t.entityId, t, h, height);
   if (no) { server.reject(p, 'attack', no); return false; }
   if (server.rules?.allied?.(p.id, t.id)) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
@@ -104,7 +104,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
     p.sprintSpent = true;
     if (sprintHit) server.fxAt('attackKnockback', ex, ey, ez);
   }
-  if (sweep) server.fxAt('attackSweep', p.x - lx, p.y + poseHeight(p.sneaking) * 0.5, p.z - lz);
+  if (sweep) server.fxAt('attackSweep', p.x - lx, p.y + poseHeight(p.sneaking, p.prone) * 0.5, p.z - lz);
   if (crit) { server.fxAt('attackCrit', ex, ey, ez); server.playerSync.event(t, 'crit'); }
   else if (!sweep) server.fxAt(strong ? 'attackStrong' : 'attackWeak', ex, ey, ez);
   if (dealt > 2) server.fxAt('damageIndicator', t.x, t.y + height * 0.5, t.z, Math.floor(dealt * 0.5));

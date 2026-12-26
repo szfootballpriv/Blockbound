@@ -1,6 +1,7 @@
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { Random } from '../world/gen/random';
 import { mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
+import { crossbow } from './weaponTiles';
 import { cells, each, grain, pick, smooth, wrap } from './netherTiles';
 
 /** Stage 11 textures: the End, its cities, the dragon's head, shulker boxes, and what is found there. */
@@ -156,6 +157,7 @@ export function paintEnd(make: Make): void {
   make('elytra', (t) => art(t, ['....dd....dd', '...dhhd..dhhd', '..dhllbddbllhd', '.dhllbbddbbllhd', '.dhlbbsddsbblhd', '.dllbbsddsbblld', 'dhlbbbsddsbbblhd', 'dllbbssddssbblld', 'dlbbbsd..dsbbbld', 'dlbbssd..dssbbld', 'dbbbsd....dsbbbd', 'dbbssd....dssbbd', 'dbbsd......dsbbd', '.dbsd......dsbd', '.ddd........ddd'], WING));
   make('elytra_broken', (t) => art(t, ['....dd....dd', '...dhhd..dhhd', '..dhllbddbllhd', '.dhllbbddbbllhd', '.dhl.bsddsb.lhd', '.dllbbsdds.blld', 'dhlb.bsddsbb.lhd', 'dl.bbssddssb.l.d', 'dlbb.sd..dsb.bld', 'd.bbssd..d.sbb.d', 'dbb..d....ds.bbd', 'd.bs.d....d.sb.d', '.bbsd......dsb', '.d.s........bd', '..d........d'], WING));
   make('firework_rocket', (t) => art(t, ['.......dd', '......drrd', '.....drRRrd', '....drRRRrrd', '....ddddddd', '....dwwrrwd', '....dwrrwwd', '....drrwwrd', '....drwwrrd', '....dwwrrwd', '....dwrrwwd', '....ddddddd', '......kgk', '......g', '.....g', '.....k'], { d: [52, 40, 42], r: [178, 42, 38], R: [226, 88, 72], w: [232, 226, 216], g: [142, 120, 94], k: [92, 78, 62] }, 1, 0));
+  make('crossbow_rocket', (t) => crossbow(t, 11, 'rocket'));
   make('firework_star', (t) => art(t, ['....dddd', '..ddlhbbdd', '.dlhhbbbbsd', '.dhhbbsbbsd', 'dlhbbbbbbssd', 'dhbbsbbbsbsd', 'dbbbbbbbbbsd', 'dbbsbbsbbssd', '.dbbbbbbssd', '.dssbbsssdd', '..ddssssd', '....dddd'], { d: [44, 44, 46], s: [86, 86, 88], b: [128, 128, 130], l: [164, 164, 166], h: [196, 196, 198] }, 2, 2));
   // The coloured heart of a star, tinted by what it was made with.
   make('firework_star_mark', (t) => art(t, ['..bb', '.bhhb', 'bhhhbb', 'bhhbbs', '.bbbs', '..bs'], { b: [214, 214, 214], h: [255, 255, 255], s: [166, 166, 166] }, 5, 5));

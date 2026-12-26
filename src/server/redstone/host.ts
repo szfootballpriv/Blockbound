@@ -68,7 +68,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
 
 /** Whoever and whatever has weight (bats and spectators do not count: vanilla isIgnoringBlockTriggers). */
 function* weightsOf(s: GameServer): Iterable<Weight> {
-  for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH, height: poseHeight(p.sneaking), sneaking: p.sneaking };
+  for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH, height: poseHeight(p.sneaking, p.prone), sneaking: p.sneaking };
   for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat') yield m.lifeless ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true, ...(m.cart ? { cart: m } : {}) } : m;
   const e = s.entities;
   for (const i of e.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, height: 0.25, thing: true };

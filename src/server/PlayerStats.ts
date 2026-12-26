@@ -16,10 +16,10 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0,
+  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0, flyIntoWall: 0, fireworks: 0.1,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom']);
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom', 'flyIntoWall']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld', 'genericKill']);
 
@@ -263,7 +263,7 @@ export class PlayerStats {
    * Entity.checkFallDamage). Returns the fall damage to apply on landing.
    */
   updateFall(dy: number, onGround: boolean, env: { inWater: boolean; flying: boolean }, soft = 1): number {
-    if (env.inWater || env.flying || this.effects.has('slow_falling')) { this.fallDistance = 0; return 0; }
+    if (env.inWater || env.flying || this.effects.has('slow_falling') || this.effects.has('levitation')) { this.fallDistance = 0; return 0; }
     if (onGround) {
       const d = this.fallDistance;
       this.fallDistance = 0;
@@ -470,6 +470,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
       case 'inWall': return `${name} suffocated in a wall while fighting ${foe}`;
       case 'magic': return `${name} was killed by magic while trying to escape ${foe}`;
       case 'wither': return `${name} withered away while fighting ${foe}`;
+      case 'flyIntoWall': return `${name} experienced kinetic energy while trying to escape ${foe}`;
       default: break;
     }
   }
@@ -498,6 +499,8 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'hotFloor': return `${name} discovered the floor was lava`;
     case 'campfire': return `${name} went up in flames`;
     case 'fireball': return `${name} was fireballed by ${attacker || 'a Ghast'}`;
+    case 'flyIntoWall': return `${name} experienced kinetic energy`;
+    case 'fireworks': return attacker ? `${name} went off with a bang due to a firework fired by ${attacker}` : `${name} went off with a bang`;
     case 'genericKill': return `${name} was killed`;
     case 'badRespawn': return `${name} was killed by [Intentional Game Design]`;
     default: return `${name} died`;

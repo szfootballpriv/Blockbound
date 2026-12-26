@@ -13,6 +13,7 @@ import { box, insert } from '../containers';
 import { fireStateAt } from '../fire';
 import type { GameServer } from '../GameServer';
 import { hullFits, waterLevel } from '../mobs/craft';
+import { dispenseRocket } from '../fireworks';
 import { changed as gearChanged, wearsOn } from '../mobs/horse';
 import type { Mob } from '../mobs/Mob';
 
@@ -230,7 +231,7 @@ const dress: Behaviour = {
     if (armor || shield) for (const p of s.players.values()) {
       if (p.stats.dead || p.gameMode === 'spectator') continue;
       const h = PLAYER_WIDTH / 2;
-      if (p.x + h <= tx || p.x - h >= tx + 1 || p.z + h <= tz || p.z - h >= tz + 1 || p.y >= ty + 1 || p.y + poseHeight(p.sneaking) <= ty) continue;
+      if (p.x + h <= tx || p.x - h >= tx + 1 || p.z + h <= tz || p.z - h >= tz + 1 || p.y >= ty + 1 || p.y + poseHeight(p.sneaking, p.prone) <= ty) continue;
       if (armor) {
         const i = ARMOR_SLOTS.indexOf(armor.slot);
         if (p.inventory.armor[i]) continue;
@@ -298,7 +299,7 @@ const stand: Behaviour = {
   act: (s, at, st) => {
     const { tx, ty, tz } = at, w = s.world, was = w.getBlock(tx, ty, tz);
     if ((was !== AIR && !IS_REPLACEABLE[was]) || [...inCell(s, at)].length) return false;
-    for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && Math.abs(p.x - tx - 0.5) < 0.5 + PLAYER_WIDTH / 2 && Math.abs(p.z - tz - 0.5) < 0.5 + PLAYER_WIDTH / 2 && p.y < ty + 1 && p.y + poseHeight(p.sneaking) > ty) return false;
+    for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && Math.abs(p.x - tx - 0.5) < 0.5 + PLAYER_WIDTH / 2 && Math.abs(p.z - tz - 0.5) < 0.5 + PLAYER_WIDTH / 2 && p.y < ty + 1 && p.y + poseHeight(p.sneaking, p.prone) > ty) return false;
     const id = FACING_OF[getItem(st.item)!.block!]![w.getBlockOr(tx, ty - 1, tz, AIR) === AIR ? WAY_NAMES[at.d] : 'up']!;
     s.setQuietly(tx, ty, tz, id);
     s.blockEntities.unpack(tx, ty, tz, st);
@@ -308,6 +309,7 @@ const stand: Behaviour = {
 
 const OWN: Record<string, Behaviour> = {
   arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
+  firework_rocket: { sound: 'launch', act: (s, at, st) => { dispenseRocket(s, at, st); return less(st); } },
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,
 };
 

@@ -70,7 +70,7 @@ export function gust(s: GameServer, g: Gust): void {
   for (const p of s.players.values()) {
     if (p === g.spares || p.stats.dead || p.gameMode === 'spectator' || p.riding !== null || (p.flying && p.gameMode === 'creative')) continue;
     if (g.by && g.by !== p && 'inventory' in g.by && (!s.pvp || s.rules?.allied?.(g.by.id, p.id))) continue;
-    const v = push(p.x, p.y, p.z, eyeHeight(p.sneaking), PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    const v = push(p.x, p.y, p.z, eyeHeight(p.sneaking, p.prone), PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
     if (!v) continue;
     const k = steady(p);
     s.fling(p, v[0] * k, v[1] * k, v[2] * k, g.kind && g.by === p);

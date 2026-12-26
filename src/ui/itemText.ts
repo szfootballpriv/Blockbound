@@ -91,7 +91,7 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (sheet) lines.push(`<span class="lore">${esc(sheet.name)}</span>`);
   for (const [pattern, colour] of s.patterns ?? []) lines.push(`<span class="lore">${esc(colourName(colour))} ${esc(bannerPattern(pattern)?.name ?? '')}</span>`);
   if (s.trim) { const m = TRIM_MATERIALS[s.trim.material], c = `#${m.colour.toString(16).padStart(6, '0')}`; lines.push('<span class="lore">Upgrade:</span>', ` <span style="color:${c}">${esc(TRIM_PATTERNS[s.trim.pattern].name)} Armor Trim</span>`, ` <span style="color:${c}">${esc(m.name)} Material</span>`); }
-  if (s.loaded) lines.push(`Projectile: ${/spectral/i.test(s.loaded) ? 'Spectral Arrow' : 'Arrow'}`); // vanilla ChargedProjectiles.addToTooltip
+  if (s.loaded) lines.push(`Projectile: ${/rocket/i.test(s.loaded) ? 'Firework Rocket' : /spectral/i.test(s.loaded) ? 'Spectral Arrow' : 'Arrow'}`); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def) lines.push(...attributeLines(def));
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);

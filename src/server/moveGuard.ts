@@ -1,8 +1,9 @@
 import type { ClientMessage } from '../game/protocol';
 import { enchantLevel } from '../inventory/enchantments';
-import { gravityOf } from '../mobs/effects';
+import { fallBy, gravityOf } from '../mobs/effects';
+import { carries, glideLimits } from '../player/glide';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
 import { SLIME_BLOCK } from '../world/blocks';
@@ -26,11 +27,13 @@ const LATE_TICKS = 40;
 const GUST = 1.22;
 const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
 
-interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean; soul: boolean }
+interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean; soul: boolean; /** Levels of Levitation; wings that carry them. */ lift: number; wings: boolean }
 
 interface State {
   /** The most horizontal and upward speed the next move can start with. */
   vh: number; vv: number;
+  /** The fastest they can be falling. */
+  low: number;
   /** Stood on something at the end of the last move, and said so. */
   ground: boolean;
   flying: boolean;
@@ -75,11 +78,14 @@ export class MoveGuard {
   /** A charge of wind this player threw that is still under way near them: its burst they may have felt a moment before it happens here. */
   charge: (p: ServerPlayer) => number | null = () => null;
 
+  /** How many rockets may be pushing this player, by a count of theirs that is `late` ticks behind at most. */
+  rockets: (p: ServerPlayer, late: number) => number = () => 0;
+
   private state(p: ServerPlayer): State {
     let s = this.states.get(p.id);
     if (!s) {
       const g = this.gait(p);
-      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false, gust: -1 });
+      this.states.set(p.id, s = { vh: 0, vv: 0, low: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false, gust: -1 });
     }
     return s;
   }
@@ -99,7 +105,7 @@ export class MoveGuard {
       const s = this.state(p);
       // (A pearl takes nobody's motion away.)
       if (msg.keeps) { s.fresh = true; s.ground = false; if (!s.own) s.fall = 0; return; }
-      s.vh = 0; s.vv = 0; s.ground = false; s.fresh = true; s.pushes.length = 0;
+      s.vh = 0; s.vv = 0; s.low = 0; s.ground = false; s.fresh = true; s.pushes.length = 0;
       if (!s.own) s.fall = 0;
     }
   }
@@ -147,12 +153,13 @@ export class MoveGuard {
     return {
       speed: p.stats.speedFactor() * (soul && onSouls(this.world, p) ? soulFactor(soul) : 1), soul: soul > 0, strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
       grace: e.has('dolphins_grace'), feather: e.has('slow_falling'),
+      lift: e.has('levitation') ? e.get('levitation')!.amplifier + 1 : 0, wings: carries(p.inventory.armor[1]) && p.riding === null,
     };
   }
 
   /** The best of now and the last moments, for the client hears of an effect's end late. */
   private recentGait(p: ServerPlayer, s: State): Gait {
-    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather, soul: a.soul || b.soul });
+    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather, soul: a.soul || b.soul, lift: Math.max(a.lift, b.lift), wings: a.wings || b.wings });
     const g = this.gait(p), t = this.tick();
     if (t - s.gaitTick >= LATE_TICKS) { s.gaits = [s.gaits[1], g]; s.gaitTick = t; } else s.gaits[1] = best(s.gaits[1], g);
     return best(s.gaits[0], s.gaits[1]);
@@ -218,9 +225,12 @@ export class MoveGuard {
     const feet = { x: p.x, y: p.y, z: p.z };
     const water = isInWater(this.world, feet), lava = !water && isInLava(this.world, feet), climbing = isClimbing(this.world, feet);
     // (Whoever was only just put here is not caught in anything until it has moved.)
-    const caught = s.fresh || flying ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    const caught = s.fresh || flying ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
+    // On their wings, if they have some and nothing is against it here.
+    const glides = !!m.gliding && g.wings && !flying && !water && !lava, wings = glides ? glideLimits(s.vh, s.vv, s.low, m.pitch, gravityOf(GRAVITY, g.feather, s.vv), this.rockets(p, p.lag ? Math.min(LATE_TICKS, 10 + p.lag * 2) : LATE_TICKS)) : null;
     s.fresh = false;
-    const height = poseHeight(!!m.sneaking);
+    // (Flat as well where they come down and cannot stand up.)
+    const height = poseHeight(!!m.sneaking, glides || (p.prone && !flying && !fitsPose(this.world, m, true)));
     const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
 
     /** How fast they may have gone by themselves, whatever pushed them besides. */
@@ -228,7 +238,11 @@ export class MoveGuard {
     /** Would these starting speeds explain the move? Gives the friction that follows it, or -1. */
     const explains = (vh: number, vv: number, extra: number, room = 0): number => {
       let up: number, accel: number, drag: number;
-      if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
+      if (wings) {
+        const w = vh === s.vh && vv === s.vv ? wings : glideLimits(vh, vv, Math.min(s.low, vv), m.pitch, GRAVITY, this.rockets(p, LATE_TICKS));
+        // (An angle comes in steps, and a fast body goes a little farther for each.)
+        vh = w.far + 0.005 + 0.004 * w.far; up = w.up + 0.005 + 0.01 * w.far; accel = 0; drag = 1;
+      } else if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
       else if (water) {
         const stride = g.strider / 3;
         accel = 0.02 + Math.max(0, 0.1 * g.speed - 0.02) * stride;
@@ -266,7 +280,7 @@ export class MoveGuard {
         const { v, until, add } = s.pushes[i];
         if (until < t) continue;
         drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra);
-        if (drag >= 0) { s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
+        if (drag >= 0) { s.low = Math.min(s.low, v.vy + Math.min(0, s.low)); s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
       }
       const shoved = drag < 0 ? this.shovedNear(p, s) : null;
       for (const v of shoved?.ways ?? []) {
@@ -290,12 +304,16 @@ export class MoveGuard {
     if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
 
     const onGround = m.onGround && (landed || endOn);
-    s.vh = Math.min(d, most) * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
+    s.vh = Math.min(d, most) * drag * (wings || flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
     // Caught in a web, all motion is lost; and slime turns a fall round.
     const kept = caught >= 0 ? 0 : !onGround ? Math.min(dy, mostUp) : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
-    if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
+    // How fast they really can be falling, whatever they say: that is what wings turn into speed ahead.
+    const sunk = onGround || caught >= 0 ? 0 : flying || water || lava ? Math.min(0, dy) : Math.max(Math.min(0, dy), wings ? wings.low : s.low) - 1e-3;
+    s.low = wings || onGround ? sunk : (sunk - GRAVITY) * DRAG;
+    if (wings) s.vv = kept;
+    else if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
     else {
-      s.vv = (kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG;
+      s.vv = Math.max((kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG, g.lift ? fallBy(kept, GRAVITY, false, g.lift) * DRAG : -Infinity);
       if (g.feather && kept > 0) s.vv = Math.max(s.vv, -0.01 * DRAG); // (it may have bumped its head)
       if (climbing) s.vv = Math.max(s.vv, (0.2 - GRAVITY) * DRAG);
     }
@@ -321,8 +339,8 @@ export class MoveGuard {
     const floats = p.flying || p.gameMode === 'spectator' || isInWater(this.world, body) || isInLava(this.world, body) || isClimbing(this.world, body);
     if (floats) s.fall = 0;
     else {
-      s.fall = (s.fall - gravityOf(GRAVITY, p.stats.effects.has('slow_falling'), s.fall)) * DRAG;
-      moveBox(body, PLAYER_WIDTH / 2, poseHeight(p.sneaking), this.world, 0, s.fall, 0, false);
+      s.fall = fallBy(s.fall, GRAVITY, p.stats.effects.has('slow_falling'), p.stats.effects.has('levitation') ? p.stats.effects.get('levitation')!.amplifier + 1 : 0) * DRAG;
+      moveBox(body, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), this.world, 0, s.fall, 0, false);
       if (body.onGround) s.fall = 0;
     }
     m.x = body.x; m.y = body.y; m.z = body.z;

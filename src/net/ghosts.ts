@@ -84,7 +84,7 @@ export class Ghosts {
     if (es.ids.next === from) return;
     for (const e of [...es.all()]) {
       if (e.id < from || this.all.has(e.id)) continue;
-      if (e.kind === 'xp' || e.kind === 'cloud') { es.remove(e); continue; }
+      if (e.kind === 'xp' || e.kind === 'cloud' || (e.kind === 'thrown' && e.rocket)) { es.remove(e); continue; }
       const s = e.state(), g = this.add(e.id, n, whatOf(s), e);
       g.shown = [e.x, e.y, e.z];
       g.loot = loot;

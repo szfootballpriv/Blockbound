@@ -1,6 +1,6 @@
 import { liveLook } from './liveLooks';
 import { mapMesh, type MapSheets } from './MapSheets';
-import type { LodestoneAt } from '../inventory/Inventory';
+import type { ItemStack, LodestoneAt } from '../inventory/Inventory';
 import * as THREE from 'three';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
 import { tileIndex } from './tiles';
@@ -93,7 +93,7 @@ interface HandState {
   /** The picture shown in place of the item's own: a bow or crossbow being drawn, or a loaded crossbow. */
   look: string | null;
   /** A crossbow with an arrow in it. */
-  shines: boolean; loaded: boolean; lodestone?: LodestoneAt;
+  shines: boolean; loaded: Load; lodestone?: LodestoneAt;
   /** The map in it: the one it should show, the one it shows, and its sheet. */
   map: number | null; shownMap: number | null; sheet: ReturnType<typeof mapMesh>;
 }
@@ -115,14 +115,18 @@ export const crossbowPull = (ticks: number, needed = CROSSBOW_LOAD_TICKS): numbe
  * (vanilla bow and crossbow item models). `ticks`: how long it has been
  * drawn, null when it is not; `needed`: how long a crossbow takes to load.
  */
-export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number, lodestone?: LodestoneAt, cast = false): string | null {
+/** What is in a crossbow: an arrow, a rocket, or nothing. */
+export type Load = boolean | 'rocket';
+export const loadOf = (s: ItemStack | null | undefined): Load => (/rocket/i.test(s?.loaded ?? '') ? 'rocket' : !!s?.loaded);
+const aims = (look: string | null): boolean => look === 'crossbow_arrow' || look === 'crossbow_rocket';
+export function drawnLook(item: string | null, ticks: number | null, loaded: Load, needed?: number, lodestone?: LodestoneAt, cast = false): string | null {
   if (cast && item === 'blockbound:fishing_rod') return 'fishing_rod_cast';
   if (item !== null && getItem(item)?.use === 'spear') return `${item.slice(11)}_held`;
   const live = liveLook(item, lodestone);
   if (live) return live;
   if (item === 'blockbound:bow') return ticks === null ? null : `bow_pulling_${bowStage(ticks)}`;
   if (item === null || !getItem(item)?.loads) return null;
-  if (loaded) return 'crossbow_arrow';
+  if (loaded) return loaded === 'rocket' ? 'crossbow_rocket' : 'crossbow_arrow';
   if (ticks === null) return null;
   const pull = crossbowPull(ticks, needed);
   return `crossbow_pulling_${pull >= 1 ? 2 : pull >= 0.58 ? 1 : 0}`;
@@ -196,7 +200,7 @@ export class HeldItem {
   swingAt(a: number): number { const d = this.swing - this.prevSwing; return this.prevSwing + (d < 0 ? d + 1 : d) * a; }
 
   /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it; `shines`: enchanted. */
-  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false, lodestone?: LodestoneAt, map: number | null = null): void {
+  setItem(item: string | null, hand: Hand = 'main', loaded: Load = false, shines = false, lodestone?: LodestoneAt, map: number | null = null): void {
     const h = this.hands[hand];
     h.map = map;
     if (map !== null && h.shown === item) this.fill(h); // (another map in place of this one, or one just finished)
@@ -302,7 +306,7 @@ export class HeldItem {
       const h = this.hands[hand];
       // An empty left hand stays out of sight; so does the one not drawing the bow or crossbow, and the left one
       // while the right aims a loaded crossbow (vanilla evaluateWhichHandsToRender).
-      h.mesh.visible = (hand === 'main' || h.shown !== null) && !(drawing && this.use!.hand !== hand) && !(hand === 'off' && !this.use && this.hands.main.look === 'crossbow_arrow');
+      h.mesh.visible = (hand === 'main' || h.shown !== null) && !(drawing && this.use!.hand !== hand) && !(hand === 'off' && !this.use && aims(this.hands.main.look));
       if (this.unseen && !h.shown) h.mesh.visible = false; // an invisible player's bare arm
       h.sheet.visible = h.mesh.visible && h.shownMap !== null;
       if (hand === 'main') this.helper.visible = false;
@@ -351,7 +355,7 @@ export class HeldItem {
       this.rx(g * -80);
       this.ry(-45);
       // A loaded crossbow is held up in the middle, along the look.
-      if (h.look === 'crossbow_arrow' && hand === 'main' && swing < 0.001) { this.tr(-0.641864, 0, 0); this.ry(10); }
+      if (aims(h.look) && hand === 'main' && swing < 0.001) { this.tr(-0.641864, 0, 0); this.ry(10); }
     }
     // The item's own display transform (vanilla ItemTransform.apply: translate,
     // rotate XYZ, scale; the left hand's is given for the right and mirrored).

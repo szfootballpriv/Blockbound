@@ -12,7 +12,7 @@ import {
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
 } from '../../mobs/defs';
-import { attackBonus, effectColour, gravityOf, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
+import { attackBonus, effectColour, fallBy, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { saveCart, type CartState, type SavedCart } from './cart';
@@ -1635,7 +1635,7 @@ export class Mob implements MovingBody {
       const onUp = climbing && this.usesLadders && (this.path?.[this.pathIndex]?.y ?? -Infinity) > this.y;
       if ((this.horizontalCollision || this.jumping || onUp) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
-      this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : gravityOf(GRAVITY, this.effects.has('slow_falling'), this.vy))) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
+      this.vy = (this.hovering || this.def.hovers ? this.vy : fallBy(this.vy, GRAVITY, this.effects.has('slow_falling'), this.effects.has('levitation') ? this.effects.get('levitation')!.amplifier + 1 : 0)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
       if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
@@ -1650,7 +1650,7 @@ export class Mob implements MovingBody {
     if (this.def.climbs) this.climbing = this.horizontalCollision && (!this.def.wild || treeBy(world, this)); // a leopard climbs trees only
     // Falling (vanilla Entity.checkFallDamage).
     const dy = this.y - oldY;
-    if (this.inWater || this.effects.has('slow_falling')) this.fallDistance = 0;
+    if (this.inWater || this.effects.has('slow_falling') || this.effects.has('levitation')) this.fallDistance = 0;
     if (this.onGround) {
       const fell = !wasOnGround || this.fallDistance > 0 ? this.fallDistance : 0;
       this.fallDistance = 0;

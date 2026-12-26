@@ -76,7 +76,7 @@ export class EndGates {
     p.stepped = { x: p.x, y: p.y, z: p.z };
     if (!this.holes.size || p.riding !== null || p.sleeping) { this.waiting.delete(p.id); return false; }
     // Whoever flies fast may be through it between two ticks.
-    const height = p.gliding ? PLAYER_WIDTH : poseHeight(p.sneaking), far = Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z), n = far > 0.4 && far < 8 ? Math.ceil(far / 0.4) : 1;
+    const height = poseHeight(p.sneaking, p.prone), far = Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z), n = far > 0.4 && far < 8 ? Math.ceil(far / 0.4) : 1;
     let hole: Hole | null = null;
     for (let i = 1; i <= n && !hole; i++) hole = this.touched({ x: from.x + (p.x - from.x) * i / n, y: from.y + (p.y - from.y) * i / n, z: from.z + (p.z - from.z) * i / n }, PLAYER_WIDTH, height);
     if (p.gateRest > 0) { p.gateRest--; if (hole?.gate) return false; }

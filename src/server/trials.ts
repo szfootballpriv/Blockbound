@@ -79,7 +79,7 @@ export class Trials {
     const x = k.x + 0.5, y = k.y + 0.5, z = k.z + 0.5, out: ServerPlayer[] = [];
     for (const p of this.s.players.values()) {
       if (p.stats.dead || p.gameMode === 'creative' || p.gameMode === 'spectator') continue;
-      const ey = p.y + eyeHeight(p.sneaking);
+      const ey = p.y + eyeHeight(p.sneaking, p.prone);
       if ((p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < r * r && (!sees || seen(this.s, x, y, z, p.x, ey, p.z))) out.push(p);
     }
     return out;

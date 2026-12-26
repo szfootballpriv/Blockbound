@@ -7,7 +7,7 @@ export const END_ITEMS: readonly EndItem[] = [
   { id: 'popped_chorus_fruit', name: 'Popped Chorus Fruit' }, { id: 'shulker_shell', name: 'Shulker Shell' }, { id: 'end_crystal', name: 'End Crystal', foil: true },
   { id: 'elytra', name: 'Elytra', stack: 1, damage: 432, rarity: 'epic' }, { id: 'firework_rocket', name: 'Firework Rocket' }, { id: 'firework_star', name: 'Firework Star' },
 ];
-export const END_ITEM_TILES: readonly string[] = [...END_ITEMS.map((i) => i.id), 'chorus_fruit', 'elytra_broken', 'firework_star_mark'];
+export const END_ITEM_TILES: readonly string[] = [...END_ITEMS.map((i) => i.id), 'chorus_fruit', 'elytra_broken', 'firework_star_mark', 'crossbow_rocket'];
 
 /** What bursts out of a rocket (vanilla FireworkExplosion). */
 export const BURSTS = ['small_ball', 'large_ball', 'star', 'creeper', 'burst'] as const;

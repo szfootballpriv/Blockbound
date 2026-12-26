@@ -79,6 +79,7 @@ export function mends(material: string, item: string): boolean {
   const def = getItem(item);
   if (!def || def.maxDamage <= 0) return false;
   if (def.tool?.tier) return TIER_MATERIAL[def.tool.tier.name].includes(material);
+  if (item === 'blockbound:elytra') return material === 'blockbound:phantom_membrane';
   if (def.armor) return material === `blockbound:${ARMOR_MATERIAL[def.armor.material]}`;
   if (item === 'blockbound:wolf_armor') return material === 'blockbound:armadillo_scute';
   return item === 'blockbound:shield' && TAGS.planks.includes(material);

@@ -48,8 +48,10 @@ export interface LodestoneAt { x: number; y: number; z: number; dimension: strin
 /** Fields that are a small thing of their own: alike when they say the same. */
 const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'rocket', 'star'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
-export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral';
-const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral'];
+export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket';
+const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral', 'rocket', 'freeRocket'];
+/** The picture of a crossbow with something in it. */
+export const loadedLook = (l: Loaded | undefined): string | null => (l ? (/rocket/i.test(l) ? 'crossbow_rocket' : 'crossbow_arrow') : null);
 
 /** The longest name (vanilla AnvilMenu.MAX_NAME_LENGTH), and a name as it may be written: no control characters, no spaces round it. */
 export const MAX_NAME = 50;
@@ -131,7 +133,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const sherds = s.sherds && s.item === 'blockbound:decorated_pot' ? cleanSherds(s.sherds) : undefined;
   const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
-  const flies = s.item === 'blockbound:firework_rocket' ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
+  const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
   return { item: s.item, count, ...(contents?.some((c) => c) ? { contents } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
@@ -186,6 +188,9 @@ export class Inventory {
     if (isAmmo(this.offhand?.item)) return OFFHAND_SLOT;
     return this.slots.findIndex((s) => isAmmo(s?.item));
   }
+
+  /** Where a crossbow in this hand finds a rocket: in the other hand only (vanilla getHeldProjectile); -1 without. */
+  rocketSlot(hand: Hand): number { const at = hand === 'off' ? this.selected : OFFHAND_SLOT; return this.at(at)?.item === 'blockbound:firework_rocket' ? at : -1; }
 
   select(i: number): void {
     if (i >= 0 && i < HOTBAR_SIZE && Number.isInteger(i)) this.selected = i;

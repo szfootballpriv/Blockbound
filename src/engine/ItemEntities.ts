@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WIND_SIZE } from '../server/thrown';
+import { ROCKET_SHOT, ROCKET_WORN, WIND_SIZE, isRocket } from '../server/thrown';
 import type { EntityState } from '../game/protocol';
 import type { ItemStack } from '../inventory/Inventory';
 import { glints } from '../ui/itemText';
@@ -192,7 +192,9 @@ export class ItemEntities {
   *burning(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.fuse >= 0) yield r; }
 
   /** Fireballs in flight, for their smoke. */
-  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob && r.bob !== WIND_SIZE) yield r; }
+  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob && r.bob !== WIND_SIZE && !isRocket(r.bob)) yield r; }
+  /** Firework rockets, on their way or pushing somebody. */
+  *rockets(): Generator<{ x: number; y: number; z: number; py: number; bob: number }> { for (const r of this.items.values()) if (r.thrown && isRocket(r.bob)) yield r; }
   /** Balls of wind in flight. */
   *winds(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob === WIND_SIZE) yield r; }
 
@@ -260,6 +262,7 @@ export class ItemEntities {
         continue;
       }
       if (r.thrown) {
+        if (r.bob === ROCKET_WORN) continue; // (one that pushes somebody is not seen, only its sparks)
         // vanilla ThrownItemRenderer: the item at ground size (0.5), turned to face the camera.
         // Not drawn for its first two ticks while still at the thrower's face (vanilla ThrownItemRenderer).
         if (camera && r.age < 2 && camera.position.distanceToSquared(tmpO.set(x, y, z)) < 12.25) continue;
@@ -267,11 +270,16 @@ export class ItemEntities {
         tmpP.set(x, y, z);
         if (camera) tmpQ.copy(camera.quaternion); else tmpQ.identity();
         if (r.bob === WIND_SIZE) tmpQ.multiply(tmpQ2.setFromAxisAngle(FORWARD, -(r.age + a) * 0.6)); // it whirls
+        // vanilla FireworkEntityRenderer: a rocket shot straight points where it goes.
+        if (r.bob === ROCKET_SHOT && camera) {
+          tmpO.set(r.x - r.px, r.y - r.py, r.z - r.pz).applyQuaternion(tmpQ2.copy(camera.quaternion).invert());
+          tmpQ.multiply(tmpQ2.setFromAxisAngle(FORWARD, Math.PI / 2 - Math.atan2(tmpO.y, tmpO.x)));
+        }
         // A fireball (`bob` is its size) burns by its own light.
-        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (r.bob || 1)));
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (isRocket(r.bob) ? 1 : r.bob || 1)));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.bob ? 1 : r.light[1]);
+        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.bob && !isRocket(r.bob) ? 1 : r.light[1]);
         continue;
       }
       const time = r.age + a;

@@ -70,7 +70,7 @@ function occupied(server: GameServer, x: number, y: number, z: number): boolean 
   for (const m of server.mobs.touching(x, y, z, x + 1, y + 1, z + 1)) if (m.alive) return true;
   const h = PLAYER_WIDTH / 2;
   for (const p of server.players.values()) {
-    if (!p.stats.dead && p.gameMode !== 'spectator' && p.x + h > x && p.x - h < x + 1 && p.z + h > z && p.z - h < z + 1 && p.y < y + 1 && p.y + poseHeight(p.sneaking) > y) return true;
+    if (!p.stats.dead && p.gameMode !== 'spectator' && p.x + h > x && p.x - h < x + 1 && p.z + h > z && p.z - h < z + 1 && p.y < y + 1 && p.y + poseHeight(p.sneaking, p.prone) > y) return true;
   }
   return false;
 }

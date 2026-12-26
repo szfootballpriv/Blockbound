@@ -37,7 +37,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, GUST = 40;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, SPARK = 15, GUST = 40;
 let GUST_BASE = -1, SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -55,6 +55,8 @@ export class Particles {
   /** Gravity (vanilla Particle.gravity, applied as vy -= 0.04 * g) and drag per tick. */
   private grav = new F(MAX_PARTICLES); private fric = new F(MAX_PARTICLES);
   private back = new Uint8Array(MAX_PARTICLES);
+  /** The colour a spark of a firework turns to, or -1. */
+  private fade = new Int32Array(MAX_PARTICLES);
   /** Base half-size of sprite particles (their drawn size changes with age). */
   private size = new F(MAX_PARTICLES);
   // Render attributes (one entry per particle instance).
@@ -452,6 +454,21 @@ export class Particles {
     this.vx[i] = xa; this.vy[i] = ya - 0.004; this.vz[i] = za; this.box[i] = 0;
   }
 
+  /** A spark of a firework (vanilla FireworkParticles.SparkParticle): it slows, sinks a little and dies away; with a trail it leaves others behind, and one that twinkles goes on and off at the end. */
+  spark(x: number, y: number, z: number, xa: number, ya: number, za: number, colour: number, o: { trail?: boolean; twinkle?: boolean; fade?: number } = {}): number {
+    const i = this.sprite(SPARK, x, y, z, 0, 0, 0, SMOKE_BASE + 4, 1, 0.11, 48 + Math.floor(Math.random() * 12), 0.1, 0.91, true);
+    this.aColor.setXYZ(i, (colour >> 16 & 255) / 255, (colour >> 8 & 255) / 255, (colour & 255) / 255);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za; this.box[i] = 0;
+    this.back[i] = (o.trail ? 1 : 0) | (o.twinkle ? 2 : 0); this.fade[i] = o.fade ?? -1;
+    return i;
+  }
+  /** The light in the middle of a firework, for a moment. */
+  flash(x: number, y: number, z: number, colour: number): void {
+    const i = this.spark(x, y, z, 0, 0, 0, colour);
+    this.life[i] = 5; this.size[i] = 1.6; this.back[i] = 4;
+    for (const [a, k] of [[this.aColor, 0.45]] as const) a.setXYZ(i, a.getX(i) + (1 - a.getX(i)) * k, a.getY(i) + (1 - a.getY(i)) * k, a.getZ(i) + (1 - a.getZ(i)) * k);
+  }
+
   /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
   spray(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
     this.drip(x, y, z, 0.62, 0.78, 1);
@@ -601,6 +618,17 @@ export class Particles {
         const left = 1 - this.age[i] / this.life[i], fall = (1 - left) ** 4;
         this.x[i] = this.grav[i] + this.vx[i] * left; this.y[i] = this.fric[i] + this.vy[i] * left - fall * 1.2; this.z[i] = this.box[i] + this.vz[i] * left;
         continue;
+      } else if (kind === SPARK) {
+        const age = this.age[i], life = this.life[i], f = this.fade[i], c = this.aColor;
+        if (f >= 0 && age > life / 2) c.setXYZ(i, c.getX(i) + ((f >> 16 & 255) / 255 - c.getX(i)) * 0.2, c.getY(i) + ((f >> 8 & 255) / 255 - c.getY(i)) * 0.2, c.getZ(i) + ((f & 255) / 255 - c.getZ(i)) * 0.2);
+        this.vy[i] -= 0.04 * this.grav[i];
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
+        this.vx[i] *= this.fric[i]; this.vy[i] *= this.fric[i]; this.vz[i] *= this.fric[i];
+        if (this.back[i] & 1 && age < life / 2 && (age + life) % 2 === 0) {
+          const j = this.spark(this.x[i], this.y[i], this.z[i], 0, 0, 0, 0, { twinkle: (this.back[i] & 2) !== 0, fade: f });
+          if (j !== i) { c.setXYZ(j, c.getX(i), c.getY(i), c.getZ(i)); this.life[j] = Math.ceil(this.life[j] / 2); this.age[j] = Math.floor(this.life[j] / 2); }
+        }
+        continue;
       } else if (kind === PLUME) {
         this.vx[i] += Math.random() / 5000 * (Math.random() < 0.5 ? 1 : -1); this.vz[i] += Math.random() / 5000 * (Math.random() < 0.5 ? 1 : -1);
         this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
@@ -659,6 +687,14 @@ export class Particles {
     }
   }
 
+  /** How large a spark is seen: twinkling ones not at all now and then. */
+  private shining(i: number, t: number): number {
+    const age = this.age[i], life = this.life[i];
+    if (this.back[i] & 4) return Math.sin(Math.min(1, t + 0.15) * Math.PI);
+    if (this.back[i] & 2 && age >= life / 3 && Math.floor((age + life) / 3) % 2 !== 0) return 0;
+    return t < 0.5 ? 1 : (1 - t) * 2 * 0.8 + 0.2 * (1 - t);
+  }
+
   /** Swap-remove particle i with the last one. */
   private removeAt(i: number): void {
     const last = --this.count;
@@ -667,7 +703,7 @@ export class Particles {
     this.px[i] = this.px[last]; this.py[i] = this.py[last]; this.pz[i] = this.pz[last];
     this.vx[i] = this.vx[last]; this.vy[i] = this.vy[last]; this.vz[i] = this.vz[last];
     this.age[i] = this.age[last]; this.life[i] = this.life[last]; this.box[i] = this.box[last];
-    this.back[i] = this.back[last]; this.kind[i] = this.kind[last]; this.grav[i] = this.grav[last]; this.fric[i] = this.fric[last]; this.size[i] = this.size[last];
+    this.fade[i] = this.fade[last]; this.back[i] = this.back[last]; this.kind[i] = this.kind[last]; this.grav[i] = this.grav[last]; this.fric[i] = this.fric[last]; this.size[i] = this.size[last];
     this.aSize.setX(i, this.aSize.getX(last));
     this.aTex.setXYZW(i, this.aTex.getX(last), this.aTex.getY(last), this.aTex.getZ(last), this.aTex.getW(last));
     this.aColor.setXYZ(i, this.aColor.getX(last), this.aColor.getY(last), this.aColor.getZ(last));
@@ -687,7 +723,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH || kind === BUBBLE ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SPARK ? this.shining(i, t) : kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH || kind === BUBBLE ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

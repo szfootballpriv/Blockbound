@@ -11,6 +11,7 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem, isAmmo } from '../inventory/items';
+import { ROCKET } from '../player/glide';
 import { compostChance } from '../server/composting';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
 
@@ -31,6 +32,8 @@ export interface InteractionContext {
   coolingDown?(item: string): boolean;
   /** Sneaking: using a block with a menu while holding a block places it instead (vanilla). */
   sneaking?(): boolean;
+  /** Is on open wings. */
+  gliding?(): boolean;
   /** Levels of Haste. */
   haste?(): number;
   /** Levels of Mining Fatigue. */
@@ -159,6 +162,7 @@ export class InteractionController {
     const s = this.stack(hand);
     if (!s || s.loaded || (s.item !== 'blockbound:bow' && !getItem(s.item)?.loads)) return false;
     const inv = this.ctx.inventory();
+    if (getItem(s.item)?.loads && this.held(hand === 'main' ? 'off' : 'main') === ROCKET) return true;
     return this.ctx.mode() === 'creative' || isAmmo(inv.offhand?.item) || inv.slots.some((s) => isAmmo(s?.item));
   }
 
@@ -366,6 +370,8 @@ export class InteractionController {
       return true;
     };
     if (t && this.targetHasMenu(hand)) return place(t);
+    // Rockets: in the air they push whoever glides, otherwise they are set off on a block.
+    if (held === ROCKET) return this.ctx.gliding?.() ? useItem(true) : !!t && place(t);
     // An axe strips the log rather than raising the shield, unless there is a shield to raise (vanilla AxeItem.playerHasBlockingItemUseIntent).
     if (t && itemWorks(t.block, held) && held !== 'blockbound:water_bucket' && !(axeWorks(t.block) && hand === 'main' && this.held('off') === 'blockbound:shield' && !this.ctx.sneaking?.())) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).

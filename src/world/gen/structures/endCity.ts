@@ -53,7 +53,8 @@ function drawTower(b: Brush, t: Tower): void {
     const [ra, rd] = RING[i % 16], y = h + (i >> 1);
     b.put(a + ra, i % 2 ? y : y - 1, d + rd, i % 2 ? slab('purpur') : PURPUR);
   }
-  for (const g of t.gates) {
+  // (The first one is entered from the hall around its foot.)
+  for (const g of t.hangs ? t.gates : [{ side: 'south' as const, h }, ...t.gates]) {
     const [oa, od] = OUT[g.side], s = od ? 1 : 0;
     // (Three wide and three high, with the course over it.)
     b.fill(a + oa * R - s, g.h, d + od * R - (1 - s), a + oa * R + s, g.h + 2, d + od * R + (1 - s), B.AIR);

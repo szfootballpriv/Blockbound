@@ -4,7 +4,7 @@ import { Gallery, fileName } from '../clips/Gallery';
 import { GalleryMenu } from '../ui/GalleryMenu';
 import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
-import type { ItemStack } from '../inventory/Inventory';
+import { loadedLook, type ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
 import { FACE_TILES, LAYER_ANIM } from '../engine/tiles';
 import { WorkerPool } from '../world/WorkerPool';
@@ -1071,7 +1071,7 @@ export class App {
     if (this.touchMode) {
       // What the use button would hold up: a shield, a bow, something to eat or to throw; else whatever the other hand has.
       const hand = g.interaction.holdingHand(), inv = g.inventory, held = hand === 'main' ? inv.slots[inv.selected] : inv.offhand;
-      this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, held.loaded ? 'crossbow_arrow' : null) : null);
+      this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, loadedLook(held.loaded)) : null);
     }
     // Not in a match: there is nowhere to go back to.
     this.hud.setCoords(this.settings.showCoords && !g.told.reduced_debug_info && !this.showDebug && g.world.dimension.id !== ARENA.id ? g.physics : null);

@@ -287,10 +287,10 @@ function wired(world: World, p: Placer, id: number, x: number, y: number, z: num
 }
 
 /** Would it stand in someone? */
-export function blockedBy(pl: Placement, o: { x: number; y: number; z: number; sneaking: boolean }): boolean {
+export function blockedBy(pl: Placement, o: { x: number; y: number; z: number; sneaking: boolean; prone?: boolean }): boolean {
   const { bedHead, boxes } = pl;
   if (!boxes.length) return false;
-  const h = PLAYER_WIDTH / 2, body = { minX: o.x - h, minY: o.y, minZ: o.z - h, maxX: o.x + h, maxY: o.y + poseHeight(o.sneaking), maxZ: o.z + h };
+  const h = PLAYER_WIDTH / 2, body = { minX: o.x - h, minY: o.y, minZ: o.z - h, maxX: o.x + h, maxY: o.y + poseHeight(o.sneaking, o.prone), maxZ: o.z + h };
   return [[pl.x, pl.y, pl.z], ...(bedHead ? [bedHead] : [])].some(([bx, by, bz]) => boxes.some((c) => boxesIntersect({ minX: bx + c[0], minY: by + c[1], minZ: bz + c[2], maxX: bx + c[3], maxY: by + c[4], maxZ: bz + c[5] }, body)));
 }
 

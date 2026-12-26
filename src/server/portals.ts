@@ -168,7 +168,7 @@ export class Portals {
   /** Once a tick for a player who is here: true when they have gone through. */
   tread(p: ServerPlayer): boolean {
     const g = p.portal;
-    const t = this.known.size && p.riding === null && !p.sleeping ? touchedPortal(this.s.world, p, PLAYER_WIDTH, poseHeight(p.sneaking)) : null;
+    const t = this.known.size && p.riding === null && !p.sleeping ? touchedPortal(this.s.world, p, PLAYER_WIDTH, poseHeight(p.sneaking, p.prone)) : null;
     if (!t) {
       g.time = Math.max(0, g.time - 4);
       if (g.wait > 0) g.wait--;

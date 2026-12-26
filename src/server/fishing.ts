@@ -96,7 +96,7 @@ export class Fishing {
     }
     // vanilla FishingHook(Player): from just ahead of the eyes, at a speed of a little over half a block and a bit of chance.
     const rod = p.inventory.selectedStack(), sin = Math.sin(yaw), cos = Math.cos(yaw), tan = Math.tan(pitch);
-    const c = this.s.entities.castBobber(p.id, hand, p.x - sin * 0.3, p.y + eyeHeight(p.sneaking), p.z - cos * 0.3, enchantLevel(rod, 'luck_of_the_sea'), enchantLevel(rod, 'lure') * 100);
+    const c = this.s.entities.castBobber(p.id, hand, p.x - sin * 0.3, p.y + eyeHeight(p.sneaking, p.prone), p.z - cos * 0.3, enchantLevel(rod, 'luck_of_the_sea'), enchantLevel(rod, 'lure') * 100);
     const v = [-sin, Math.max(-5, Math.min(5, tan)), -cos], d = Math.hypot(...v), k = () => 0.6 / d + tri(this.rand, 0.5, 0.0103365);
     c.vx = v[0] * k(); c.vy = v[1] * k(); c.vz = v[2] * k();
     p.bobber = c;

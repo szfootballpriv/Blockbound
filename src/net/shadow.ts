@@ -21,7 +21,7 @@ export interface ShadowHost extends Omit<GhostHost, 'receive'> {
   /** The player's id on the server. */
   readonly me: string;
   mode(): GameMode;
-  player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean };
+  player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean; prone?: boolean; gliding?: boolean };
   inventory(): InventorySnapshot;
   stats(): StatsSnapshot | null;
   /** Whom something that flies can strike. */
@@ -144,7 +144,7 @@ export class Shadow {
   /** The player as the page has them now. */
   private sync(): void {
     const { p, host } = this, at = host.player(), inv = host.inventory(), st = host.stats();
-    p.x = at.x; p.y = at.y; p.z = at.z; p.yaw = at.yaw; p.pitch = at.pitch; p.sneaking = at.sneaking;
+    p.x = at.x; p.y = at.y; p.z = at.z; p.yaw = at.yaw; p.pitch = at.pitch; p.sneaking = at.sneaking; p.prone = !!at.prone; p.gliding = !!at.gliding;
     p.gameMode = host.mode();
     p.riding = host.riding();
     p.menu = p.lid = p.sleeping = null;

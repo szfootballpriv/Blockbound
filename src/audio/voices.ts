@@ -65,6 +65,8 @@ export function ambientOf(s: Speaker, r: () => number = Math.random): SoundName 
     case 'zoglin': return flags & MOB_AGGRESSIVE ? 'entity.zoglin.angry' : 'entity.zoglin.ambient';
     case 'enderman': return flags & (MOB_AGGRESSIVE | MOB_ANGRY) ? 'entity.enderman.scream' : 'entity.enderman.ambient';
     case 'villager': return 'entity.villager.ambient';
+    // (Nothing is heard of one that is shut.)
+    case 'shulker': return s.extra?.peek ? 'entity.shulker.ambient' : null;
     default: return mobSound(type, 'ambient');
   }
 }
@@ -85,6 +87,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'hurt': {
       if (type === 'happy_ghast' && baby) return voice('entity.ghastling.hurt');
       if (type === 'armadillo' && s.flags & MOB_ROLLED) return voice('entity.armadillo.hurt_reduced');
+      if (type === 'shulker' && !s.extra?.peek) return voice('entity.shulker.hurt_closed');
       return voice(mine(`hurt${familyOf(type) === 'slime' ? small(s) : type === 'drowned' && s.wet ? '_water' : ''}`));
     }
     case 'death':
@@ -128,7 +131,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'sneeze': return plain('entity.panda.pre_sneeze', 1, own);
     case 'sulk': return plain('entity.panda.cant_breed', 1, own);
     case 'shake': return plain('entity.wolf.shake', 1, own, 0.2);
-    case 'blink': return plain('entity.enderman.teleport');
+    case 'blink': return type === 'shulker' ? [] : plain('entity.enderman.teleport'); // (a shulker's comes from the server)
     case 'cure': return plain('entity.zombie_villager.cure', 1 + r(), r() * 0.7 + 0.3);
     case 'fed': return plain(mine('eat') ?? 'entity.generic.eat', type === 'llama' || type === 'camel' ? 1 : 0.8, own, 0.2);
     case 'eatItem': return plain(mine('eat') ?? 'entity.generic.eat', 1, own, 0.2);

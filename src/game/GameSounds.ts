@@ -214,6 +214,14 @@ export class GameSounds {
     else if (kind === 'drip') this.play('block.beehive.drip', at);
   }
 
+  private aloft = 0;
+  /** The air past open wings (`speed2`: speed squared, blocks a tick; null: folded), growing in the second second (vanilla ElytraOnPlayerSoundInstance). */
+  flight(speed2: number | null): void {
+    if (speed2 === null) { if (this.aloft) this.snd?.setLoop('elytra', null, 0, 0.4); this.aloft = 0; return; }
+    const loud = Math.min(1, speed2 / 4) * Math.max(0, Math.min(1, (++this.aloft - 20) / 20));
+    this.snd?.setLoop('elytra', loud > 0.01 ? 'item.elytra.flying' : null, Math.round(loud * 50) / 50, 0.3, 1 + Math.max(0, loud - 0.8));
+  }
+
   /** The wind about a happy ghast one rides (`speed` in blocks a tick). */
   soaring(speed: number): void {
     if (speed < 0.05) { this.wind = 0; return; }

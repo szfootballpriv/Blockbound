@@ -2,7 +2,8 @@ import { clothCanvas } from '../engine/cloth';
 import { liveLook } from '../engine/liveLooks';
 import { tilePixels, TINT_A } from '../engine/TexturePainter';
 import { FACE_ROT, FACE_UP, TILE_SIZE } from '../engine/tiles';
-import type { ItemStack } from '../inventory/Inventory';
+import { loadedLook, type ItemStack } from '../inventory/Inventory';
+import { isSpent } from '../player/glide';
 import { glints } from './itemText';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
 import { BLOCKS, BLOCK_BOXES, CHEST_STATE } from '../world/blocks';
@@ -210,7 +211,7 @@ export function stackHtml(s: ItemStack | null): string {
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
   const at = s.lodestone, live = liveLook(s.item, at);
-  const icon = s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, s.loaded ? 'crossbow_arrow' : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : live);
+  const icon = s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, isSpent(s) ? 'elytra_broken' : s.loaded ? loadedLook(s.loaded) : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : live);
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
   return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;

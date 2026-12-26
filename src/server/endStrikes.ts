@@ -101,7 +101,7 @@ export const partsOf = (m: Mob): readonly PartBox[] => (m.dragon!.parts.length ?
 
 /** Which part a player strikes: the first their look meets, else the nearest of those within reach; and why none. */
 export function partStruck(s: GameServer, p: ServerPlayer, m: Mob): { part: DragonPart } | { no: 'too far' | 'not in sight' } {
-  const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
+  const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
   let no: 'too far' | 'not in sight' = 'too far';
   // Whoever plays from afar sees it where it was.
   const was = s.guard ? [...s.trails.past(m.id, s.tickCount, p.lag)] : [];

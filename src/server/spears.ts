@@ -20,7 +20,7 @@ const isMob = (f: Fighter): f is Exclude<Fighter, ServerPlayer> => 'equipment' i
 /** Everyone the point passes through, nearest first. */
 function* inLine(server: GameServer, p: ServerPlayer): Generator<{ f: Fighter; part?: DragonPart }> {
   const reach = (p.gameMode === 'creative' ? SPEAR_REACH_CREATIVE : SPEAR_REACH) + SPEAR_MARGIN, least = SPEAR_MIN - SPEAR_MARGIN;
-  const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
+  const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
   const wall = clipBlocks(server.world, ex, ey, ez, dx * reach, dy * reach, dz * reach), far = wall ? wall.t * reach : reach, M = SPEAR_MARGIN;
   const out: { f: Fighter; t: number; part?: DragonPart }[] = [];
   const meet = (f: Fighter, half: number, height: number, part?: PartBox) => {
@@ -33,7 +33,7 @@ function* inLine(server: GameServer, p: ServerPlayer): Generator<{ f: Fighter; p
     out.push({ f, t: from.t, ...(part ? { part: part.part } : {}) });
   };
   for (const m of server.mobs.touching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) { if (m.dragon) for (const b of partsOf(m)) meet(m, b.width / 2, b.height, b); else meet(m, m.width / 2, m.height); }
-  if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator' && !server.rules?.allied?.(p.id, o.id)) meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking));
+  if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator' && !server.rules?.allied?.(p.id, o.id)) meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking, o.prone));
   // (Of a dragon only what the point meets first.)
   const met = new Set<Fighter>();
   for (const o of out.sort((a, b) => a.t - b.t)) if (!met.has(o.f)) { met.add(o.f); yield o; }
@@ -58,7 +58,7 @@ function stab(server: GameServer, p: ServerPlayer, f: Fighter, weapon: ItemStack
   let off = false;
   if (does.unseat) { if (isMob(f)) { if (f.vehicle) { f.dismount(); off = true; } } else if (f.riding !== null) { server.getOff(f); off = true; } }
   if (dealt <= 0) return off || (does.push && !does.hurt);
-  if (dealt > 2) server.fxAt('damageIndicator', f.x, f.y + (isMob(f) ? f.height : poseHeight(f.sneaking)) * 0.5, f.z, Math.floor(dealt * 0.5));
+  if (dealt > 2) server.fxAt('damageIndicator', f.x, f.y + (isMob(f) ? f.height : poseHeight(f.sneaking, f.prone)) * 0.5, f.z, Math.floor(dealt * 0.5));
   afterHit(server, p, f, weapon, true);
   p.stats.addExhaustion(0.1, p.gameMode === 'creative');
   return true;

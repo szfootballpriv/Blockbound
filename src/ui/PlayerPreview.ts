@@ -10,7 +10,9 @@ import { skinModel } from '../engine/player/skinModel';
 import { FOIL_TIME } from '../engine/materials';
 import { glints } from './itemText';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../engine/itemModels';
-import { drawnLook } from '../engine/HeldItem';
+import { drawnLook, loadOf } from '../engine/HeldItem';
+import { FOLDED, WINGS, poseWings } from '../engine/player/wings';
+import { ELYTRA } from '../player/glide';
 import { heldKind, heldMatrix } from '../engine/mobs/MobRenderer';
 import type { ChunkUniforms } from '../engine/materials';
 
@@ -114,6 +116,7 @@ export class PlayerPreview {
     if (!this.player) return;
     ARMOR_SLOTS.forEach((slot: ArmorSlot, i) => {
       const s = armor[i];
+      if (slot === 'chest') this.setWings(s?.item === ELYTRA, !!s && glints(s));
       const look = wornModel(slot, s?.item, s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined), m = look?.key ?? null;
       if (m && m === this.worn[i]) (this.armor.get(m)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       if (m === this.worn[i]) return;
@@ -135,11 +138,24 @@ export class PlayerPreview {
     });
   }
 
+  private wings: { mesh: THREE.Mesh; pose: Pose; bones: Float32Array } | null = null;
+  private setWings(on: boolean, shines: boolean): void {
+    if (on && !this.wings) {
+      const model = buildModel(WINGS), bones = new Float32Array(MAX_BONES * 16), mesh = new THREE.Mesh(model.geometry, this.material(model.texture, bones));
+      mesh.frustumCulled = false;
+      this.root.add(mesh);
+      this.wings = { mesh, pose: new Pose(model), bones };
+    }
+    if (!this.wings) return;
+    this.wings.mesh.visible = on;
+    (this.wings.mesh.material as THREE.ShaderMaterial).uniforms.uShine.value = shines ? 1 : 0;
+  }
+
   /** Show what the right hand and the left hold. */
   setHeld(main: ItemStack | null, off: ItemStack | null): void {
     if (!this.player || !this.itemMaterial) return;
     [main, off].forEach((s, i) => {
-      const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, !!s?.loaded, undefined, s?.lodestone);
+      const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, loadOf(s), undefined, s?.lodestone);
       if ((old?.id ?? null) === id && (old?.look ?? null) === look && (old?.shines ?? false) === glints(s)) return;
       if (old) this.root.remove(old.mesh);
       this.held[i] = null;
@@ -217,6 +233,7 @@ export class PlayerPreview {
     armR.oy = breath * 0.4;
     armL.oy = breath * 0.4;
     poseMatrices(pose, bones);
+    if (this.wings?.mesh.visible) { poseWings(this.wings.pose, pose, FOLDED, false); poseMatrices(this.wings.pose, this.wings.bones); }
     this.held.forEach((h, k) => {
       if (!h) return;
       const at = pose.model.index.get(k ? 'armL' : 'armR')!;

@@ -1,20 +1,20 @@
 import { isEnchanted, loadTicks } from '../inventory/enchantments';
 import { CROSSBOW_LOAD_TICKS, getItem } from '../inventory/items';
 import {
-  PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
+  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../game/protocol';
 import { effectColour } from '../mobs/effects';
 import type { GameServer, ServerPlayer } from './GameServer';
 
-const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD;
+const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD | PLAYER_GLIDING | PLAYER_PRONE;
 
 /** How far off other players are told of, in blocks: as far as anyone sees online (vanilla: 32 chunks, or the view distance). */
 const PLAYER_RANGE = 176;
 
 function flagsOf(p: ServerPlayer): number {
   return FLAGS & ((p.sneaking ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (p.stats.fire > 0 ? PLAYER_ON_FIRE : 0)
-    | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0));
+    | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0));
 }
 
 function lookOf(p: ServerPlayer): PlayerLook {
@@ -33,6 +33,7 @@ function lookOf(p: ServerPlayer): PlayerLook {
   const shines = [inv.selectedStack(), inv.offhand, ...inv.armor].reduce((n, s, i) => (s && (isEnchanted(s) || getItem(s.item)?.glint) ? n | (1 << i) : n), 0);
   if (shines) look.glint = shines;
   if (p.bobber && !p.bobber.removed) look.cast = p.bobber.hand;
+  if ([inv.selectedStack(), inv.offhand].some((s) => /rocket/i.test(s?.loaded ?? ''))) look.rocket = true;
   if (main || off) look.loaded = main && off ? 'both' : main ? 'main' : 'off';
   return look;
 }

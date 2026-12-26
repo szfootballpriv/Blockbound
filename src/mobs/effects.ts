@@ -164,6 +164,8 @@ export const resisted = (amount: number, e: EffectInstance | undefined): number 
 export const PAST_RESISTANCE: ReadonlySet<string> = new Set(['starve', 'outOfWorld']);
 /** Fall speed gained each tick, which Slow Falling makes a feather's (vanilla getEffectiveGravity). */
 export const gravityOf = (gravity: number, slowFalling: boolean, vy: number): number => (slowFalling && vy <= 0 ? Math.min(gravity, 0.01) : gravity);
+/** What a tick in the air makes of a speed upwards, before its drag: gravity, or `lift` levels of Levitation in place of it (vanilla travelInAir). */
+export const fallBy = (vy: number, gravity: number, slowFalling: boolean, lift: number): number => (lift > 0 ? vy + (0.05 * lift - vy) * 0.2 : vy - gravityOf(gravity, slowFalling, vy));
 
 /** Fire and lava, which fire resistance keeps out (vanilla #is_fire). */
 export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava', 'hotFloor', 'campfire', 'fireball']);

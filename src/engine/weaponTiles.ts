@@ -156,7 +156,7 @@ const STOCK: RGB[] = [[42, 25, 13], [74, 45, 24], [102, 64, 35], [132, 88, 50]];
  * stock, a lighter prod (the bow part) bent back over it, an iron stirrup in
  * front and a string that travels down the stock as it is drawn.
  */
-export function crossbow(t: Tile, nock: number, loaded = false): void {
+export function crossbow(t: Tile, nock: number, loaded: boolean | 'rocket' = false): void {
   const inStock = (x: number, y: number) => { const w = Math.abs(x - y), m = x + y; return m >= 9 && m <= 30 && w <= (m >= 23 ? 3 : 2) && x < S && y < S; };
   rimmed(t, inStock, (x, y) => (x === y ? STOCK[1] : x > y ? STOCK[3] : STOCK[2]), STOCK[0]);
   // Stirrup.
@@ -170,6 +170,13 @@ export function crossbow(t: Tile, nock: number, loaded = false): void {
   line(t, 4, 14, nock, nock + 1, [200, 198, 192]);
   t.set(nock, nock, [248, 246, 240]);
   if (!loaded) return;
+  if (loaded === 'rocket') {
+    // A rocket in it: a red and white paper tube with a blunt nose, and its stick behind.
+    for (let i = 8; i < nock; i++) { t.set(i, i, [176, 134, 84]); t.set(i, i + 1, [112, 80, 48]); }
+    for (let i = 1; i < 8; i++) for (const [dx, dy, k] of [[0, 0, 1], [1, 0, 1.18], [0, 1, 0.72]] as const) t.set(i + dx, i + dy, scale(i < 2 ? [150, 30, 30] : i % 3 === 0 ? [232, 228, 220] : [204, 52, 46], k));
+    t.set(0, 0, [96, 18, 20]);
+    return;
+  }
   // The arrow in its groove: flint in front, white vanes against the string.
   for (let i = 3; i < nock; i++) { t.set(i, i, [206, 166, 112]); t.set(i, i + 1, [128, 94, 56]); }
   for (const [x, y, k] of [[1, 1, 1.35], [2, 2, 1], [2, 1, 1.15], [1, 2, 0.75], [3, 2, 0.85], [2, 3, 0.6]] as const) t.set(x, y, scale([150, 152, 164], k));

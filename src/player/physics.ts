@@ -1,4 +1,5 @@
-import { gravityOf } from '../mobs/effects';
+import { fallBy, gravityOf } from '../mobs/effects';
+import { PRONE_EYE, PRONE_HEIGHT, boost, glide } from './glide';
 import { ST_STATE, isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
@@ -58,8 +59,8 @@ export const SNEAK_EYE_HEIGHT = 1.27;
 const SNEAK_SPEED = 0.3;
 
 /** Box height and eye height for a pose. */
-export function poseHeight(crouching: boolean): number { return crouching ? SNEAK_HEIGHT : PLAYER_HEIGHT; }
-export function eyeHeight(crouching: boolean): number { return crouching ? SNEAK_EYE_HEIGHT : EYE_HEIGHT; }
+export function poseHeight(crouching: boolean, prone = false): number { return prone ? PRONE_HEIGHT : crouching ? SNEAK_HEIGHT : PLAYER_HEIGHT; }
+export function eyeHeight(crouching: boolean, prone = false): number { return prone ? PRONE_EYE : crouching ? SNEAK_EYE_HEIGHT : EYE_HEIGHT; }
 
 const GRAVITY = 0.08;
 const DRAG = 0.98;
@@ -110,6 +111,12 @@ export interface PhysicsState {
   climbing: boolean;
   /** Crouching pose (sneak held, or no room to stand up). */
   crouching: boolean;
+  /** Flying on elytra. */
+  gliding?: boolean;
+  /** The last tick was spent on them, if only to land. */
+  glided?: boolean;
+  /** Lies flat: on its wings, or come down where there is no room to stand up. */
+  prone?: boolean;
   /** Spectator: always flying, passing through blocks and fluids (vanilla Entity.noPhysics). */
   noClip?: boolean;
   /** Flying speed (vanilla Abilities.flyingSpeed, 0.05; a spectator's scroll wheel sets it, 0 to 0.2). */
@@ -146,6 +153,14 @@ export interface MoveInput {
   speed?: number;
   /** Levels of Jump Boost, and falling like a feather. */
   leap?: number;
+  /** Levels of Levitation. */
+  lift?: number;
+  /** Radians above the horizon it looks. */
+  pitch?: number;
+  /** Wears elytra that carry it; the jump key went down just now, which opens them in the air; and so many rockets push it. */
+  wings?: boolean;
+  pressed?: boolean;
+  rockets?: number;
   slowFalling?: boolean;
 }
 
@@ -157,9 +172,9 @@ export interface Box {
   minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number;
 }
 
-export function playerBox(s: { x: number; y: number; z: number; crouching?: boolean }): Box {
+export function playerBox(s: { x: number; y: number; z: number; crouching?: boolean; prone?: boolean }): Box {
   const h = PLAYER_WIDTH / 2;
-  return { minX: s.x - h, minY: s.y, minZ: s.z - h, maxX: s.x + h, maxY: s.y + poseHeight(!!s.crouching), maxZ: s.z + h };
+  return { minX: s.x - h, minY: s.y, minZ: s.z - h, maxX: s.x + h, maxY: s.y + poseHeight(!!s.crouching, s.prone), maxZ: s.z + h };
 }
 
 /** Would the player box fit at its position with the given pose? */
@@ -298,7 +313,7 @@ export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: numbe
     s.vx = s.vy = s.vz = 0;
     s.stuck = -1;
   }
-  moveBox(s, PLAYER_WIDTH / 2, poseHeight(s.crouching), world, dx, dy, dz, !s.flying);
+  moveBox(s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone), world, dx, dy, dz, !s.flying);
 }
 
 /** What moveBox needs of a moving body (players and mobs). */
@@ -500,30 +515,37 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.careful = !!input.sneak;
   tickMovement(s, input, world);
-  s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
+  s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
-  if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
+  if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // Whoever flies goes through it (vanilla Player.makeStuckInBlock).
-  s.stuck = s.noClip || s.flying ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching));
+  s.stuck = s.noClip || s.flying ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
 }
 
 function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   // Pose: crouch while sneak is held (not flying or swimming); stand up only where there is room.
   const wantCrouch = !!input.sneak && !s.flying && !s.inWater;
-  if (wantCrouch) s.crouching = true;
+  // (vanilla LivingEntity.canGlide: not on the ground, nor lifted by Levitation; and wings do not open in water.)
+  const mayGlide = !!input.wings && !s.onGround && !s.flying && !s.noClip && !input.lift && !isInWater(world, s) && !isInLava(world, s) && !isClimbing(world, s);
+  s.gliding = mayGlide && (s.gliding || !!input.pressed);
+  if (s.gliding) { s.prone = true; s.crouching = false; }
+  else if (s.prone && fitsPose(world, s, false)) s.prone = false;
+  else if (s.prone && fitsPose(world, s, true)) { s.prone = false; s.crouching = true; }
+  if (s.prone) s.crouching = false;
+  else if (wantCrouch) s.crouching = true;
   else if (s.crouching && fitsPose(world, s, false)) s.crouching = false;
-  const slow = s.crouching ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
+  const slow = s.crouching || (s.prone && !s.gliding) ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
   const forward = input.forward * 0.98 * slow;
   const strafe = input.strafe * 0.98 * slow;
-  s.sprinting = ((input.sprint && !s.crouching) || (s.sprinting && !!input.sprintOn)) && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
+  s.sprinting = ((input.sprint && !s.crouching && (!s.prone || !!s.gliding)) || (s.sprinting && !!input.sprintOn)) && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
   s.inWater = !s.flying && isInWater(world, s);
   s.inLava = !s.flying && !s.inWater && isInLava(world, s);
-  s.jumped = false;
+  s.jumped = s.glided = false;
   s.climbing = !s.flying && isClimbing(world, s);
 
   if (s.noClip) {
     s.flying = true;
-    s.inWater = s.inLava = s.climbing = s.crouching = false;
+    s.inWater = s.inLava = s.climbing = s.crouching = s.prone = false;
   }
   if (s.flying) {
     const speed = (s.flySpeed ?? FLY_SPEED) * (s.sprinting ? 2 : 1);
@@ -575,6 +597,17 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     return;
   }
 
+  if (s.gliding) {
+    const pitch = input.pitch ?? 0;
+    for (let i = input.rockets ?? 0; i > 0; i--) boost(s, input.yaw, pitch);
+    glide(s, input.yaw, pitch, gravityOf(GRAVITY, !!input.slowFalling, s.vy));
+    moveWithCollision(s, world, s.vx, s.vy, s.vz);
+    s.glided = true;
+    // (Come down: it rests on the ground from now on.)
+    if (s.onGround) { s.gliding = false; s.vy = -GRAVITY * DRAG; }
+    return;
+  }
+
   if (input.jump && s.onGround) {
     s.vy = Math.max(s.vy, JUMP_VELOCITY * jumpFactor(world, s) + 0.1 * (input.leap ?? 0));
     s.jumped = true;
@@ -598,7 +631,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const slowed = groundSpeed(world, s, !!input.soul) * onSlime(world, s);
   s.vx *= slowed; s.vz *= slowed;
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
-  s.vy = (s.vy - gravityOf(GRAVITY, !!input.slowFalling, s.vy)) * DRAG;
+  s.vy = fallBy(s.vy, GRAVITY, !!input.slowFalling, input.lift ?? 0) * DRAG;
   const friction = slip * 0.91;
   s.vx *= friction;
   s.vz *= friction;

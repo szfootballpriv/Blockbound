@@ -33,10 +33,10 @@ export class Being {
   /** Where it looks, in radians, as the game has it: 0 is north, up is above 0. */
   get yaw(): number { const m = this.mob; return m ? m.lifeless ? m.yaw : m.headYaw : 'yaw' in this.body ? this.body.yaw : 0; }
   get pitch(): number { return 'pitch' in this.body ? this.body.pitch : 0; }
-  get height(): number { const { body } = this; return isPlayer(body) ? poseHeight(body.sneaking) : isMob(body) ? body.height : body.kind === 'fallingBlock' ? 0.98 : body.kind === 'arrow' || body.kind === 'cloud' || body.kind === 'xp' ? 0.5 : 0.25; }
+  get height(): number { const { body } = this; return isPlayer(body) ? poseHeight(body.sneaking, body.prone) : isMob(body) ? body.height : body.kind === 'fallingBlock' ? 0.98 : body.kind === 'arrow' || body.kind === 'cloud' || body.kind === 'xp' ? 0.5 : 0.25; }
   get width(): number { const { body } = this; return isPlayer(body) ? PLAYER_WIDTH : isMob(body) ? body.width : body.kind === 'fallingBlock' ? 0.98 : body.kind === 'cloud' ? body.radius * 2 : body.kind === 'arrow' || body.kind === 'xp' ? 0.5 : 0.25; }
   /** How far its eyes are above its feet. */
-  get eyes(): number { const { body } = this; return isPlayer(body) ? eyeHeight(body.sneaking) : isMob(body) ? body.eyeY - body.y : this.height * 0.85; }
+  get eyes(): number { const { body } = this; return isPlayer(body) ? eyeHeight(body.sneaking, body.prone) : isMob(body) ? body.eyeY - body.y : this.height * 0.85; }
 
   /** What Java Edition calls its kind. */
   get type(): string {

@@ -38,7 +38,7 @@ export interface LinkGame {
   mode(): GameMode;
   /** The player's levels of experience. */
   levels?(): number;
-  player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean };
+  player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean; prone?: boolean; gliding?: boolean };
   others(): Iterable<{ x: number; y: number; z: number; halfWidth: number; height: number }>;
   /** What striking them now would do; null when that is for the server to say. */
   blow?(id: number): Blow | null;

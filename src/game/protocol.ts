@@ -8,6 +8,7 @@ import type { Waypoint } from './waypoints';
 import type { MapView } from './maps';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
+import type { FireworkStar } from '../inventory/endItems';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import type { EquipSlot, MobType } from '../mobs/defs';
 
@@ -177,6 +178,8 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   | 'hotFloor' | 'badRespawn' | 'campfire'
   /** What a warden shouts. */
   | 'sonicBoom'
+  /** Flew into a wall on elytra; a firework went off beside them. */
+  | 'flyIntoWall' | 'fireworks'
   /** A ghast's or a blaze's fireball. */
   | 'fireball'
   | 'sweetBerryBush'
@@ -334,10 +337,10 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'happy' | 'angry' | 'work' | 'no' | 'cure';
 
 /** PLAYER_* flags of another player's pose, as others see it. */
-export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
+export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {
@@ -360,7 +363,7 @@ export interface PlayerState {
 export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn' | /** A totem of undying went off. */ 'totem';
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; /** On open wings. */ gliding?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
   /**
    * Sent each tick instead of 'move' while riding: the rider's keys (forward
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
@@ -448,6 +451,10 @@ export type ServerMessage =
   | { t: 'blockCrack'; id: number; x: number; y: number; z: number; stage: number }
   | { t: 'stats'; stats: StatsSnapshot; n?: number }
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
+  /** A rocket pushes them on for this many ticks from when they lit it. */
+  | { t: 'boost'; ticks: number }
+  /** A firework goes off (vanilla FireworkRocketEntity.explode). */
+  | { t: 'firework'; x: number; y: number; z: number; vx: number; vy: number; vz: number; stars: FireworkStar[] }
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
   | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true; /** By a charge of wind they threw themselves: their page has felt it already (see net/shadow.ts). */ own?: true }

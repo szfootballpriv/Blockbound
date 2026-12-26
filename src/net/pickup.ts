@@ -9,7 +9,7 @@ interface Lying { state: EntityState; /** Ticks until it may be, there and here 
 interface Taken { key: number; /** By the server's name, or the one it has here. */ id: number; stack: ItemStack; until: number; /** It lay with another of its kind and is one with it now. */ merged: boolean; state: EntityState | null }
 
 export interface PickupHost {
-  me(): { x: number; y: number; z: number; sneaking: boolean };
+  me(): { x: number; y: number; z: number; sneaking: boolean; prone?: boolean };
   others(): Iterable<{ x: number; y: number; z: number }>;
   /** What the player threw or dug out themselves and is ripe, by the name it has here (and the server's). */
   ripe(): Iterable<{ id: number; real: number | null; stack: ItemStack; at: [number, number, number] }>;
@@ -116,7 +116,7 @@ export class Pickups {
     }
     for (const l of this.lying.values()) { if (l.wait > 0) l.wait--; l.still++; }
     if (this.host.mayNot()) return;
-    const p = this.host.me(), h = PLAYER_WIDTH / 2 + 1 + ITEM_HALF, top = p.y + poseHeight(p.sneaking) + 0.5;
+    const p = this.host.me(), h = PLAYER_WIDTH / 2 + 1 + ITEM_HALF, top = p.y + poseHeight(p.sneaking, p.prone) + 0.5;
     const near = (x: number, y: number, z: number, less = NEARER) => Math.abs(x - p.x) <= h - less && Math.abs(z - p.z) <= h - less && y <= top - less && y + ITEM_SIZE >= p.y - 0.5 + less
       && ![...this.host.others()].some((o) => Math.abs(o.x - x) < CONTESTED && Math.abs(o.z - z) < CONTESTED && Math.abs(o.y - y) < CONTESTED);
     for (const { id, real, stack, at } of [...this.host.ripe()]) {

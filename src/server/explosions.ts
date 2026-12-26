@@ -150,7 +150,7 @@ function hurtAround(s: GameServer, b: Blast): void {
   const by = b.by, mob = by && 'equipment' in by ? by as Mob : undefined, player = by && !mob ? by as Exclude<Fighter, Mob> : undefined;
   for (const p of [...s.players.values()]) {
     if (p.stats.dead || p.gameMode === 'spectator') continue;
-    const hit = reaches(p.x, p.y, p.z, eyeHeight(p.sneaking), PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    const hit = reaches(p.x, p.y, p.z, eyeHeight(p.sneaking, p.prone), PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
     if (!hit) continue;
     if (by) p.stats.lastAttacker = mob ? mob.displayName : player!.name; else p.stats.lastAttacker = '';
     // Explosions hit harder or softer with the difficulty, whoever set them off (vanilla scaling "always").
