@@ -1339,7 +1339,7 @@ game's own physics allow. Neither rules nor mobs exist twice.
 
 ### 8t. Stage 8.6: wildlife, boats, the deep and controllers
 
-- **Wildlife** (`server/mobs/wild.ts`, `mobs/defs.ts` from `lion` on). Thirteen kinds with goals of their own. A speed of
+- **Wildlife** (`server/mobs/wild.ts`, `mobs/defs.ts` from `lion` on). Nineteen kinds with goals of their own (the rhino, jaguar, anaconda, orca, eagle and blue whale came in Stage 12: `server/mobs/wilder.ts` has what only they do). A speed of
   `SPRINT` means "as fast as it can"; `Mob.gather` turns that into acceleration by weight, spends breath (`stamina`
   ticks) and drops to a trot when it is gone. Hostility depends on `env.difficulty()`; on Peaceful no goal, and in the
   end not `MobManager.attack` either, lets one harm a player. Targets need sight; they are lost after 100 ticks without.
@@ -1349,6 +1349,9 @@ game's own physics allow. Neither rules nor mobs exist twice.
   (`comeDown`), with `SPECIAL_HOLD` (slowness) or `SPECIAL_THROW`. How each looks is in `engine/mobs/wild/pose.ts` (`SPECIAL`).
 - **Crocodile and shark** (`engine/mobs/wild/swimmers.ts`). `MobDef.swim` is how fast they swim; `outOfReach` ends a chase
   that leaves the water. A shark circles (`CircleGoal`) before it attacks, unless the swimmer is hurt (`BloodGoal`).
+- **The six of Stage 12.** One jaguar in 50 is black (`WILD_VARIANTS`), and a black parent has black young half the time. The anaconda
+  holds on to what it has bitten, the orca hunts in pods, the eagle dives from the air, and the blue whale (300 health) leaves
+  everybody in peace until it is hurt. Leopards and cheetahs only run when badly hurt (`beaten` in `wild.ts`).
 - **Families** (`server/mobs/family.ts`). Mob numbers change from session to session, so families go by marks saved with
   each animal: `tag`, `mother`, `father`. Groups that come up together are bound by `settle`, litters by
   `MobManager.breed`; orphans of social kinds are adopted. Fed and at peace, pairs also breed by themselves (`court`),
