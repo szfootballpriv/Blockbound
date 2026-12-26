@@ -245,7 +245,8 @@ test('on the land: water, tools, fire, planting, doors, building and digging', a
   await a.page.waitForTimeout(100);
   await feel(async () => { const was = `window.wasDoor = F.block(8, ${Y}, 6)`; await a.page.evaluate(was); await click('right'); }, { 'Open the door': `() => window.wasDoor && F.block(8, ${Y}, 6) !== window.wasDoor` as never });
   // Dig with a shovel, right in front of the feet: what falls out of it, and into the bag.
-  await ready({ 2: it('iron_shovel') }, [[8, Y, 7, B.DIRT]]);
+  // (Between walls: in the open one in six is thrown a step too far to be picked up from here.)
+  await ready({ 2: it('iron_shovel') }, [[8, Y, 7, B.DIRT], [8, Y, 6, B.STONE], [7, Y, 7, B.STONE], [9, Y, 7, B.STONE]]);
   await a.page.keyboard.press('3');
   await a.look(0, -40);
   await a.page.waitForTimeout(100);

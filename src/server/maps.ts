@@ -4,6 +4,7 @@ import { AIR } from '../world/blocks';
 import { MIN_Y } from '../world/constants';
 import { MAP, MAP_COLOUR } from '../world/mapColors';
 import type { World } from '../world/World';
+import { searchStructure, watery } from './commands/locating';
 import type { GameServer, ServerPlayer } from './GameServer';
 
 const MAP_ITEM = 'blockbound:filled_map', TELL_EVERY = 5;
@@ -64,22 +65,20 @@ export class Maps {
 
   private look(m: MapData): void {
     const { seed, version, explored } = this.main.land, { commands } = this.main, { kind, x, z } = m.seek!;
-    void import('./commands/locating').then(({ searchStructure, watery }) => {
-      const self = this;
-      commands.later((function* () {
-        const search = searchStructure(m.dimension, { seed, version: version!, explored }, MAP_KINDS[kind].to, x, z);
-        let r = search.next();
-        while (!r.done) { yield; r = search.next(); }
-        delete m.seek;
-        m.dirty = true;
-        if (!r.value) { m.lost = true; return; }
-        const [px, , pz] = r.value;
-        m.x = mapCentre(px, m.scale); m.z = mapCentre(pz, m.scale);
-        m.spots.push({ k: MAP_KINDS[kind].mark, x: px, z: pz });
-        self.changed(m, 0, 0, MAP_SIZE - 1, MAP_SIZE - 1);
-        yield* self.sketch(m, watery(m.dimension, { seed, version: version!, explored }));
-      })());
-    }).catch((e) => console.error(e));
+    const self = this;
+    commands.later((function* () {
+      const search = searchStructure(m.dimension, { seed, version: version!, explored }, MAP_KINDS[kind].to, x, z);
+      let r = search.next();
+      while (!r.done) { yield; r = search.next(); }
+      delete m.seek;
+      m.dirty = true;
+      if (!r.value) { m.lost = true; return; }
+      const [px, , pz] = r.value;
+      m.x = mapCentre(px, m.scale); m.z = mapCentre(pz, m.scale);
+      m.spots.push({ k: MAP_KINDS[kind].mark, x: px, z: pz });
+      self.changed(m, 0, 0, MAP_SIZE - 1, MAP_SIZE - 1);
+      yield* self.sketch(m, watery(m.dimension, { seed, version: version!, explored }));
+    })());
   }
 
   /** Coasts and waves, as whoever drew it remembered them (vanilla MapItem.renderBiomePreviewMap). */

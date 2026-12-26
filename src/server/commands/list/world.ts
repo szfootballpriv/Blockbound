@@ -13,6 +13,7 @@ import { blockTitle, defaultBlock } from '../../../world/props';
 import type { SavedBlockEntity } from '../../blockEntities';
 import type { GameServer } from '../../GameServer';
 import * as A from '../args';
+import { searchBiome, searchStructure } from '../locating';
 import { title, type SpawnedThing } from '../beings';
 import { slotsOf, stackOf, summon, type Nbt } from '../spawned';
 import type { Source } from '../source';
@@ -270,10 +271,8 @@ function locate(c: C, what: string, isBiome: boolean): number {
     ok(c, [{ s: `The nearest ${what} is at ` }, { s: `[${x}, ${y ?? '~'}, ${z}]`, c: '#55FF55', fill: `/tp @s ${x} ${y ?? '~'} ${z}`, tip: 'Click to teleport' }, { s: ` (${far} blocks away)` }]);
   };
   const lost = () => s.out?.([{ s: missing(), c: '#FF5555' }], 'bad');
-  void import('../locating').then(({ searchBiome, searchStructure }) => {
-    const search = isBiome ? searchBiome(dim, { seed, version, explored }, BIOMES.find((b) => bare(b.name) === what)!.id, x0, z0, REACH, STEP) : searchStructure(dim, { seed, version, explored }, STRUCTURES[what].name, x0, z0);
-    s.commands.later((function* () { for (;;) { const r = search.next(); if (r.done) { if (r.value) found(...r.value); else lost(); return; } yield; } })());
-  }).catch((e) => { console.error(e); lost(); });
+  const search = isBiome ? searchBiome(dim, { seed, version, explored }, BIOMES.find((b) => bare(b.name) === what)!.id, x0, z0, REACH, STEP) : searchStructure(dim, { seed, version, explored }, STRUCTURES[what].name, x0, z0);
+  s.commands.later((function* () { for (;;) { const r = search.next(); if (r.done) { if (r.value) found(...r.value); else lost(); return; } yield; } })());
   return 1;
 }
 

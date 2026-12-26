@@ -1,4 +1,5 @@
 import { OVERWORLD } from '../world/dimensions';
+import { searchStructure } from './commands/locating';
 import type { GameServer, ServerPlayer } from './GameServer';
 import type { Thrown } from './thrown';
 
@@ -28,16 +29,14 @@ export function throwEye(s: GameServer, p: ServerPlayer): boolean {
     else s.entities.spawnItem(p.x, p.y + 0.5, p.z, eye);
   };
   asking.add(p);
-  void import('./commands/locating').then(({ searchStructure }) => {
-    s.commands.later((function* () {
-      const search = searchStructure(OVERWORLD.id, { seed, version: version!, explored }, 'stronghold', Math.floor(p.x), Math.floor(p.z));
-      let r = search.next();
-      while (!r.done) { yield; r = search.next(); }
-      if (!r.value || s.players.get(p.id) !== p || p.stats.dead) { back(); return; }
-      asking.delete(p);
-      send(s, p, r.value[0] + 0.5, r.value[1] ?? 0, r.value[2] + 0.5);
-    })());
-  }).catch((e) => { console.error(e); back(); });
+  s.commands.later((function* () {
+    const search = searchStructure(OVERWORLD.id, { seed, version: version!, explored }, 'stronghold', Math.floor(p.x), Math.floor(p.z));
+    let r = search.next();
+    while (!r.done) { yield; r = search.next(); }
+    if (!r.value || s.players.get(p.id) !== p || p.stats.dead) { back(); return; }
+    asking.delete(p);
+    send(s, p, r.value[0] + 0.5, r.value[1] ?? 0, r.value[2] + 0.5);
+  })());
   return true;
 }
 

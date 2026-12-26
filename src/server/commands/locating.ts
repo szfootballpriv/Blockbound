@@ -5,7 +5,7 @@ import { NetherGenerator } from '../../world/gen/NetherGenerator';
 import { OverworldGenerator } from '../../world/gen/OverworldGenerator';
 import { createGenerator } from '../../world/gen/TerrainGenerator';
 
-/** What /locate looks through, step by step. Only loaded when somebody asks. */
+/** What /locate looks through, step by step. */
 export type Spot = [x: number, y: number | null, z: number];
 
 /** Rings around a place, nearest first: so far out, so far from one to the next. */

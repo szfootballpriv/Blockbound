@@ -46,9 +46,12 @@ const build = (p: WebPlayer, item: string) => p.page.evaluate((item) => {
   g.link!.send({ t: 'creativeSetSlot', slot: 0, stack: { item, count: 1 } });
   g.link!.send({ t: 'selectSlot', slot: 0 });
   g.inventory.slots[0] = { item, count: 1 }; g.inventory.selected = 0; // (as the creative screen does)
+  // (Only what the crosshair could be on: the server refuses blocks behind others.)
+  const ex = g.physics.x, ey = g.physics.y + 1.62, ez = g.physics.z;
+  const seen = (x: number, y: number, z: number) => { for (let i = 1; i < 100; i++) { const f = i / 100; if (name(Math.floor(ex + (x + 0.5 - ex) * f), Math.floor(ey + (y + 1.001 - ey) * f), Math.floor(ez + (z + 0.5 - ez) * f)) !== 'blockbound:air') return false; } return true; };
   for (let r = 1; r <= 3; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) for (let y = Math.floor(g.physics.y) + 2; y >= g.physics.y - 3; y--) {
     const x = px + dx, z = pz + dz, on = name(x, y, z);
-    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r || /air|water/.test(on) || name(x, y + 1, z) !== 'blockbound:air') continue;
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r || /air|water/.test(on) || name(x, y + 1, z) !== 'blockbound:air' || !seen(x, y, z)) continue;
     g.link!.send({ t: 'placeBlock', x, y, z, face: 2 });
     for (const yy of [y, y + 1]) if (name(x, yy, z) === item) return [x, yy, z] as [number, number, number];
     tried.push(on);
