@@ -7,6 +7,7 @@ import type { SoundName } from './names';
 export interface Heard { name: SoundName; volume: number; pitch: number }
 
 const EQUIP: Record<string, SoundName> = {
+  copper: 'item.armor.equip_iron',
   leather: 'item.armor.equip_leather', chainmail: 'item.armor.equip_chain', iron: 'item.armor.equip_iron', golden: 'item.armor.equip_gold', gold: 'item.armor.equip_gold',
   diamond: 'item.armor.equip_diamond', netherite: 'item.armor.equip_netherite', turtle: 'item.armor.equip_turtle',
 };

@@ -72,8 +72,8 @@ describe('monster equipment by local difficulty', () => {
     // Boots are always first; helmets rarest.
     expect(c.pieces.get('feet')).toBe(c.armored);
     expect(c.pieces.get('head') ?? 0).toBeLessThan(c.pieces.get('legs')!);
-    // Mostly leather and gold, sometimes better.
-    expect((c.tiers.get('leather') ?? 0) + (c.tiers.get('golden') ?? 0)).toBeGreaterThan(c.armored * 0.6);
+    // Mostly leather, copper and gold, sometimes better.
+    expect((c.tiers.get('leather') ?? 0) + (c.tiers.get('copper') ?? 0) + (c.tiers.get('golden') ?? 0)).toBeGreaterThan(c.armored * 0.6);
     expect(c.pickup / n).toBeGreaterThan(0.5);
     expect(c.pickup / n).toBeLessThan(0.6);
     // 10% plus leaders (who always can).

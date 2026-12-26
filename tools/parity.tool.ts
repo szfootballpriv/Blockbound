@@ -27,12 +27,12 @@ const COLOURS = ['light_blue', 'light_gray', 'white', 'orange', 'magenta', 'yell
 /** Things that are here under another shape than an entry of the registry: Java's name, and what stands for it. */
 const HERE: Record<string, readonly (readonly [RegExp, string])[]> = {
   blocks: [[/^(cave|void)_air$/, 'air, one kind of it'], [/^piston_head$/, 'part of the piston'], [/^(beetroots|torchflower_crop|bubble_column)$/, 'by its stage or the way it flows']],
-  items: [[/^air$/, 'an empty slot'], [/^(potion|splash_potion|lingering_potion|tipped_arrow)$/, 'one item for each potion']],
+  items: [[/^air$/, 'an empty slot'], [/^(potion|splash_potion|lingering_potion|tipped_arrow)$/, 'one item for each potion'], [/_map$/, 'one item, told apart by what it leads to']],
   entities: [
     [/^(area_effect_cloud|arrow|spectral_arrow|egg|ender_pearl|experience_bottle|experience_orb|eye_of_ender|falling_block|fireball|small_fireball|dragon_fireball|firework_rocket|fishing_bobber|item|snowball|splash_potion|lingering_potion|wind_charge|breeze_wind_charge|tnt|wither_skull|shulker_bullet|llama_spit|ice_ball|evoker_fangs|end_crystal|lightning_bolt|leash_knot|player|ominous_item_spawner|ender_dragon|command_block_minecart)$/, 'here, kept apart from the creatures'],
   ],
   structures: [
-    [/^village_/, 'village'], [/^mineshaft/, 'mineshaft'], [/^shipwreck/, 'shipwreck'], [/^ocean_ruin/, 'ocean ruin'], [/^ruined_portal/, 'ruined portal'], [/^jungle_pyramid$/, 'jungle temple'], [/^monument$/, 'ocean monument'], [/^end_city$/, 'the End has it'],
+    [/^village_/, 'village'], [/^abandoned_camp_/, 'abandoned camp'], [/^mineshaft/, 'mineshaft'], [/^shipwreck/, 'shipwreck'], [/^ocean_ruin/, 'ocean ruin'], [/^ruined_portal/, 'ruined portal'], [/^jungle_pyramid$/, 'jungle temple'], [/^monument$/, 'ocean monument'], [/^end_city$/, 'the End has it'],
     [/^swamp_hut$/, 'witch hut'], [/^(fortress|bastion_remnant|nether_fossil)$/, 'the Nether has it'],
   ],
   effects: [[/^instant_/, 'acts at once']],
@@ -49,7 +49,7 @@ const BY_HAND: Record<string, string> = {
 };
 /** Of these, that a name exists is not all there is to it. */
 const PARTLY = [
-  'The 21 biomes listed as missing have their blocks, trees and creatures, but no land yet: the world does not make them.',
+  'Caves tell their biome to fog, water, creatures and F3; the music is the same in all of the Overworld.',
   'Lids of chests do not open to the eye.', 'Maps show water and land in their own colours, not in all of Java’s shades.',
   'Allays do not sit in the cages of mansions.',
   'A conduit is there, but gives no power yet.',

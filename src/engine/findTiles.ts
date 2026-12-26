@@ -27,7 +27,7 @@ function boats(make: Make): void {
   ], K));
 }
 export const NEEDLES = 32;
-export const SPEAR_MATERIALS: readonly ToolMaterial[] = ['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'];
+export const SPEAR_MATERIALS: readonly ToolMaterial[] = ['wooden', 'stone', 'copper', 'iron', 'golden', 'diamond', 'netherite'];
 
 /** A round case with a rim, light from the upper left; `face(dx, dy, d)` colours what is behind the glass. */
 function dial(t: Tile, rim: [RGB, RGB, RGB, RGB], face: (dx: number, dy: number, d: number) => RGB): void {

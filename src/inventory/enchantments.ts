@@ -144,8 +144,8 @@ export const enchantList = (ench: Enchants | undefined): { id: EnchantId; level:
 
 // --- Choosing enchantments ----------------------------------------------------
 
-const TOOL_VALUE = { wooden: 15, stone: 5, iron: 14, golden: 22, diamond: 10, netherite: 15 } as const;
-const ARMOR_VALUE = { leather: 15, chainmail: 12, iron: 9, golden: 25, diamond: 10, turtle: 9, netherite: 15 } as const;
+const TOOL_VALUE = { wooden: 15, stone: 5, copper: 13, iron: 14, golden: 22, diamond: 10, netherite: 15 } as const;
+const ARMOR_VALUE = { leather: 15, copper: 8, chainmail: 12, iron: 9, golden: 25, diamond: 10, turtle: 9, netherite: 15 } as const;
 /** How well an item takes enchantments (vanilla minecraft:enchantable); 0: not at a table. */
 export function enchantability(item: ItemDef | undefined): number {
   if (!item) return 0;

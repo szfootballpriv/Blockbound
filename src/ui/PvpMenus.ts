@@ -44,7 +44,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'teams'>({ key: 'teams', label: 'Teams', values: TEAMS, text: (v) => (v === '1v1' ? '1v1' : `${v} ${teamSizes(v)[0] > 1 ? '(with bots)' : '(you alone)'}`), icon: () => [''] }),
   choice<'arena'>({ key: 'arena', label: 'Arena', values: ARENAS, text: (v) => ARENA_NAMES[v], icon: (v) => [{ colosseum: 'stone_bricks', glade: 'grass_block', ruins: 'sandstone' }[v]] }),
   choice<'rounds'>({ key: 'rounds', label: 'Rounds', values: ROUNDS, text: (v) => `First to ${v}`, icon: () => [''] }),
-  choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond', netherite: 'Netherite' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
+  choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', copper: 'Copper', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond', netherite: 'Netherite' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
   choice(tiered('sword', 'Sword')),
   choice(tiered('axe', 'Axe')),
   choice(tiered('spear', 'Spear')),

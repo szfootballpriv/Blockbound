@@ -72,8 +72,8 @@ const MAX_PRIOR = 2147483647;
 /** Each working doubles what the next one costs extra. */
 export const raisedPrior = (prior: number): number => Math.min(prior * 2 + 1, MAX_PRIOR);
 
-const TIER_MATERIAL: Record<string, string[]> = { wooden: TAGS.planks, stone: TAGS.stone_tool_materials, iron: ['blockbound:iron_ingot'], golden: ['blockbound:gold_ingot'], diamond: ['blockbound:diamond'], netherite: ['blockbound:netherite_ingot'] };
-const ARMOR_MATERIAL: Record<string, string> = { leather: 'leather', chainmail: 'iron_ingot', iron: 'iron_ingot', golden: 'gold_ingot', diamond: 'diamond', netherite: 'netherite_ingot', turtle: 'turtle_scute' };
+const TIER_MATERIAL: Record<string, string[]> = { wooden: TAGS.planks, stone: TAGS.stone_tool_materials, copper: ['blockbound:copper_ingot'], iron: ['blockbound:iron_ingot'], golden: ['blockbound:gold_ingot'], diamond: ['blockbound:diamond'], netherite: ['blockbound:netherite_ingot'] };
+const ARMOR_MATERIAL: Record<string, string> = { leather: 'leather', copper: 'copper_ingot', chainmail: 'iron_ingot', iron: 'iron_ingot', golden: 'gold_ingot', diamond: 'diamond', netherite: 'netherite_ingot', turtle: 'turtle_scute' };
 /** Does this material mend that item (vanilla minecraft:repairable)? */
 export function mends(material: string, item: string): boolean {
   const def = getItem(item);

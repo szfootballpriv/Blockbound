@@ -61,7 +61,7 @@ for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) s
 shaped('stick', ['#', '#'], { '#': '#planks' }, 'stick', 4);
 shaped('crafting_table', ['##', '##'], { '#': '#planks' }, 'crafting_table');
 shaped('furnace', ['###', '# #', '###'], { '#': '#stone_tool_materials' }, 'furnace');
-const TOOL_MATERIALS: [string, string][] = [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']];
+const TOOL_MATERIALS: [string, string][] = [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['copper', 'copper_ingot'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']];
 for (const [tier, mat] of TOOL_MATERIALS) {
   const key = { X: mat, '#': 'stick' };
   shaped(`${tier}_pickaxe`, ['XXX', ' # ', ' # '], key, `${tier}_pickaxe`);
@@ -97,7 +97,7 @@ shaped('torch', ['C', '#'], { C: '#coals', '#': 'stick' }, 'torch', 4);
 shaped('bread', ['WWW'], { W: 'wheat' }, 'bread');
 shaped('bucket', ['I I', ' I '], { I: 'iron_ingot' }, 'bucket');
 // Armor (vanilla): leather, iron ingots, gold ingots or diamonds in the piece's shape. Chainmail has no recipe.
-for (const [material, x] of [['leather', 'leather'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']] as const) {
+for (const [material, x] of [['leather', 'leather'], ['copper', 'copper_ingot'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']] as const) {
   shaped(`${material}_helmet`, ['XXX', 'X X'], { X: x }, `${material}_helmet`);
   shaped(`${material}_chestplate`, ['X X', 'XXX', 'XXX'], { X: x }, `${material}_chestplate`);
   shaped(`${material}_leggings`, ['XXX', 'X X', 'X X'], { X: x }, `${material}_leggings`);
@@ -368,7 +368,7 @@ shaped('compass', [' # ', '#X#', ' # '], { '#': 'iron_ingot', X: 'redstone' }, '
 shaped('clock', [' # ', '#X#', ' # '], { '#': 'gold_ingot', X: 'redstone' }, 'clock');
 shaped('fishing_rod', ['  #', ' #X', '# X'], { '#': 'stick', X: 'string' }, 'fishing_rod');
 shaped('spectral_arrow', [' # ', '#X#', ' # '], { '#': 'glowstone_dust', X: 'arrow' }, 'spectral_arrow', 2);
-for (const [tier, of] of [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']]) shaped(`${tier}_spear`, ['  X', ' # ', '#  '], { X: of, '#': 'stick' }, `${tier}_spear`);
+for (const [tier, of] of [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['copper', 'copper_ingot'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']]) shaped(`${tier}_spear`, ['  X', ' # ', '#  '], { X: of, '#': 'stick' }, `${tier}_spear`);
 for (const [pattern, { copy }] of Object.entries(TRIM_PATTERNS)) { const t = trimTemplate(pattern).slice(11); shaped(t, ['#S#', '#C#', '###'], { '#': 'diamond', S: t, C: copy }, t, 2); }
 for (const [pattern, of] of [['flower', 'oxeye_daisy'], ['skull', 'wither_skeleton_skull'], ['bordure_indented', 'vine'], ['field_masoned', 'bricks']]) shapeless(`${pattern}_banner_pattern`, ['paper', of], `${pattern}_banner_pattern`);
 shaped('jukebox', ['###', '#X#', '###'], { '#': '#planks', X: 'diamond' }, 'jukebox');
@@ -436,7 +436,7 @@ for (const [ore, item, xp] of [['coal', 'coal', 0.1], ['iron', 'iron_ingot', 0.7
 }
 // Iron and golden gear melts down to a nugget (vanilla *_nugget_from_smelting).
 for (const [prefix, nugget, more] of [['iron', 'iron_nugget', 'chainmail'], ['golden', 'gold_nugget', null], ['copper', 'copper_nugget', null]] as const) {
-  if (prefix !== 'copper') for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);
+  for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);
   if (more) for (const t of ['helmet', 'chestplate', 'leggings', 'boots']) smelt(`${more}_${t}`, nugget, 0.1);
   smelt(`${prefix}_horse_armor`, nugget, 0.1);
   smelt(`${prefix}_nautilus_armor`, nugget, 0.1);

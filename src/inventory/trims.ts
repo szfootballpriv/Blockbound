@@ -11,7 +11,7 @@ export const TRIM_MATERIALS: Record<string, { name: string; item: string; colour
   iron: { name: 'Iron', item: 'iron_ingot', colour: 0xececec, on: 'iron', dark: 0x8f9a9a },
   netherite: { name: 'Netherite', item: 'netherite_ingot', colour: 0x625859, on: 'netherite', dark: 0x26201f },
   redstone: { name: 'Redstone', item: 'redstone', colour: 0x971607 },
-  copper: { name: 'Copper', item: 'copper_ingot', colour: 0xb4684d },
+  copper: { name: 'Copper', item: 'copper_ingot', colour: 0xb4684d, on: 'copper', dark: 0x7d4030 },
   gold: { name: 'Gold', item: 'gold_ingot', colour: 0xdeb12d, on: 'golden', dark: 0xa06a14 },
   emerald: { name: 'Emerald', item: 'emerald', colour: 0x11a036 },
   diamond: { name: 'Diamond', item: 'diamond', colour: 0x6eecd2, on: 'diamond', dark: 0x1d8f8c },

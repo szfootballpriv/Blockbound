@@ -6,7 +6,7 @@ import { scale, type RGB, type Tile } from './TexturePainter';
  * keeps them readable in a slot on any background.
  */
 const S = 16;
-export type ToolMaterial = 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond' | 'netherite';
+export type ToolMaterial = 'wooden' | 'stone' | 'copper' | 'iron' | 'golden' | 'diamond' | 'netherite';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword';
 
 /** Rim, shade, base, light, shine. */
@@ -14,6 +14,7 @@ type Tones = [RGB, RGB, RGB, RGB, RGB];
 export const TONES: Record<ToolMaterial, Tones> = {
   wooden: [[66, 47, 22], [106, 79, 41], [141, 108, 60], [171, 134, 80], [196, 160, 104]],
   stone: [[62, 62, 64], [100, 100, 102], [138, 138, 139], [168, 168, 168], [194, 194, 194]],
+  copper: [[82, 38, 24], [150, 78, 52], [204, 112, 78], [234, 150, 112], [255, 196, 160]],
   iron: [[74, 74, 78], [142, 142, 148], [198, 198, 202], [232, 232, 234], [255, 255, 255]],
   golden: [[112, 70, 14], [196, 140, 30], [240, 196, 52], [255, 230, 104], [255, 252, 196]],
   diamond: [[12, 74, 72], [28, 146, 136], [58, 208, 194], [126, 240, 226], [224, 255, 250]],

@@ -164,6 +164,7 @@ export const TILE_NAMES = [
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
   ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES,
+  ...(['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'spear', 'spear_held', 'helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `copper_${k}` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

@@ -125,6 +125,7 @@ export const PLAYER: ModelDef = playerModel();
 type Pal = { L: RGB; B: RGB; D: RGB };
 const PAL: Record<ArmorMaterial, Pal> = {
   leather: { L: [182, 120, 80], B: [160, 101, 64], D: [126, 77, 47] },
+  copper: { L: [240, 160, 122], B: [210, 120, 86], D: [160, 86, 60] },
   chainmail: { L: [178, 178, 184], B: [150, 150, 156], D: [104, 104, 112] },
   iron: { L: [234, 234, 236], B: [212, 212, 215], D: [176, 176, 182] },
   golden: { L: [255, 238, 116], B: [250, 208, 56], D: [216, 156, 38] },

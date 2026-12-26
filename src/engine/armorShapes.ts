@@ -86,6 +86,7 @@ type RGB = [number, number, number];
 /** Colours per material: outline, lit edge, body, shade. */
 export const ARMOR_COLOURS: Record<ArmorMaterial, { O: RGB; L: RGB; B: RGB; D: RGB }> = {
   leather: { O: [58, 32, 16], L: [196, 134, 88], B: [160, 101, 64], D: [112, 66, 38] },
+  copper: { O: [72, 32, 20], L: [252, 184, 146], B: [212, 122, 88], D: [150, 78, 54] },
   chainmail: { O: [38, 38, 42], L: [196, 196, 204], B: [146, 146, 154], D: [92, 92, 100] },
   iron: { O: [56, 56, 60], L: [246, 246, 246], B: [204, 204, 208], D: [138, 138, 144] },
   golden: { O: [92, 60, 8], L: [255, 244, 156], B: [244, 204, 62], D: [192, 132, 22] },

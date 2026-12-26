@@ -17,8 +17,8 @@ import { BABY_START_AGE, type Mob } from './Mob';
 /** Why a mob appeared (vanilla EntitySpawnReason, the ones this game has). */
 export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding' | 'structure' | 'spawner' | 'command';
 
-/** Armor tiers in vanilla order (Mob.getEquipmentForSlot): leather, gold, chainmail, iron, diamond. */
-export const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond'] as const;
+/** Armor tiers in vanilla order (Mob.getEquipmentForSlot): leather, copper, gold, chainmail, iron, diamond. */
+export const ARMOR_TIERS = ['leather', 'copper', 'golden', 'chainmail', 'iron', 'diamond'] as const;
 const PIECE: Record<ArmorSlot, string> = { head: 'helmet', chest: 'chestplate', legs: 'leggings', feet: 'boots' };
 /** Armor slots in vanilla EquipmentSlot.VALUES order: feet first, so boots are the likeliest piece. */
 const ARMOR_ORDER: ArmorSlot[] = ['feet', 'legs', 'chest', 'head'];
@@ -52,11 +52,9 @@ const lastHusk = new WeakMap<FinalizeEnv, number>();
 export function populateArmor(m: Mob, env: FinalizeEnv, sm: number): void {
   const r = () => env.rand();
   if (!(r() < 0.15 * sm)) return;
-  let tier = Math.floor(r() * 2);
+  let tier = Math.floor(r() * 3);
   const stop = env.difficulty() === 'hard' ? 0.1 : 0.25;
-  if (r() < 0.095) tier++;
-  if (r() < 0.095) tier++;
-  if (r() < 0.095) tier++;
+  for (let i = 0; i < 3; i++) if (r() < 0.1087) tier++;
   let first = true;
   for (const slot of ARMOR_ORDER) {
     if (!first && r() < stop) break;

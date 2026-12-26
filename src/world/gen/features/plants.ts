@@ -188,9 +188,23 @@ export class Plants {
           }
         }
       }
+      // Packed ice let into the snow between ice spikes (vanilla ice_patch, twice a chunk).
+      const q = new Random(hashInts(this.salt, c.cx + dx, c.cz + dz, 4));
+      for (let i = 0; i < 2; i++) {
+        const px = x0 + q.nextInt(CHUNK_SIZE), pz = z0 + q.nextInt(CHUNK_SIZE), rad = 2 + q.nextInt(2);
+        if (px + rad < ox || px - rad > ox + 15 || pz + rad < oz || pz - rad > oz + 15 || this.land.biome(px, pz) !== BIO.ICE_SPIKES) continue;
+        const y = this.land.top(px, pz);
+        if (y < SEA_LEVEL) continue;
+        for (let b = -rad; b <= rad; b++) for (let a = -rad; a <= rad; a++) {
+          const x = px + a - ox, z = pz + b - oz;
+          if ((x | z) & ~15 || a * a + b * b > rad * rad) continue;
+          for (let k = 1; k >= -1; k--) if (ICE_TAKES.has(c.get(x, y + k, z))) c.set(x, y + k, z, B.PACKED_ICE);
+        }
+      }
     }
   }
 }
+const ICE_TAKES = new Set([B.DIRT, B.GRASS_BLOCK, B.SNOW_BLOCK, B.ICE, ...['podzol', 'coarse_dirt', 'mycelium'].map((n) => B.blockByName(`blockbound:${n}`)!.id)]);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 /** Java's trapezoid without a level top: the difference of two throws. */
 function tri(v: number, out: number): number { return (v >>> 4) % (out + 1) - (v >>> 16) % (out + 1); }

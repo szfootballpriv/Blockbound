@@ -20,7 +20,7 @@ import { EGG_TYPES, HORSE_ARMOR_MATERIALS, MOBS, type HorseArmorMaterial } from 
  * orientations, furnace facings). Plain items such as ingots have no block.
  */
 export interface ToolTier {
-  name: 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond' | 'netherite';
+  name: 'wooden' | 'stone' | 'copper' | 'iron' | 'golden' | 'diamond' | 'netherite';
   /** Harvest level: 0 wood/gold, 1 stone, 2 iron, 3 diamond, 4 netherite (vanilla Tiers). */
   level: number;
   /** Durability (uses). */
@@ -32,6 +32,7 @@ export interface ToolTier {
 export const TIERS: Record<ToolTier['name'], ToolTier> = {
   wooden: { name: 'wooden', level: 0, uses: 59, speed: 2 },
   stone: { name: 'stone', level: 1, uses: 131, speed: 4 },
+  copper: { name: 'copper', level: 1, uses: 190, speed: 5 },
   iron: { name: 'iron', level: 2, uses: 250, speed: 6 },
   golden: { name: 'golden', level: 0, uses: 32, speed: 12 },
   diamond: { name: 'diamond', level: 3, uses: 1561, speed: 8 },
@@ -84,7 +85,7 @@ export interface FoodInfo {
 /** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
-export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond' | 'turtle' | 'netherite';
+export type ArmorMaterial = 'leather' | 'copper' | 'chainmail' | 'iron' | 'golden' | 'diamond' | 'turtle' | 'netherite';
 
 export interface ArmorInfo {
   slot: ArmorSlot;
@@ -292,23 +293,23 @@ ITEMS.get('blockbound:string')!.block = rsBlock({ kind: 'string', attached: fals
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<ToolTier['name'], number>> = {
-  sword: { wooden: 4, stone: 5, iron: 6, golden: 4, diamond: 7, netherite: 8 },
-  axe: { wooden: 7, stone: 9, iron: 9, golden: 7, diamond: 9, netherite: 10 },
-  pickaxe: { wooden: 2, stone: 3, iron: 4, golden: 2, diamond: 5, netherite: 6 },
-  shovel: { wooden: 2.5, stone: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5, netherite: 6.5 },
-  hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
+  sword: { wooden: 4, stone: 5, copper: 5, iron: 6, golden: 4, diamond: 7, netherite: 8 },
+  axe: { wooden: 7, stone: 9, copper: 9, iron: 9, golden: 7, diamond: 9, netherite: 10 },
+  pickaxe: { wooden: 2, stone: 3, copper: 3, iron: 4, golden: 2, diamond: 5, netherite: 6 },
+  shovel: { wooden: 2.5, stone: 3.5, copper: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5, netherite: 6.5 },
+  hoe: { wooden: 1, stone: 1, copper: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
 };
 // Vanilla attack speed per kind and tier (the player's base 4.0 plus the item's modifier).
 const SPEED: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<ToolTier['name'], number>> = {
-  sword: { wooden: 1.6, stone: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6, netherite: 1.6 },
-  axe: { wooden: 0.8, stone: 0.8, iron: 0.9, golden: 1, diamond: 1, netherite: 1 },
-  pickaxe: { wooden: 1.2, stone: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2, netherite: 1.2 },
-  shovel: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
-  hoe: { wooden: 1, stone: 2, iron: 3, golden: 1, diamond: 4, netherite: 4 },
+  sword: { wooden: 1.6, stone: 1.6, copper: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6, netherite: 1.6 },
+  axe: { wooden: 0.8, stone: 0.8, copper: 0.8, iron: 0.9, golden: 1, diamond: 1, netherite: 1 },
+  pickaxe: { wooden: 1.2, stone: 1.2, copper: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2, netherite: 1.2 },
+  shovel: { wooden: 1, stone: 1, copper: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
+  hoe: { wooden: 1, stone: 2, copper: 2, iron: 3, golden: 1, diamond: 4, netherite: 4 },
 };
 /** Attack speed of the player with nothing (or a non-weapon) in hand (vanilla Attributes.ATTACK_SPEED). */
 export const BASE_ATTACK_SPEED = 4;
-const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond', netherite: 'Netherite' };
+const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', copper: 'Copper', iron: 'Iron', golden: 'Golden', diamond: 'Diamond', netherite: 'Netherite' };
 const KIND_NAMES: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
 for (const tier of Object.values(TIERS)) {
   for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
@@ -321,7 +322,7 @@ for (const tier of Object.values(TIERS)) {
 }
 // Spears (vanilla 1.21.11): damage with its base 1, ticks a jab takes, and the numbers of a charge.
 const SPEARS: Record<ToolTier['name'], [damage: number, ticks: number, delay: number, multiplier: number, hurts: number, pushes: number, unseats: [number, number]]> = {
-  wooden: [1, 13, 15, 0.7, 300, 200, [100, 14]], stone: [2, 15, 14, 0.82, 275, 180, [90, 13]], iron: [3, 19, 12, 0.95, 225, 135, [50, 11]],
+  wooden: [1, 13, 15, 0.7, 300, 200, [100, 14]], stone: [2, 15, 14, 0.82, 275, 180, [90, 13]], copper: [2, 17, 13, 0.82, 250, 165, [80, 12]], iron: [3, 19, 12, 0.95, 225, 135, [50, 11]],
   golden: [1, 19, 14, 0.7, 275, 170, [70, 13]], diamond: [4, 21, 10, 1.075, 200, 130, [60, 10]], netherite: [5, 23, 8, 1.2, 175, 110, [50, 9]],
 };
 for (const tier of Object.values(TIERS)) {
@@ -334,6 +335,7 @@ for (const tier of Object.values(TIERS)) {
 // Armor (vanilla ArmorMaterials): points per slot, toughness, and durability = slot base x material multiplier.
 const ARMOR: Record<ArmorMaterial, { name: string; defense: [number, number, number, number]; toughness: number; durability: number }> = {
   leather: { name: 'Leather', defense: [1, 3, 2, 1], toughness: 0, durability: 5 },
+  copper: { name: 'Copper', defense: [2, 4, 3, 1], toughness: 0, durability: 11 },
   chainmail: { name: 'Chainmail', defense: [2, 5, 4, 1], toughness: 0, durability: 15 },
   iron: { name: 'Iron', defense: [2, 6, 5, 2], toughness: 0, durability: 15 },
   golden: { name: 'Golden', defense: [2, 5, 3, 1], toughness: 0, durability: 7 },
