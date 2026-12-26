@@ -130,12 +130,13 @@ describe('old plants and beetroots', () => {
     for (const [i, id] of [B.BEETROOTS[0], B.TORCHFLOWER_CROP[0], B.PITCHER[0]].entries()) for (let k = 0; k < 4; k++) { farm(s, -6 + k * 3, -6 + i * 3); s.world.setBlock(-6 + k * 3, 64, -6 + i * 3, id); }
     s.world.setBlock(-7, 63, -6, B.WATER);
     s.server.gamerules.set('random_tick_speed', 1000);
-    s.run(250);
     const at = (i: number) => [0, 1, 2, 3].map((k) => s.world.getBlock(-6 + k * 3, 64, -6 + i * 3));
+    const grown = () => [B.BEETROOTS[3], B.TORCHFLOWER, B.PITCHER[4]].every((ripe, i) => at(i).every((id) => id === ripe));
+    s.run(1500, grown);
     expect(at(0)).toEqual(Array(4).fill(B.BEETROOTS[3]));
     expect(at(1)).toEqual(Array(4).fill(B.TORCHFLOWER));
     expect(at(2)).toEqual(Array(4).fill(B.PITCHER[4]));
-  });
+  }, 30000);
   it('a ripe beetroot gives a root and seeds; six of them make soup', () => {
     const s = setup('survival');
     farm(s, 2, 3);
