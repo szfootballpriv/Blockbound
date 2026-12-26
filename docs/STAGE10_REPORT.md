@@ -149,6 +149,7 @@ What the graphics card has to do is not in these numbers. On the free server its
 - The End: a stronghold's portal takes eyes of ender, but leads nowhere yet.
 - Raids and ravagers are not in the game. Outposts have no patterned banners. There are no nitwits.
 - Villages show at any time a few doors opening and closing, and each redraws a piece of the picture; on a slow computer a village costs more than open land.
+- While land is still loading on a slow computer, animals and villagers can be seen for a moment before the ground under them is drawn.
 - The boat test named above.
 - In a world from before, structures stand only where nobody has been, so one may have to walk for a while.
 
