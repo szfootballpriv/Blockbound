@@ -140,8 +140,9 @@ test('weather: rain and snow render, the sky darkens, and snow settles in cold b
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'e2e-seed', mode: 'creative' });
   await waitIdle(page);
-  const before = await page.evaluate(() => window.__blockbound!.renderer.uniforms.uDaylight.value);
-  expect(before).toBe(1);
+  // (A world begins at sunrise, not quite as bright as day.)
+  await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(6000));
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.renderer.uniforms.uDaylight.value)).toBe(1);
   await page.evaluate(() => window.__blockbound!.game!.server.sim.setWeather('thunder'));
   await page.waitForTimeout(5500); // the client ramps rain in over ~5 s like vanilla
   const during = await page.evaluate(() => {

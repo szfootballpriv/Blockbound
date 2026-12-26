@@ -48,7 +48,7 @@ test.beforeAll(async () => {
   await a.joinByCode(id); await a.playing();
   await b.joinByCode(id); await b.playing();
   room = app.hub.rooms.get(id)!;
-  room.server.mobs.spawning = false;
+  room.server.mobs.spawning = false; room.server.mobs.plenty = 0; // (and no herds with the land that is still coming, to stand between a hand and a block)
   for (const m of [...room.server.mobs.mobs.values()]) room.server.mobs.remove(m);
   room.server.setDayTime(3000);
   const at = await a.me();

@@ -84,7 +84,18 @@ A chest's contents come from the world's seed. They are made once, when it is fi
 - The server decides about everything: loot, trials, vaults, maps, villagers, sculk. The page only shows it.
 - **Old worlds keep everything that is there.** New structures come only in land nobody has been to, and never cut in two at the edge of the known land. Old servers the same.
 
+### Under the ground
+
+Everything below fits into the caves, ravines and deepslate of Stage 8.6, down to y −60. Tunnels of mineshafts cross caves on wooden bridges; dungeons open into caves; ancient cities and trial chambers push the caves aside, so that no lake runs into them. Ores, giant caves and their lakes are as they were.
+
 ## 8. Looks
 
 New blocks, items and mobs have textures, models and pictures of our own: pillager, vindicator, evoker, vex, iron golem, guardian, elder guardian, warden, breeze; copper in all ages, prismarine, sculk, tuff bricks, trial spawner and vault, and many more. All 18 armor trims now have their own pattern.
+
+## 9. Faults found by the tests, and mended
+
+- A far flight over an ocean monument stopped the game with an error: tens of thousands of blocks of water were looked at in one moment. Now only water that can really flow is looked at. For nine kinds of structures it was checked that the end is the same, block for block.
+- Villagers with a bed upstairs stood all night in front of the ladder.
+- A spectator inside rock saw nothing of the caves around. Now it is as in Java.
+- The set-up screen of Bot PvP had grown too tall for a screen.
 

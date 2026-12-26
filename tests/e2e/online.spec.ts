@@ -54,7 +54,7 @@ test('accounts, a server made on the screen, and two browsers on it', async () =
   await b.playing();
   room = app.room(code.replace('-', ''));
   expect(room.server.players.size).toBe(2);
-  room.server.mobs.spawning = false;
+  room.server.mobs.spawning = false; room.server.mobs.plenty = 0;
   for (const m of [...room.server.mobs.mobs.values()]) room.server.mobs.remove(m);
   room.server.setDayTime(3000);
   const at = await a.me();

@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   await a.joinByCode(id);
   await a.playing();
   room = app.hub.rooms.get(id)!;
-  room.server.mobs.spawning = false;
+  room.server.mobs.spawning = false; room.server.mobs.plenty = 0;
   for (const m of [...room.server.mobs.mobs.values()]) room.server.mobs.remove(m);
   Y = Math.round(me().y);
   await expect.poll(() => a.page.evaluate(() => window.__blockbound!.online.ping), { timeout: 20_000 }).toBeGreaterThan(ROUND * 0.75);

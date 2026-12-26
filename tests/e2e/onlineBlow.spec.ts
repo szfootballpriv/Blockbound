@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   await b.playing();
   room = app.hub.rooms.get(id)!;
   // (No horses and chickens that wander into the blow.)
-  room.server.mobs.spawning = false;
+  room.server.mobs.spawning = false; room.server.mobs.plenty = 0;
   for (const m of [...room.server.mobs.mobs.values()]) room.server.mobs.remove(m);
   line.oneWay = ROUND / 2; line.jitter = 15;
   await a.joinByCode(id);
