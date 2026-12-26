@@ -88,7 +88,8 @@ describe('the ground down to y -64', () => {
   });
 
   it('is pinned: a change to it needs a new version', () => {
-    expect(lands.map((l) => hashSections(l.chunks.get('2,3')!.sections).toString(16))).toMatchSnapshot();
+    // (Worlds of version 5, which people play in, must go on as they began.)
+    expect(SEEDS.map((s) => hashSections(new OverworldGenerator(s, 5).generate(2, 3).sections).toString(16))).toMatchSnapshot();
   });
 });
 

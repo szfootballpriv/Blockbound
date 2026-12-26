@@ -1,3 +1,4 @@
+import { Geodes } from './features/geodes';
 import { breath } from './breath';
 import {
   CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_ZERO, LAND_TOP, columnIndex,
@@ -137,6 +138,9 @@ export class OverworldGenerator implements ChunkGenerator {
   private lakeCache = new Map<number, LakeSpec | null>();
   private levels = new Float64Array(LAT_H * FIELDS);
 
+  /** Amethyst geodes, in worlds that have them. */
+  readonly geodes: Geodes | null;
+
   /** Ruined portals, in worlds that have them. */
   readonly ruins: Ruins | null;
 
@@ -148,6 +152,7 @@ export class OverworldGenerator implements ChunkGenerator {
       land: (x, z) => ruinLand(this.climateAt(x, z).biome), surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z),
       cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
     });
+    this.geodes = version < 6 ? null : new Geodes(seed, (x, y, z) => y < this.surfaceAt(x, z) && this.openAt(x, y, z, this.surfaceAt(x, z)) < 0 && !this.lakesNear(x, z, 0));
     const known = readExplored(explored);
     this.structures = version < 5 && !known ? null : new Structures(KINDS, {
       seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome,
@@ -414,6 +419,7 @@ export class OverworldGenerator implements ChunkGenerator {
       for (const t of under.fluidTicks!) chunk.fluidTicks.push(t);
     }
     breath.take?.();
+    this.geodes?.draw(chunk);
     // 7b. Structures, and ruined portals.
     const page = this.structures && new Page(chunk, finalTop, this.seed);
     if (page) { this.structures!.draw(page); page.done(); }
