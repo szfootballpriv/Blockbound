@@ -181,7 +181,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
-  | 'hotFloor' | 'badRespawn' | 'campfire'
+  | 'hotFloor' | 'badRespawn' | 'campfire' | 'sulfurCubeHot'
   /** What a warden shouts. */
   | 'sonicBoom'
   /** Flew into a wall on elytra; a firework went off beside them. */

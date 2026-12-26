@@ -223,7 +223,7 @@ export const fireAspectTicks = (level: number): number => 80 * level;
 /** How much of the blow a sweep passes on (vanilla sweeping_damage_ratio). */
 export const sweepRatio = (level: number): number => (level > 0 ? level / (level + 1) : 0);
 
-const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor']);
+const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor', 'sulfurCubeHot']);
 const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireball', 'witherSkull']);
 
 /**

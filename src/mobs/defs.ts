@@ -18,7 +18,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking' | 'wither'
-  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer' | 'nautilus' | 'zombie_nautilus'
+  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer' | 'nautilus' | 'zombie_nautilus' | 'sulfur_cube'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -31,10 +31,10 @@ export type WildType = (typeof WILD_TYPES)[number];
 /** Those of them that come in two looks. */
 export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'], jaguar: ['spotted', 'black'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
-export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
+export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon', 'sulfur_cube']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
   'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
-  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer', 'nautilus', 'zombie_nautilus'];
+  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer', 'nautilus', 'zombie_nautilus', 'sulfur_cube'];
 /** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
 export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
@@ -100,6 +100,8 @@ export interface MobDef {
   swimmer: 'fish' | 'amphibious' | null;
   /** How large a baby is next to a grown one. */
   babyScale: number;
+  /** Spawns as monsters do, yet nobody has a reason to fight it. */
+  harmless?: boolean;
   /** Turns at once and gathers way like a fish (vanilla FishMoveControl). */
   darts: boolean;
   /** Swims with the strength of its own speed, and breathes air (dolphins). */
@@ -320,7 +322,7 @@ export const SALMON_SIZES = ['small', 'medium', 'large'] as const;
 /** What fits in a water bucket, and the bucket it makes (vanilla Bucketable). */
 export const BUCKETS: Partial<Record<MobType, string>> = {
   tadpole: 'blockbound:tadpole_bucket', cod: 'blockbound:cod_bucket', salmon: 'blockbound:salmon_bucket', tropical_fish: 'blockbound:tropical_fish_bucket', pufferfish: 'blockbound:pufferfish_bucket',
-  axolotl: 'blockbound:axolotl_bucket',
+  axolotl: 'blockbound:axolotl_bucket', sulfur_cube: 'blockbound:sulfur_cube_bucket',
 };
 /** vanilla #nautilus_food. */
 export const NAUTILUS_FOOD: readonly string[] = ['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'pufferfish', 'tropical_fish', 'cod_bucket', 'salmon_bucket', 'pufferfish_bucket', 'tropical_fish_bucket'].map((n) => `blockbound:${n}`);
@@ -380,6 +382,9 @@ export function sizeFactor(type: MobType, variant: string | undefined, puff: num
   if (type === 'slime' || type === 'magma_cube') return slimeSize(variant);
   return type === 'pufferfish' ? (puff === 2 ? 1 : puff === 1 ? 0.7 : 0.5) : 1;
 }
+
+/** Something to be afraid of. */
+export const isFoe = (d: MobDef): boolean => d.category === 'monster' && !d.harmless;
 
 /** Can it have a baby from its own spawn egg? */
 export const hasYoung = (type: MobType): boolean => (MOBS[type].category === 'creature' && !MOBS[type].swimmer && type !== 'allay') || MOBS[type].young;
@@ -681,6 +686,10 @@ export const MOBS: Record<MobType, MobDef> = {
   sniffer: def({
     type: 'sniffer', eggColours: [0x871e09, 0x537077], displayName: 'Sniffer', category: 'creature', maxHealth: 14, width: 1.9, height: 1.75, eyeHeight: 1.05, speed: 0.1, panicSpeed: 2, stepHeight: 1,
     food: ['blockbound:torchflower_seeds'], tempt: ['blockbound:torchflower_seeds'], temptSpeed: 1.25, ambientInterval: 120, leashable: true,
+  }),
+  // vanilla SulfurCube (see server/mobs/sulfurCube.ts): counted among the monsters of its caves, and no danger to anyone.
+  sulfur_cube: def({
+    type: 'sulfur_cube', eggColours: [0xd8cf4a, 0x7f7a1e], displayName: 'Sulfur Cube', category: 'monster', harmless: true, maxHealth: 8, width: 0.98, height: 0.98, eyeHeight: 0.6, speed: 0.4, young: true, xp: 2, leashable: true,
   }),
   // vanilla Nautilus and ZombieNautilus (see server/mobs/nautilus.ts); their speed counts ten times over in the water, like a dolphin's.
   nautilus: def({

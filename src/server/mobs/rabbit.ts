@@ -1,3 +1,4 @@
+import { isFoe } from '../../mobs/defs';
 import type { Mob } from './Mob';
 import {
   AvoidEntityGoal, BreedGoal, FloatGoal, LookAtPlayerGoal, MoveToBlockGoal, PanicGoal, StrollGoal, TemptGoal,
@@ -50,7 +51,7 @@ function registerRabbit(m: Mob, env: MobEnv, goals: GoalSelector): void {
   goals.add(3, new TemptGoal(m, env, 1, m.def.tempt));
   goals.add(4, new AvoidEntityGoal(m, env, players, 8, 2.2, 2.2));
   goals.add(4, new AvoidEntityGoal(m, env, () => mobs(10, (o) => o.type === 'wolf'), 10, 2.2, 2.2));
-  goals.add(4, new AvoidEntityGoal(m, env, () => mobs(4, (o) => o.def.category === 'monster'), 4, 2.2, 2.2));
+  goals.add(4, new AvoidEntityGoal(m, env, () => mobs(4, (o) => isFoe(o.def)), 4, 2.2, 2.2));
   goals.add(5, new RaidGardenGoal(m, env));
   goals.add(6, new StrollGoal(m, env, 0.6));
   goals.add(11, new LookAtPlayerGoal(m, env, 10));

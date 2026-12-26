@@ -1,3 +1,4 @@
+import { isFoe } from '../../mobs/defs';
 import type { Mob } from './Mob';
 import {
   AvoidEntityGoal, BreedGoal, FloatGoal, FollowParentGoal, Goal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal,
@@ -235,7 +236,7 @@ class PandaLookGoal extends LookAtPlayerGoal {
 
 setMobGoals('panda', (m, env, goals, targets) => {
   function* people(): Generator<MobPlayer> { for (const p of env.players()) if (p.attackable) yield p; }
-  function* monsters(): Generator<MobPlayer> { for (const o of env.mobsNear(m.x, m.y, m.z, 4, 3, 4)) if (o.alive && o.def.category === 'monster') yield env.view(o); }
+  function* monsters(): Generator<MobPlayer> { for (const o of env.mobsNear(m.x, m.y, m.z, 4, 3, 4)) if (o.alive && isFoe(o.def)) yield env.view(o); }
   goals.add(0, new FloatGoal(m, env));
   goals.add(2, new PandaPanicGoal(m, env, 2, true));
   goals.add(2, new PandaBreedGoal(m, env, 1));

@@ -170,7 +170,7 @@ export const gravityOf = (gravity: number, slowFalling: boolean, vy: number): nu
 export const fallBy = (vy: number, gravity: number, slowFalling: boolean, lift: number): number => (lift > 0 ? vy + (0.05 * lift - vy) * 0.2 : vy - gravityOf(gravity, slowFalling, vy));
 
 /** Fire and lava, which fire resistance keeps out (vanilla #is_fire). */
-export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava', 'hotFloor', 'campfire', 'fireball']);
+export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava', 'hotFloor', 'campfire', 'fireball', 'sulfurCubeHot']);
 
 /** Undead mobs ignore these (vanilla LivingEntity.canBeAffected for the undead). */
 export const UNDEAD_IMMUNE: ReadonlySet<EffectId> = new Set(['poison', 'regeneration']);

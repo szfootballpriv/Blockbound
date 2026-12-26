@@ -384,6 +384,7 @@ add({ id: 'blockbound:honeycomb', displayName: 'Honeycomb' });
 add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle', use: 'bottle' });
 add({ id: 'blockbound:honey_bottle', displayName: 'Honey Bottle', maxStack: 16, craftRemainder: 'blockbound:glass_bottle', food: { nutrition: 6, saturationModifier: 0.1, remainder: 'blockbound:glass_bottle', alwaysEdible: true, cures: 'poison', ticks: 40 } });
 add({ id: 'blockbound:axolotl_bucket', displayName: 'Bucket of Axolotl', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'axolotl' });
+add({ id: 'blockbound:sulfur_cube_bucket', displayName: 'Bucket of Sulfur Cube', maxStack: 1, use: 'bucket', holds: 'sulfur_cube' });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
 // Stage 5 L: what witches drink, throw and leave behind.
 add({ id: 'blockbound:gunpowder', displayName: 'Gunpowder' });

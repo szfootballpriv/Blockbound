@@ -2,6 +2,7 @@ import type { Dragon } from './dragon';
 import { SHUT_ARMOR, type Bullet, type Shell } from './shell';
 import { steerHappyGhast } from './ghastRide';
 import { steerNautilus } from './nautilusRide';
+import { ARCHETYPES, archetypeOf, type Archetype } from '../../mobs/sulfurCube';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
@@ -266,6 +267,13 @@ export class Mob implements MovingBody {
   /** A tame nautilus: where it was left; and any: ticks until it hunts again. */
   anchor: { x: number; y: number; z: number } | null = null;
   preyWait = 0;
+  /** Sulfur cubes: ticks until one full of TNT goes off (-1: not lit), the tick its last push was heard, how hard it just bounced; and dead, whether two small ones are left of it. */
+  cubeFuse = -1;
+  pushHeard = -100;
+  bounced = 0;
+  halves = false;
+  /** What the block in it makes of it. */
+  get stuffing(): Archetype | null { return this.carried !== null && this.type === 'sulfur_cube' ? ARCHETYPES[archetypeOf(this.carried) ?? 'regular'] : null; }
   /** Mooshrooms: what the last flower put into it (a flower's item id). */
   flower: string | null = null;
   inWater = false;
@@ -674,11 +682,11 @@ export class Mob implements MovingBody {
     // The young of the wildlife have half the health; what is left of it grows up with them.
     const left = this.health / this.maxHealth;
     this.baby = baby;
-    if (this.def.wild) { this.health = left * this.maxHealth; this.extraVersion++; }
+    if (this.def.wild || this.type === 'sulfur_cube') { this.health = left * this.maxHealth; this.extraVersion++; }
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus * (this.def.wild && this.baby ? 0.5 : 1); }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus * ((this.def.wild || this.type === 'sulfur_cube') && this.baby ? 0.5 : 1); }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   /** What messages call it. */
   get displayName(): string { return this.customName ?? this.def.displayName; }
@@ -755,6 +763,7 @@ export class Mob implements MovingBody {
     let k = this.def.steady;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) k += getItem(st.item)?.armor?.steady ?? 0; }
     if (this.steed?.body && /:netherite_(horse|nautilus)_armor$/.test(this.steed.body.item)) k += 0.1;
+    if (this.carried) k += this.stuffing?.resist ?? 0;
     return Math.min(1, k);
   }
 
@@ -938,6 +947,7 @@ export class Mob implements MovingBody {
     const own = this.copper ? copperStage(this.copper) : this.allay?.dancing ? 1 : this.sniffer?.does ?? 0;
     if (own) { e.stage = own; any = true; }
     if (stage || how) { e.stage = stage || how; any = true; }
+    if (this.cubeFuse >= 0) { e.lit = this.cubeFuse; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
     if (this.dragon) { e.variant = this.dragon.phase; any = true; }
     if (this.based) { e.variant = 'based'; any = true; }
@@ -1336,6 +1346,28 @@ export class Mob implements MovingBody {
    * vanilla SlimeMoveControl: it turns where it wants to go, and only moves
    * while a hop lasts: on the ground it waits out its pause standing still.
    */
+  /** A sulfur cube with a block in it bounces off floors, ceilings and walls. */
+  private rebound(a: Archetype, came: readonly number[], stood: boolean): void {
+    const hit = (now: number, was: number, least: number): number => {
+      if (now !== 0 || Math.abs(was) < least) return now;
+      this.bounced = Math.max(this.bounced, Math.abs(was) * a.bounce);
+      return -was * a.bounce;
+    };
+    const up = came[1] < 0 && !stood && this.onGround ? hit(0, came[1], 0.12) : came[1] > 0 && this.vy === 0 ? hit(0, came[1], 0.12) : this.vy;
+    this.vx = hit(this.vx, came[0], 0.05); this.vz = hit(this.vz, came[2], 0.05); this.vy = up;
+    if (up > 0 && came[1] < 0) this.onGround = false;
+  }
+  /** Then gravity, and as much drag as its block leaves (vanilla attributes friction_modifier and air_drag_modifier). It never falls hard. */
+  private settle(a: Archetype, world: World, slip: number): number {
+    const keep = (was: number, by: number) => Math.max(0, 1 - (1 - was) * (1 + by));
+    const k = this.onGround ? keep(slip * 0.91, a.grip) : keep(0.91, a.drag);
+    this.vx *= k; this.vz *= k;
+    this.vy = fallBy(this.vy, GRAVITY, this.effects.has('slow_falling'), this.effects.has('levitation') ? this.effects.get('levitation')!.amplifier + 1 : 0) * keep(0.98, a.drag);
+    this.fallDistance = 0;
+    this.underWater = this.eyesInWater(world);
+    return 0;
+  }
+
   private tickSlime(s: SlimeData): void {
     this.yaw = this.headYaw = rotateTowards(this.yaw, s.dir, 90 * DEG);
     const want = s.want;
@@ -1653,6 +1685,7 @@ export class Mob implements MovingBody {
     if (!swimming) this.zeroSmallMotion();
     const oldY = this.y;
     const wasOnGround = this.onGround;
+    const full = this.stuffing, came = full ? [this.vx, this.vy, this.vz] : null;
     if (this.def.drifts) {
       this.moveSelf(world); // vanilla Squid.travel: its own pulses are all that moves it
       this.fallDistance = 0;
@@ -1680,6 +1713,7 @@ export class Mob implements MovingBody {
       else if (this.horizontalCollision && this.isFree(world, this.vx, this.vy + 0.6 - this.y + oldY, this.vz)) this.vy = 0.3;
       this.fallDistance = 0;
     } else if (this.inWater || this.inLava) {
+      if (full?.floats && isInWater(world, { x: this.x, y: this.y + this.height * 0.45, z: this.z }, h)) this.vy += 0.05;
       this.moveRelative(0.02);
       this.moveSelf(world);
       const k = this.inWater ? 0.8 : 0.5;
@@ -1701,6 +1735,7 @@ export class Mob implements MovingBody {
         this.fallDistance = 0;
       }
       this.moveSelf(world);
+      if (full && came) { this.rebound(full, came, wasOnGround); return this.settle(full, world, slip); }
       const slowed = groundSpeed(world, this) * onSlime(world, this);
       this.vx *= slowed; this.vz *= slowed;
       // (Villagers keep climbing while their way goes on above them.)

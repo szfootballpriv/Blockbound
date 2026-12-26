@@ -55,7 +55,7 @@ export function afterHit(server: GameServer, by: Fighter | undefined, victim: Fi
  * whoever walks onto a new block freezes, two blocks out and one more for
  * each level, where there is air above it and nobody in it.
  */
-export function frostWalk(server: GameServer, p: ServerPlayer, level: number): void {
+export function frostWalk(server: GameServer, p: { x: number; y: number; z: number }, level: number): void {
   const w = server.world, r = 2 + level, cx = Math.floor(p.x), cz = Math.floor(p.z), y = Math.floor(p.y) - 1;
   if (y < w.minY) return;
   for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) {

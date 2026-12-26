@@ -18,6 +18,8 @@ export interface SlimeData {
   /** Ticks to the next hop, and how long the pause after that one will be. */
   wait: number;
   pause: number;
+  /** Sulfur cubes: after whoever holds a slimeball; false once it is there. */
+  after?: boolean;
 }
 
 /** One chunk in ten is a slime chunk, always the same ones for a seed (vanilla WorldgenRandom.seedSlimeChunk). */

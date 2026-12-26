@@ -1,3 +1,4 @@
+import { isFoe } from '../../mobs/defs';
 import { AIR, IS_OPAQUE, IS_SOLID, SNOW, SNOW_BLOCK } from '../../world/blocks';
 import type { World } from '../../world/World';
 import type { Mob } from './Mob';
@@ -48,7 +49,7 @@ setMobGoals('snow_golem', (m, env, goals, targets) => {
   goals.add(2, new StrollGoal(m, env, 1));
   goals.add(3, new LookAtPlayerGoal(m, env, 6));
   goals.add(4, new RandomLookAroundGoal(m, env));
-  targets.add(1, new NearestMobTargetGoal(m, env, (o) => o.def.category === 'monster' && !o.def.thing, { mustSee: true }));
+  targets.add(1, new NearestMobTargetGoal(m, env, (o) => isFoe(o.def) && !o.def.thing, { mustSee: true }));
 });
 
 /** Where its feet have been lies snow, and warmth is the end of it (vanilla SnowGolem.aiStep). True: it melts. */

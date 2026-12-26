@@ -1,3 +1,4 @@
+import { isFoe } from '../../mobs/defs';
 import * as B from '../../world/blocks';
 import { AIR, COLLISION, FLUID_KIND } from '../../world/blocks';
 import type { World } from '../../world/World';
@@ -109,7 +110,7 @@ setMobGoals('iron_golem', (m, env, goals, targets) => {
   targets.add(1, new DefendGoal(m, env));
   targets.add(2, new GolemHurtByGoal(m, env));
   targets.add(3, new AngryAtPlayerGoal(m, env));
-  targets.add(3, new NearestMobTargetGoal(m, env, (o) => o.def.category === 'monster', { interval: 5, mustSee: true }));
+  targets.add(3, new NearestMobTargetGoal(m, env, (o) => isFoe(o.def), { interval: 5, mustSee: true }));
 });
 
 const IRON = B.blockIdByName('blockbound:iron_block');

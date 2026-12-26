@@ -1,3 +1,4 @@
+import { isFoe } from '../mobs/defs';
 import type { GameMode, ServerMessage } from '../game/protocol';
 import { breakTicks, canHarvest } from '../interaction/breaking';
 import { enchantLevel } from '../inventory/enchantments';
@@ -321,7 +322,7 @@ export class Body {
       if (!m.alive || m.removed || m.id === this.prey || m.lifeless || abs(m.x - this.x) > 48 || abs(m.z - this.z) > 48) continue;
       if (m.def.wild && m.def.attack >= 4 && !m.baby) foes.push([m.x, m.y, m.z, /lion|tiger|leopard|bear|crocodile|hippo|gorilla|shark|rhino|jaguar|anaconda|orca/.test(m.type) ? 12 : 6, 9]);
       else if (m.type === 'warden' || m.type === 'wither') foes.push([m.x, m.y, m.z, 20, 20]);
-      else if (m.def.category === 'monster' && m.type !== 'enderman' && m.type !== 'zombified_piglin') foes.push([m.x, m.y, m.z, 5, 3]);
+      else if (isFoe(m.def) && m.type !== 'enderman' && m.type !== 'zombified_piglin') foes.push([m.x, m.y, m.z, 5, 3]);
     }
     return (x, y, z) => {
       let c = also ? also(x, y, z) : 0;

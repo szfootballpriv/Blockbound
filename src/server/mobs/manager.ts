@@ -81,6 +81,8 @@ import { tickWitch } from './witch';
 import './breeze';
 import { agePause, newCopper, tickCopperGolem, type GolemWork } from './copperGolem';
 import { tickNautilus, useOnNautilus } from './nautilus';
+import { CUBE_POWER, cubePushed, cubeStruck, disgorge, lightCube, swallow, tickCube } from './sulfurCube';
+import { archetypeOf } from '../../mobs/sulfurCube';
 import { DIG_REST, newSniffer, PLACES } from './sniffer';
 import { growCropAt } from '../../world/crops';
 import { allayRoom, hearsNote, newAllay, tickAllay, TWIN_TICKS } from './allay';
@@ -174,7 +176,9 @@ export interface MobHost {
   /** How little a blow moves a player, 0 to 1 (vanilla knockback resistance). */
   steadiness(playerId: string): number;
   /** Magic from a mob, or its spikes, hurts a player; an elder guardian's curse shows itself to one; fangs come up out of the ground. */
-  zap?(m: Mob, playerId: string, amount: number, how?: 'magic' | 'thorns' | 'sonicBoom'): void;
+  zap?(m: Mob, playerId: string, amount: number, how?: 'magic' | 'thorns' | 'sonicBoom' | 'sulfurCubeHot'): void;
+  /** Freeze the water about the feet of a mob, three blocks around. */
+  frost?(m: Mob): void;
   /** A warden's shout, `n` blocks along (dx, dy, dz); darkness about a place; something died (true: a catalyst has what it knew). */
   shout?(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number): void;
   darken?(x: number, y: number, z: number, range: number): void;
@@ -1205,6 +1209,42 @@ export class MobManager implements MobEnv {
     }
   }
 
+  /** Two small ones are left of a sulfur cube (vanilla SulfurCube). */
+  private halve(m: Mob): void {
+    for (const d of [-1, 1]) {
+      const s = this.spawn('sulfur_cube', m.x + d * m.width / 4, m.y + 0.2, m.z + d * m.width / 4);
+      s.setGrowAge(-24000);
+      s.persistent = m.persistent;
+      s.customName = m.customName;
+      s.noAi = m.noAi;
+    }
+  }
+
+  /** What is done to a sulfur cube with something in hand: a block or slimeball for it, shears, fire. */
+  useOnCube(m: Mob, item: string | null, playerId: string | null): 'used' | 'cut' | 'lit' | false {
+    if (m.type !== 'sulfur_cube' || !m.alive || !item) return false;
+    if (item === 'blockbound:slime_ball') {
+      if (!m.baby) return false;
+      m.setGrowAge(m.growAge + Math.floor(-m.growAge / 20 * 0.1) * 20);
+      this.event(m, 'grow'); this.event(m, 'fed');
+      return 'used';
+    }
+    if (item === 'blockbound:shears') return this.shearCube(m) ? 'cut' : false;
+    if ((item === 'blockbound:flint_and_steel' || item === 'blockbound:fire_charge') && this.lightCreeper(m)) return 'lit';
+    void playerId;
+    if (!swallow(m, item)) return false;
+    this.sound(m, 'entity.sulfur_cube.absorb');
+    return 'used';
+  }
+  /** Out with its block. */
+  shearCube(m: Mob): boolean {
+    const item = disgorge(m);
+    if (!item) return false;
+    this.host.spawnItem(m.x, m.y + m.height, m.z, { item, count: 1 }, [(this.rand() - 0.5) * 0.1, 0.25, (this.rand() - 0.5) * 0.1], 40);
+    this.sound(m, 'entity.sulfur_cube.eject');
+    return true;
+  }
+
   canSee(m: Mob, x: number, y: number, z: number): boolean {
     // Cell by cell along the line, against the shapes that are there (vanilla clips against block colliders):
     // an open door hides only what is behind its thin panel, a slab only what is below its top.
@@ -1274,6 +1314,12 @@ export class MobManager implements MobEnv {
         const n = m.sleeping || !wantsItem(m.trader, e.stack.item) ? 0 : pocket(m.trader, e.stack);
         if (n > 0) this.host.itemTaken(e, m, n);
         continue;
+      }
+      if (m.type === 'sulfur_cube') {
+        if (e.stack.ench || !archetypeOf(e.stack.item) || !swallow(m, e.stack.item)) continue;
+        this.sound(m, 'entity.sulfur_cube.absorb');
+        this.host.itemTaken(e, m, 1);
+        return;
       }
       if (m.allay) {
         // vanilla InventoryCarrier.pickUpItem: more of what it was given, a stack of it at most.
@@ -1441,6 +1487,7 @@ export class MobManager implements MobEnv {
     else if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
+    if (type === 'sulfur_cube') { m.slime = { dir: yaw, want: 0, wait: Math.floor(this.rand() * 10), pause: 10 }; m.canPickUpLoot = true; }
     this.endow(m);
     if (type === 'zombie_nautilus' && this.biomeAt(x, z) === 'warm_ocean') m.variant = 'warm'; // vanilla #spawns_coral_variant_zombie_nautilus
     if (familyOf(type) === 'camel') m.poseSince = -600; // free to kneel when it likes
@@ -1586,8 +1633,9 @@ export class MobManager implements MobEnv {
       const e = Math.min(1, 1 / d);
       // Both mobs run pushEntities each tick, so a pair is pushed twice.
       dx *= e * 0.05 * 2; dz *= e * 0.05 * 2;
-      if (!b.isVehicle) { b.vx += dx; b.vz += dz; }
-      if (both && !both.isVehicle) { both.vx -= dx; both.vz -= dz; }
+      const felt = (m: Mob) => { const s = m.stuffing; return s ? cubePushed(m, s, Math.hypot(dx, dz), this) : 1; };
+      if (!b.isVehicle) { const k = felt(b); b.vx += dx * k; b.vz += dz * k; }
+      if (both && !both.isVehicle) { const k = felt(both); both.vx -= dx * k; both.vz -= dz * k; }
     };
     for (const [k, cell] of grid) {
       const cx = (k >> 16) << 16 >> 16, cz = (k << 16) >> 16;
@@ -1662,7 +1710,7 @@ export class MobManager implements MobEnv {
     if (m.cart) { this.tickCart(m); return; }
     if (m.dead) {
       // vanilla tickDeath: fall over for 20 ticks, then vanish in a puff.
-      if (++m.deathTime >= DEATH_TICKS) { if (m.def.family === 'slime') this.split(m); this.remove(m); }
+      if (++m.deathTime >= DEATH_TICKS) { if (m.def.family === 'slime') this.split(m); if (m.halves) this.halve(m); this.remove(m); }
       return;
     }
     if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > HURT_MEMORY) m.lastHurtBy = null;
@@ -1706,6 +1754,14 @@ export class MobManager implements MobEnv {
       case 'copper_golem': tickCopperGolem(m, this); if (m.removed) return; break;
       case 'sniffer': if (m.sniffer!.rest > 0) m.sniffer!.rest--; break;
       case 'nautilus': case 'zombie_nautilus': tickNautilus(m, this); break;
+      case 'sulfur_cube':
+        if (tickCube(m, this, { zap: (id) => this.host.zap?.(m, id, 1, 'sulfurCubeHot'), hurt: (o) => this.hurt(o, 1, { cause: 'sulfurCubeHot', shoves: false }), frost: () => this.host.frost?.(m) })) {
+          const { x, y, z } = m;
+          this.remove(m);
+          if (this.rules.get('tnt_explodes')) this.host.blast(x, y + m.height / 2, z, CUBE_POWER);
+          return;
+        }
+        break;
       case 'allay': tickAllay(m, (x, y, z, r) => !!this.host.music?.(x, y, z, r), (x, y, z) => !!this.host.noteBlock?.(x, y, z)); break;
       case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
       case 'creaking':
@@ -1827,7 +1883,7 @@ export class MobManager implements MobEnv {
       if (EGG_STATE[under] && this.griefing) this.host.trampleEgg(ex, ey, ez, fell > 0 && familyOf(m.type) !== 'zombie' ? 3 : 100);
     }
     m.turnBody(m.x - ox, m.z - oz);
-    if (m.slime && !m.noAi) touchPlayers(m, this);
+    if (m.slime && !m.noAi && m.type !== 'sulfur_cube') touchPlayers(m, this);
     if (m.canPickUpLoot && m.alive && this.rules.get('mob_griefing')) this.pickUpLoot(m);
     if (m.eatTime > 0) m.eatTime--;
     if (m.type === 'chicken' && !m.baby && !m.chickenJockey && --m.eggTime <= 0) {
@@ -2144,6 +2200,7 @@ export class MobManager implements MobEnv {
     if (m.dragon) return hurtDragon(m, this, amount, src);
     if (m.shell && !m.shell.peek && src.cause === 'arrow') return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
     if (m.craft) return this.hurtCraft(m, amount, src);
+    if (m.carried && m.alive && m.type === 'sulfur_cube' && cubeStruck(m, this, src)) return 0;
     if (m.creaking) {
       if (m.creaking.tearing && src.cause !== 'outOfWorld') return 0;
       // vanilla Creaking.hurtServer: one that a heart keeps feels nothing; the heart does.
@@ -2287,7 +2344,9 @@ export class MobManager implements MobEnv {
     const nx = dx / len * strength, nz = dz / len * strength;
     m.vx = m.vx / 2 - nx;
     m.vz = m.vz / 2 - nz;
-    if (m.onGround) m.vy = Math.min(0.4, m.vy / 2 + strength);
+    const full = m.stuffing;
+    if (full) m.vy = Math.max(0, m.vy) / 2 + full.lift * (1 - m.steady);
+    else if (m.onGround) m.vy = Math.min(0.4, m.vy / 2 + strength);
   }
 
   /** It is over with it, whatever it wears (vanilla Entity.kill); a boat or a cart is gone, and what was in it lies there. */
@@ -2358,6 +2417,8 @@ export class MobManager implements MobEnv {
     for (const s of this.equipmentDrops(m, byPlayer, killedWith)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of piglinHoard(m)) this.host.spawnItem(m.x, m.y, m.z, s);
+    m.halves = m.type === 'sulfur_cube' && !m.baby && !m.carried && src.cause !== 'explosion' && src.cause !== 'outOfWorld';
+    if (m.carried && m.type === 'sulfur_cube') { this.host.spawnItem(m.x, m.y, m.z, { item: m.carried, count: 1 }); m.carried = null; }
     if (m.carried) { const block = BLOCKS[blockIdByName(m.carried)]; this.host.spawnItem(m.x, m.y, m.z, { item: block.item ?? block.name, count: 1 }); m.carried = null; }
     const taken = this.host.died?.(m, leaves && !m.baby ? this.xpReward(m) : 0, src.player?.id ?? null);
     if (byPlayer && leaves && !taken) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
@@ -3145,6 +3206,7 @@ export class MobManager implements MobEnv {
   }
   /** Flint and steel or a fire charge held to a creeper (vanilla Creeper.mobInteract). */
   lightCreeper(m: Mob): boolean {
+    if (lightCube(m)) { this.sound(m, 'entity.tnt.primed'); return true; }
     if (!m.creeper || !m.alive || m.creeper.lit) return false;
     m.creeper.lit = true;
     return true;
@@ -3441,6 +3503,7 @@ export class MobManager implements MobEnv {
       m.noGold = Math.max(0, Math.min(400, Math.round(num(s.noGold, 0))));
       m.pockets = (Array.isArray(s.pockets) ? s.pockets : []).slice(0, 8).map(stack).filter((q): q is ItemStack => !!q);
     }
+    if (m.type === 'sulfur_cube') { m.carried = typeof s.carried === 'string' && archetypeOf(s.carried) && getItem(s.carried) ? s.carried : null; m.slime = { dir: m.yaw, want: 0, wait: 10, pause: 10 }; }
     if (m.type === 'enderman' && typeof s.carried === 'string' && blockByName(s.carried)) m.carried = s.carried;
     if (m.def.wild) {
       const kinds = WILD_VARIANTS[m.type];

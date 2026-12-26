@@ -1,7 +1,7 @@
 import { bonusDamage, enchantLevel } from '../inventory/enchantments';
 import { ARMOR_SLOT_BASE, OFFHAND_SLOT, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, attackStrengthDelay, getItem } from '../inventory/items';
-import { damageAfterArmor } from '../mobs/defs';
+import { isFoe, damageAfterArmor } from '../mobs/defs';
 import type { Mob } from '../server/mobs/Mob';
 import type { ServerPlayer } from '../server/GameServer';
 import type { Body, Doing } from './Body';
@@ -47,7 +47,7 @@ export class Battle {
       if (!alive(m) || m.lifeless || m.noAi) continue;
       const d = hypot(m.x - me.x, m.y - me.y, m.z - me.z);
       if (d > 32) continue;
-      const hunts = this.after(m, ids), monster = m.def.category === 'monster';
+      const hunts = this.after(m, ids), monster = isFoe(m.def);
       if (m.type === 'warden' || m.type === 'ender_dragon' || m.type === 'wither') continue;
       if (!hunts && (!monster || LEAVE.has(m.type) || !keen)) continue;
       // Spiders mind their own business by day, and nobody goes down a hole after what is not after us.

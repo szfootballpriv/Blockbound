@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'copper_golem', 'allay', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'copper_golem', 'allay', 'creeper', 'bee', 'slime', 'magma_cube', 'sulfur_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;
@@ -45,7 +45,7 @@ export function ambientOf(s: Speaker, r: () => number = Math.random): SoundName 
     case 'armadillo': return flags & MOB_ROLLED ? null : 'entity.armadillo.ambient';
     case 'frog': return 'entity.frog.ambient';
     case 'tadpole': return 'entity.tadpole.ambient';
-    case 'bee': case 'slime': case 'magma_cube': return null;
+    case 'bee': case 'slime': case 'magma_cube': case 'sulfur_cube': return null;
     case 'wolf':
       if (flags & MOB_ANGRY) return 'entity.wolf.growl';
       if (r() < 1 / 3) return flags & MOB_TAME && (s.extra?.health ?? 40) < 20 ? 'entity.wolf.whine' : 'entity.wolf.pant';
@@ -128,6 +128,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
       if (type === 'rabbit') return plain('entity.rabbit.jump', 1, (own + (r() - r()) * 0.2) * 0.8);
       if (type === 'goat') return plain('entity.goat.long_jump', 1, own, 0.2);
       if (type === 'frog') return plain('entity.frog.long_jump', 1, 1, 0.2);
+      if (type === 'sulfur_cube') return plain('entity.sulfur_cube.jump', 0.5, 1, 0.2);
       if (type === 'slime' || type === 'magma_cube') return plain((type === 'slime' ? `entity.slime.jump${small(s)}` : 'entity.magma_cube.jump') as SoundName, 0.4 * slimeSize(s.extra?.variant), (1 + (r() - r()) * 0.2) * (small(s) ? 1.4 : 0.8));
       return [];
     case 'croak': return plain('entity.frog.ambient', 1, 0.85, 0.1);

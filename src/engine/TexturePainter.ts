@@ -1004,6 +1004,14 @@ function paintFx(make: Make, r: Random): void {
     for (const [x, y] of [[10, 4], [11, 3], [12, 3], [12, 2]] as const) t.set(x, y, [136, 108, 82]);
   });
 
+  make('sulfur_cube_bucket', (t) => {
+    // The cube itself looks over the rim of a dry bucket.
+    bucket(t, 'empty');
+    for (let y = 1; y < 6; y++) for (let x = 4; x < 12; x++) t.set(x, y, scale(y === 1 || x === 4 ? [246, 240, 150] : x === 11 ? [158, 148, 44] : [216, 206, 84], 0.95 + r.next() * 0.1));
+    for (const [x, y] of [[5, 3], [6, 3], [9, 3], [10, 3]] as const) t.set(x, y, [40, 38, 12]);
+    t.set(7, 4, [92, 84, 24]); t.set(8, 4, [92, 84, 24]);
+  });
+
   // A fish head and back over the rim: [colour above, below, eye row].
   const inBucket = (t: Tile, back: RGB, side: RGB, belly: RGB, stripe: RGB | null): void => {
     bucket(t, 'water');

@@ -1,5 +1,5 @@
 import { ITEMS, TAGS } from '../inventory/items';
-import { MOBS } from '../mobs/defs';
+import { isFoe, MOBS } from '../mobs/defs';
 import { buildable } from './plans';
 
 /**
@@ -49,7 +49,7 @@ for (const [k, d] of ITEMS) if (d.tool?.tier && k.startsWith('blockbound:golden_
 
 const BEASTS = new Map<string, string[]>();
 for (const m of Object.values(MOBS)) if (!m.thing && !/boat|minecart|submarine|bullet|crystal/.test(m.type)) BEASTS.set(plain(m.displayName), [m.type]);
-const MONSTERS = Object.values(MOBS).filter((m) => m.category === 'monster' && !/dragon|warden|enderman|zombified/.test(m.type)).map((m) => m.type as string);
+const MONSTERS = Object.values(MOBS).filter((m) => isFoe(m) && !/dragon|warden|enderman|zombified/.test(m.type)).map((m) => m.type as string);
 const animals = ['cow', 'pig', 'sheep', 'chicken'];
 for (const [w, t] of Object.entries({ monster: MONSTERS, mob: MONSTERS, enemy: MONSTERS, hostile: MONSTERS, undead: ['zombie', 'husk', 'frostbite', 'skeleton', 'stray', 'parched', 'drowned'], animal: animals, livestock: animals, 'ender dragon': ['ender_dragon'], dragon: ['ender_dragon'], zombie: ['zombie', 'husk', 'zombie_villager', 'drowned'], skeleton: ['skeleton', 'stray', 'bogged'], skelly: ['skeleton', 'stray', 'bogged'], spider: ['spider', 'cave_spider'], endermen: ['enderman'], pigman: ['zombified_piglin'], bee: ['bee'], wolve: ['wolf'], sheep: ['sheep'] })) BEASTS.set(w, t);
 

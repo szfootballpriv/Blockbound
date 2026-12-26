@@ -68,3 +68,13 @@ same('block.eyeblossom.open_long', 'block.eyeblossom.open', 0.8)
 same('block.eyeblossom.close_long', 'block.eyeblossom.close', 0.8)
 E('item.bucket.fill_powder_snow', 3, 'oc:FEETHmn_ShoeSnowRun_OS_0* r=.8 d=.3 lp=5000', 'oc:FEETHmn_ShoeSnowRun_OS_0* g=-3 r=1 at=.12 d=.3', d=0.5, f=0.15, L=-15)
 E('item.bucket.empty_powder_snow', 3, 'oc:FEETHmn_ShoeSnowRun_OS_0* r=.7 d=.3 lp=4500', 'oc:FEETHmn_ShoeSnowRun_OS_0* g=-2 r=.75 at=.08 d=.3 lp=4000', d=0.45, f=0.15, L=-15)
+# Sulfur cubes: hops, and what a blow and a push sound like with each kind of block inside.
+same('entity.sulfur_cube.jump', 'entity.slime.jump', 0.92)
+same('entity.sulfur_cube.squish', 'entity.slime.squish', 0.92)
+same('entity.sulfur_cube.hit', 'entity.sulfur_cube.hurt')
+same('entity.sulfur_cube.push', 'entity.sulfur_cube.bounce', 0.9, 0.7)
+for kind, block, hit, push in (('regular', 'gravel', .8, .7), ('bouncy', 'wood', 1.1, 1.0), ('slow_bouncy', 'stone', .8, .75), ('slow_flat', 'metal', .8, .75), ('fast_flat', 'coral_block', .9, .9), ('light', 'wool', 1.2, 1.2), ('fast_sliding', 'glass', 1.2, 1.2), ('slow_sliding', 'fungus', .8, .8), ('high_resistance', 'soul_sand', .7, .7), ('sticky', 'honey_block', .8, .8), ('explosive', 'grass', .8, .8), ('hot', 'netherrack', .8, .8)):
+    if kind == 'fast_sliding':
+        same('entity.sulfur_cube.fast_sliding.hit', 'block.glass.step', hit); same('entity.sulfur_cube.fast_sliding.push', 'block.glass.step', push)
+    else:
+        same(f'entity.sulfur_cube.{kind}.hit', f'block.{block}.step', hit * .9, 1.6); same(f'entity.sulfur_cube.{kind}.push', f'block.{block}.step', push, 1.2)

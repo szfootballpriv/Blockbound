@@ -35,7 +35,8 @@ import { newcomerHost, witherRose } from './newcomers';
 import { buildCopperGolem, chestVoice } from './copperWork';
 import { STATUE_POSES } from '../world/copperBlocks';
 import { caught } from './mobs/ravager';
-import { STEW_FLOWERS } from '../mobs/defs';
+import { SWALLOWABLE } from '../mobs/sulfurCube';
+import { isFoe, STEW_FLOWERS } from '../mobs/defs';
 import { TheEnd, type SavedEnd } from './end';
 import { BlockUses } from './BlockUses';
 import { Redstone } from './redstone/engine';
@@ -550,6 +551,7 @@ export class GameServer {
       runCart: (m) => this.commandBlocks.cart(m),
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks, amplifier = 0) => { this.players.get(id)?.stats.addEffect(effect, ticks, amplifier); },
+      frost: (m) => frostWalk(this, m, 1),
       zap: (m, id, amount, how = 'magic') => {
         const p = this.players.get(id);
         if (!p || p.stats.dead || p.gameMode === 'creative') return;
@@ -1954,7 +1956,7 @@ export class GameServer {
     if (p.gameMode !== 'creative') {
       const bx = head.x + 0.5, by = head.y, bz = head.z + 0.5;
       for (const m of this.mobs.touching(bx - 8, by - 5, bz - 8, bx + 8, by + 5, bz + 8)) {
-        if (m.def.category === 'monster') { p.send({ t: 'message', text: 'You may not rest now; there are monsters nearby' }); return false; }
+        if (isFoe(m.def)) { p.send({ t: 'message', text: 'You may not rest now; there are monsters nearby' }); return false; }
       }
     }
     for (const o of this.players.values()) {
@@ -2829,6 +2831,17 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    if (m.type === 'sulfur_cube') {
+      const did = this.mobs.useOnCube(m, held?.item ?? null, p.id);
+      if (did === 'cut') { this.damageHeldItem(p, 1); return true; }
+      if (did === 'used') { if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } return true; }
+      if (did === 'lit') {
+        const steel = held!.item === 'blockbound:flint_and_steel';
+        this.sound(steel ? 'item.flintandsteel.use' : 'item.firecharge.use', m.x, m.y + 0.5, m.z);
+        if (steel) this.damageHeldItem(p, 1); else if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+        return true;
+      }
+    }
     // vanilla Armadillo.mobInteract: brushing one costs the brush 16 of its 64 uses.
     if (held?.item === 'blockbound:brush' && this.mobs.brush(m)) {
       this.damageHeldItem(p, 16);
@@ -2870,12 +2883,14 @@ export class GameServer {
     }
     // vanilla Bucketable.bucketMobPickup: a water bucket takes a fish or a tadpole, and keeps its kind, its age and its name.
     const into = BUCKETS[m.type];
-    if (held?.item === 'blockbound:water_bucket' && into) {
-      const data = m.type === 'tadpole' ? m.tadAge : bucketData(m.type, m.variant, m.growAge);
+    const cube = m.type === 'sulfur_cube'; // (a dry bucket for a grown sulfur cube, block and all)
+    if (held?.item === (cube ? 'blockbound:bucket' : 'blockbound:water_bucket') && into && !(cube && (m.baby || m.cubeFuse >= 0))) {
+      const data = cube ? SWALLOWABLE.indexOf(m.carried ?? '') + 1 : m.type === 'tadpole' ? m.tadAge : bucketData(m.type, m.variant, m.growAge);
       const full: ItemStack = { item: into, count: 1, ...(data > 0 ? { data } : {}), ...(m.customName ? { name: m.customName } : {}) };
-      this.fx('fillWater', m.x, m.y + 0.2, m.z);
+      if (cube) this.sound('entity.sulfur_cube.absorb', m.x, m.y + 0.4, m.z); else this.fx('fillWater', m.x, m.y + 0.2, m.z);
       this.mobs.remove(m);
-      if (p.gameMode !== 'creative') p.inventory.slots[p.inventory.selected] = full;
+      if (cube && p.gameMode !== 'creative' && held.count > 1) { held.count--; if (p.inventory.addStack(full) > 0) this.throwItem(p, full); }
+      else if (p.gameMode !== 'creative') p.inventory.slots[p.inventory.selected] = full;
       else if (p.inventory.findSlot(full.item) < 0) p.inventory.addStack(full);
       this.markInv(p);
       return true;
@@ -4326,6 +4341,16 @@ export class GameServer {
   pour(stack: ItemStack, tx: number, ty: number, tz: number, yaw: number): boolean {
     const w = this.world, item = getItem(stack.item)!, fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
     const there = w.getBlock(tx, ty, tz);
+    if (item.holds === 'sulfur_cube') {
+      // (No water with this one.)
+      if (IS_SOLID[there]) return false;
+      const m = this.mobs.spawn('sulfur_cube', tx + 0.5, ty, tz + 0.5, yaw), block = SWALLOWABLE[(stack.data ?? 0) - 1];
+      if (block && getItem(block)) m.carried = block;
+      m.persistent = true;
+      if (stack.name) m.customName = stack.name;
+      this.sound('entity.sulfur_cube.eject', m.x, m.y + 0.4, m.z);
+      return true;
+    }
     const soaks = item.fluid === 'water' && !w.dimension.ultraWarm ? B.WET_OF.get(there) : undefined;
     if (soaks === undefined && !takesFluid(there) && !givesWay(there)) return false;
     // vanilla: water goes up in steam where the air burns.

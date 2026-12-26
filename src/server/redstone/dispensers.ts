@@ -195,7 +195,7 @@ const cut: Behaviour = {
   act: (s, at, st) => {
     const { tx, ty, tz } = at, hive = HIVE_STATE[s.world.getBlock(tx, ty, tz)];
     if (hive && hive.honey >= 5) { s.robHive(tx, ty, tz, true, null); return worn(st, 1); }
-    for (const m of inCell(s, at)) if (s.mobs.shear(m) || s.mobs.shearBogged(m)) return worn(st, 1);
+    for (const m of inCell(s, at)) if (s.mobs.shear(m) || s.mobs.shearBogged(m) || s.mobs.shearCube(m)) return worn(st, 1);
     return false;
   },
 };

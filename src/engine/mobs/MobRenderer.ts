@@ -15,6 +15,7 @@ import type { Struck } from '../../net/blows';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
 import { SLIME, SLIME_JELLY } from './slime';
+import { SULFUR_CUBE, SULFUR_JELLY } from './sulfurCube';
 import { PHANTOM, posePhantom } from './phantom';
 import { ENDERMITE, poseEndermite } from './endermite';
 import { SILVERFISH, poseSilverfish } from './silverfish';
@@ -91,7 +92,7 @@ const SHADOW_RADIUS: Record<MobType, number> = {
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   camel_husk: 0.7, zombie_horse: 0.7, illusioner: 0.5, giant: 3,
   iron_golem: 0.7, pillager: 0.5, vindicator: 0.5, evoker: 0.5, vex: 0.3, guardian: 0.5, elder_guardian: 0.51, warden: 0.9, breeze: 0.5,
-  creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6, wither: 0.5, copper_golem: 0.35, allay: 0.4, sniffer: 1.1, nautilus: 0.6, zombie_nautilus: 0.6,
+  creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6, wither: 0.5, copper_golem: 0.35, allay: 0.4, sniffer: 1.1, nautilus: 0.6, zombie_nautilus: 0.6, sulfur_cube: 0.55,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
@@ -417,7 +418,7 @@ const MODELS: Record<MobType, ModelDef> = {
   llama: llamaModel(), trader_llama: llamaModel(), camel: camelModel(),
   slime: SLIME, silverfish: SILVERFISH, bogged: BOGGED, witch: WITCH, villager: villagerModel('none:0:1'), zombie_villager: villagerModel('none:0:1', true), wandering_trader: WANDERING_TRADER,
   iron_golem: ironGolemModel(0), pillager: illagerModel('pillager'), vindicator: illagerModel('vindicator'), evoker: illagerModel('evoker'), vex: vexModel(false), guardian: guardianModel(false), elder_guardian: guardianModel(true), warden: WARDEN, breeze: BREEZE,
-  creeper: CREEPER, mooshroom: mooshroomModel(false), parched: PARCHED, frostbite: FROSTBITE, snow_golem: SNOW_GOLEM, ravager: RAVAGER, creaking: creakingModel(false), copper_golem: copperGolemModel(0), allay: ALLAY, sniffer: SNIFFER, nautilus: NAUTILUS, zombie_nautilus: zombieNautilus(false), wither: WITHER,
+  creeper: CREEPER, mooshroom: mooshroomModel(false), parched: PARCHED, frostbite: FROSTBITE, snow_golem: SNOW_GOLEM, ravager: RAVAGER, creaking: creakingModel(false), copper_golem: copperGolemModel(0), allay: ALLAY, sniffer: SNIFFER, nautilus: NAUTILUS, zombie_nautilus: zombieNautilus(false), sulfur_cube: SULFUR_CUBE, wither: WITHER,
   cod: COD, salmon: SALMON, tropical_fish: tropicalFishModel(''), pufferfish: PUFFERFISH, squid: squidModel(false), glow_squid: squidModel(true), dolphin: DOLPHIN, turtle: TURTLE, axolotl: axolotlModel('lucy'), bee: beeModel(false, false, false),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
@@ -878,6 +879,7 @@ export class MobRenderer {
       return;
     }
     if (r.type === 'slime') { this.wear(r, 1, 'slime:jelly', () => SLIME_JELLY, true); return; }
+    if (r.type === 'sulfur_cube') { this.wear(r, 1, 'sulfur:jelly', () => SULFUR_JELLY, true); if (r.extra?.lit === undefined) r.fuse = -1; else if (r.fuse < 0) r.fuse = r.extra.lit; this.syncOff(r); return; }
     if (r.sway) {
       const type = r.type as CraftType;
       this.wear(r, 1, `${type}:glass`, () => CRAFT_MODELS[type].glass, true);
@@ -966,7 +968,8 @@ export class MobRenderer {
     if (!id || !getItem(id)) return;
     r.off = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial);
     r.off.matrixAutoUpdate = false;
-    lightPerObject(r.off, () => r.light, () => false);
+    // (A block full of TNT that is lit flashes white.)
+    lightPerObject(r.off, () => (r.type === 'sulfur_cube' && r.fuse >= 0 && Math.floor(r.fuse / 5) % 2 === 0 ? [1.27, 1.27] : r.light), () => false);
     r.mesh.add(r.off);
   }
 
@@ -1256,6 +1259,16 @@ export class MobRenderer {
       }
       if (r.croak >= 0 && ++r.croak > 60) r.croak = -1;
       if (r.type === 'frog' && r.roll >= 0 && ++r.roll > 10) r.roll = -1;
+      if (r.type === 'sulfur_cube') {
+        // Like a slime, but one with a block in it keeps its shape, and gives a little when it bounces.
+        r.oCrouch = r.crouch;
+        r.crouch += (r.sit - r.crouch) * 0.5;
+        const down = r.back > 0, k = r.extra?.offhand ? 0.4 : 1;
+        if (r.onGround && !down) r.sit = -0.5 * k; else if (!r.onGround && down) r.sit = k;
+        r.back = r.onGround ? 1 : 0;
+        r.sit *= 0.6;
+        if (r.fuse > 0) r.fuse--;
+      }
       if (familyOf(r.type) === 'slime') {
         // vanilla Slime.tick: it stretches as it leaves the ground and flattens as it lands, splashing bits of itself about.
         r.oCrouch = r.crouch;
@@ -1481,7 +1494,7 @@ export class MobRenderer {
       // Variants share their family's model at their own size (a cave spider is 0.7 of a spider).
       const k = (baby ? (r.type === 'turtle' ? 0.24 : r.type === 'happy_ghast' ? MOBS.happy_ghast.babyScale : 0.5) : 1) * MOBS[r.type].scale * (r.type === 'salmon' || familyOf(r.type) === 'slime' ? sizeFactor(r.type, r.extra?.variant, 0) : 1);
       if (k !== 1) m.multiply(_scale.makeScale(k, k, k));
-      if (familyOf(r.type) === 'slime') {
+      if (familyOf(r.type) === 'slime' || r.type === 'sulfur_cube') {
         // vanilla SlimeRenderer.scale: what it loses in width it gains in height; small ones wobble most.
         const s = (r.oCrouch + (r.crouch - r.oCrouch) * a) / (k * 0.5 + 1), f = 1 / (s + 1);
         m.multiply(_scale.makeScale(f, 1 / f, f));
@@ -1799,6 +1812,9 @@ export class MobRenderer {
       // (TNT swells just before it goes off: vanilla TntMinecartRenderer.)
       const k = r.fuse >= 0 && r.fuse < 10 && r.type === 'tnt_minecart' ? 1 + (1 - r.fuse / 10) ** 4 * 0.3 : 1;
       r.off!.matrix.makeScale(0.75 * k, 0.75 * k, 0.75 * k).setPosition(0, 0.375 + 0.75 * ((r.cart.lift - 8) / 16 + 0.5), 0);
+    } else if (r.type === 'sulfur_cube') {
+      const k = 0.62 * (r.fuse >= 0 && r.fuse < 10 ? 1 + (1 - r.fuse / 10) ** 4 * 0.3 : 1);
+      r.off!.matrix.makeScale(k, k, k).setPosition(0, 0.49, 0);
     } else if (r.type === 'enderman') {
       _hand.makeTranslation(0, 0.85, -0.78);
       _hand.multiply(_t.makeRotationX(-20 * DEG));
@@ -2153,6 +2169,7 @@ export class MobRenderer {
         body.oy = Math.abs(Math.cos(w)) * 0.4 * k + (1 + Math.sin(t * 0.12)) * 0.06;
         break;
       }
+      case 'sulfur_cube': head.rx = head.ry = 0; head.scale = r.extra?.offhand ? 0 : 1; break;
       case 'slime': head.rx = head.ry = 0; if (r.type === 'magma_cube') poseMagmaCube(p, r.oCrouch + (r.crouch - r.oCrouch) * a); break;
       case 'happy_ghast': poseHappyGhast(p, { age: r.age + a + r.id * 7, ridden: !!r.extra?.riders?.length }); break;
       case 'ghast': poseGhast(p, { age: r.age + a + r.id * 7, charge: r.oCrouch + (r.crouch - r.oCrouch) * a }); break;

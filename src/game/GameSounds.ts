@@ -110,7 +110,7 @@ export class GameSounds {
         return;
       }
       if (s) { this.of(m, s.name, s.volume, s.pitch, s.spread); return; }
-      if (under === B.AIR || FLIERS.has(type) || familyOf(type) === 'slime') return;
+      if (under === B.AIR || FLIERS.has(type) || familyOf(type) === 'slime' || type === 'sulfur_cube') return;
       const b = blockSounds(under);
       this.play(b.step, { x: m.x, y: m.y, z: m.z, volume: b.volume * 0.15, pitch: b.pitch, category: mobCategory(type) });
     } else if (what === 'swim') {
@@ -119,6 +119,7 @@ export class GameSounds {
     } else if (what === 'splash') {
       this.of(m, mobSound(type, 'splash') ?? 'entity.generic.splash', Math.max(0.05, Math.min(1, force * 0.4)), own, 0.4);
     } else if (what === 'land') {
+      if (type === 'sulfur_cube') { if (!m.extra?.offhand) this.of(m, 'entity.sulfur_cube.squish', 0.4, own, 0.2); return; }
       if (familyOf(type) === 'slime') {
         const size = slimeSize(m.extra?.variant), small = size <= 1 ? '_small' : '';
         this.of(m, `entity.${type === 'magma_cube' ? 'magma_cube' : 'slime'}.squish${small}` as SoundName, Math.min(1, 0.4 * size), 1 / 0.8, 0.2);
@@ -256,7 +257,7 @@ export class GameSounds {
 
   /** vanilla Player.getHurtSound and causeFallDamage. */
   hurt(cause: DamageCause, amount: number, p: { x: number; y: number; z: number }): void {
-    const burning = cause === 'onFire' || cause === 'inFire' || cause === 'lava' || (cause as string) === 'hotFloor';
+    const burning = cause === 'onFire' || cause === 'inFire' || cause === 'lava' || (cause as string) === 'hotFloor' || cause === 'sulfurCubeHot';
     this.play(burning ? 'entity.player.hurt_on_fire' : cause === 'drown' ? 'entity.player.hurt_drown' : /berr/i.test(cause) ? 'entity.player.hurt_sweet_berry_bush' : 'entity.player.hurt', { pitch: jitter(0.2) });
     if (cause !== 'fall') return;
     this.play(amount > 4 ? 'entity.player.big_fall' : 'entity.player.small_fall');
