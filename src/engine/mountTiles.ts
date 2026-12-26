@@ -29,6 +29,24 @@ const HORSE_ARMOR = [
   '....oDDo....oDDo',
   '.....oo......oo.',
 ];
+const NAUTILUS_ARMOR = [
+  '................',
+  '......ooooo.....',
+  '....ooLLLLLoo...',
+  '...oLLLBBBBBBo..',
+  '..oLLBBBooBBBBo.',
+  '..oLBBooLLoBBBo.',
+  '.oLBBoLGGBoBBBo.',
+  '.oLBBoLGGBoBBDo.',
+  '.oLBBoBBBDoBBDo.',
+  '.oBBBBooooBBDDo.',
+  'oLLoBBBBBBBBDo..',
+  'oLBLooBBBBDDo...',
+  'oBBBDo.ooooo....',
+  '.oBBDo..........',
+  '..ooo...........',
+  '................',
+];
 const ARMOR_COLOURS: Record<HorseArmorMaterial, { o: RGB; L: RGB; B: RGB; D: RGB; G: RGB }> = {
   leather: { o: [58, 32, 16], L: [186, 118, 72], B: [150, 88, 50], D: [108, 60, 32], G: [206, 160, 96] },
   copper: { o: [92, 38, 22], L: [250, 170, 128], B: [212, 116, 78], D: [158, 74, 48], G: [120, 196, 164] },
@@ -249,4 +267,5 @@ export function paintMounts(make: Make, r: Random): void {
     '................',
   ], { o: [82, 60, 38], L: [226, 196, 146], W: [246, 228, 190], B: [186, 150, 100], D: [150, 114, 72], d: [120, 92, 66], h: [40, 30, 24], s: [206, 206, 210] }, 0.02));
   for (const [m, c] of Object.entries(ARMOR_COLOURS)) make(`${m}_horse_armor`, (t) => art(t, r, HORSE_ARMOR, c, 0.03));
+  for (const [m, c] of Object.entries(ARMOR_COLOURS)) if (m !== 'leather') make(`${m}_nautilus_armor` as 'iron_nautilus_armor', (t) => art(t, r, NAUTILUS_ARMOR, c, 0.03));
 }

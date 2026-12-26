@@ -130,6 +130,15 @@ export const BIOME_WATER: Record<string, SpawnEntry[]> = {
   warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2], ['blue_whale', 2, 1, 2]],
   cold_ocean: COLD, deep_cold_ocean: COLD_DEEP, frozen_ocean: ICY, deep_frozen_ocean: [...ICY, ['blue_whale', 1, 1, 2]],
 };
+/**
+ * Nautiluses, one at a time (vanilla: 2 in colder seas, 5 in the others). The
+ * sharks and whales of this game keep the share of the sea they had before.
+ */
+for (const [biome, list] of Object.entries(BIOME_WATER)) {
+  if (!biome.endsWith('ocean')) continue;
+  const n = /cold|frozen/.test(biome) ? 2 : 5, java = list.reduce((s, [t, w]) => s + (t === 'squid' || t === 'dolphin' ? w : 0), 0);
+  BIOME_WATER[biome] = [...list.map((e): SpawnEntry => (e[0] === 'squid' || e[0] === 'dolphin' ? e : [e[0], e[1] * (java + n) / java, ...e.slice(2)] as unknown as SpawnEntry)), ['nautilus', n, 1, 1]];
+}
 const SALMON: SpawnEntry[] = [['salmon', 5, 1, 5]];
 const COLD_FISH: SpawnEntry[] = [['cod', 15, 3, 6], ['salmon', 15, 1, 5]];
 const BIOME_FISH: Record<string, SpawnEntry[]> = {

@@ -315,9 +315,10 @@ export class PlayerStats {
     // vanilla Player.turtleHelmetTick: a turtle shell stores 10 seconds of breath for the next dive.
     if (env.turtleShell && !env.eyesInWater) this.addEffect('water_breathing', 200, 0);
     if (env.eyesInWater && !creative && !this.effects.has('water_breathing')) {
-      if (!env.spareAir) this.air--;
+      // (On a nautilus breath neither goes nor comes.)
+      if (!env.spareAir && !this.effects.has('breath_of_the_nautilus')) this.air--;
       if (this.air <= -20) { this.air = 0; damage(2, 'drown'); }
-    } else if (this.air < MAX_AIR) {
+    } else if (this.air < MAX_AIR && (!env.eyesInWater || !this.effects.has('breath_of_the_nautilus') || this.effects.has('water_breathing'))) {
       this.air = Math.min(MAX_AIR, this.air + 4);
     }
 

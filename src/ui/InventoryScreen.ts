@@ -247,7 +247,7 @@ export class InventoryScreen {
         </div>`;
     } else if (L.startsWith('mount')) {
       const id = this.menu!.mob ?? -1, type = this.mountLook(id)?.type, d = type ? MOBS[type] : null;
-      const slot = (i: number, name: string) => `<div class="inv-slot ${name}-slot" data-menu-slot="${i}" data-testid="mount-${name}" style="--outline:url(${itemIcon(name === 'saddle' ? 'blockbound:saddle' : d?.mount?.armor === 'carpet' ? 'blockbound:white_carpet' : 'blockbound:iron_horse_armor')})"></div>`;
+      const slot = (i: number, name: string) => `<div class="inv-slot ${name}-slot" data-menu-slot="${i}" data-testid="mount-${name}" style="--outline:url(${itemIcon(name === 'saddle' ? 'blockbound:saddle' : d?.mount?.armor === 'carpet' ? 'blockbound:white_carpet' : d?.mount?.armor === 'nautilus' ? 'blockbound:iron_nautilus_armor' : 'blockbound:iron_horse_armor')})"></div>`;
       top = `
         <div class="title">${d?.displayName ?? 'Mount'}</div>
         <div class="inv-top mount-top" data-testid="mount-menu">

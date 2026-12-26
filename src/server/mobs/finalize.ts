@@ -37,6 +37,7 @@ export interface FinalizeEnv {
   /** Adult or baby chickens near a point that nobody rides. */
   /** The tick it is. */
   now?(): number;
+  biomeAt?(x: number, z: number): string | null;
   chickensNear(x: number, y: number, z: number): Iterable<Mob>;
 }
 
@@ -200,6 +201,13 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
           zombieAttributes(m, env, sm);
           return;
         }
+      }
+      // vanilla Drowned.finalizeSpawn: outside rivers, one in some thirty rides a zombie nautilus.
+      if (m.type === 'drowned' && reason === 'natural' && !/river/.test(env.biomeAt?.(m.x, m.z) ?? '') && r() < 0.03125) {
+        const shell = env.spawnFinalized('zombie_nautilus', m.x, m.y, m.z, m.yaw, 'jockey');
+        m.mount(shell);
+        zombieAttributes(m, env, sm);
+        return;
       }
       // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.
       if (reason !== 'jockey' && r() < 0.05) {

@@ -1292,7 +1292,7 @@ export class GameServer {
     if (m.reins && m.riders[0] === p.id && this.tickCount % 2 === 0) p.send({ t: 'rode', id: m.id, n: m.reins.n, ...(led(m) ? { s: rideState(m) } : {}) });
     p.stats.fallDistance = 0;
     // vanilla #dismounts_underwater: all but the skeleton horse. (And a submarine is made for it.)
-    if (!m.def.undead && !m.def.craft?.dives && this.survivalEnv(p).eyesInWater) this.getOff(p);
+    if (!m.def.undead && m.def.family !== 'nautilus' && !m.def.craft?.dives && this.survivalEnv(p).eyesInWater) this.getOff(p);
   }
 
   /** The rider's keys and view for this tick (vanilla ServerboundPlayerInput and MoveVehicle). */
@@ -2898,7 +2898,11 @@ export class GameServer {
       // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
       if (p.sneaking && (!m.isVehicle || m.def.mount!.seats > 1) && this.openMount(p, m)) return true;
       const used = this.mobs.interactMount(m, p.id, held?.item ?? null, p.sneaking);
-      if (used === 'used') useOne();
+      if (used === 'used') {
+        useOne();
+        // (What was in a bucket is eaten; the water stays.)
+        if (held?.item.endsWith('fish_bucket') || /:(cod|salmon)_bucket$/.test(held?.item ?? '')) if (p.gameMode !== 'creative' && p.inventory.addStack({ item: 'blockbound:water_bucket', count: 1 }) > 0) this.throwItem(p, { item: 'blockbound:water_bucket', count: 1 });
+      }
       return used === 'ride' ? this.getOn(p, m) : used !== false;
     }
     if (this.mobs.mendGolem(m, held?.item ?? null)) { useOne(); return true; }

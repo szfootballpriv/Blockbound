@@ -94,6 +94,7 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   trial_omen: 0x16a6a6,
   wind_charged: 0xbdc9ff,
   levitation: 0xceffff,
+  breath_of_the_nautilus: 0x00ffee,
 };
 
 /** What each is called, and whether it does harm: those sit in a row of their own (vanilla MobEffectCategory). */
@@ -129,6 +130,7 @@ export const EFFECTS: Record<EffectId, { name: string; bad?: boolean }> = {
   trial_omen: { name: 'Trial Omen' },
   wind_charged: { name: 'Wind Charged', bad: true },
   levitation: { name: 'Levitation', bad: true },
+  breath_of_the_nautilus: { name: 'Breath of the Nautilus' },
 };
 
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

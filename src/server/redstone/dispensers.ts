@@ -333,7 +333,7 @@ function behaviour(st: ItemStack): Behaviour | null {
   if (own) return own;
   if (item.block !== null && IS_SHULKER_BOX[item.block]) return stand;
   if (item.splash) return bottle;
-  if (item.armor || item.horseArmor || /_(harness|carpet)$/.test(st.item)) return dress;
+  if (item.armor || item.horseArmor || item.nautilusArmor || /_(harness|carpet)$/.test(st.item)) return dress;
   if (item.use === 'bucket') return pour;
   if (item.use === 'craft') return launch;
   if (item.use === 'cart') return setOff;

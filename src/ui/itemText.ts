@@ -51,7 +51,7 @@ function attributeLines(def: ItemDef): string[] {
   const num = (n: number) => String(Math.round(n * 100) / 100), when = (s: string) => ['', `<span class="lore">When ${s}:</span>`];
   const plus = (n: number | undefined, what: string) => (n ? [`<span class="boon">+${num(n)} ${what}</span>`] : []);
   if (def.tool && def.tool.kind !== 'shears') return [...when('in Main Hand'), ` <span class="own">${num(def.tool.attackDamage)} Attack Damage</span>`, ` <span class="own">${num(def.tool.attackSpeed)} Attack Speed</span>`];
-  const a = def.armor, h = def.horseArmor;
+  const a = def.armor, h = def.horseArmor ?? def.nautilusArmor;
   // Knockback resistance is shown ten times over: a tenth of a knock is one point.
   if (a) return [...when(`on ${WORN_ON[a.slot]}`), ...plus(a.defense, 'Armor'), ...plus(a.toughness, 'Armor Toughness'), ...plus((a.steady ?? 0) * 10, 'Knockback Resistance')];
   if (h) return [...when('Equipped'), ...plus(h.defense, 'Armor'), ...plus(h.toughness, 'Armor Toughness'), ...plus(h.material === 'netherite' ? 1 : 0, 'Knockback Resistance')];

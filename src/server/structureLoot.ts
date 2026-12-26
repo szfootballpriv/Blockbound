@@ -73,7 +73,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     { rolls: [0, 1], lines: [L('leather_chestplate'), L('iron_sword'), L('iron_spear')] },
     { rolls: 2, lines: [L('cooked_cod', 1, [2, 4]), L('cooked_salmon', 1, [2, 4])] },
     { rolls: [0, 2], lines: [L('water_breathing_potion')] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   desert_pyramid: [
     { rolls: [2, 4], lines: [
@@ -111,7 +111,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     { rolls: 1, lines: [L('filled_map', 1, 1, { map: 'on_treasure_maps' })] },
     { rolls: 3, lines: [L('compass'), L('map'), L('clock'), L('paper', 20, [1, 10]), L('feather', 10, [1, 5]), L('book', 5, [1, 5])] },
     { rolls: 1, lines: [none(5), L('coast_armor_trim_smithing_template', 1, 2)] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   shipwreck_supply: [
     { rolls: [3, 10], lines: [
@@ -120,13 +120,13 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
       L('leather_helmet', 3, 1, { ench: 'any' }), L('leather_chestplate', 3, 1, { ench: 'any' }), L('leather_leggings', 3, 1, { ench: 'any' }), L('leather_boots', 3, 1, { ench: 'any' }),
     ] },
     { rolls: 1, lines: [none(5), L('coast_armor_trim_smithing_template', 1, 2)] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   shipwreck_treasure: [
     { rolls: [3, 6], lines: [L('iron_ingot', 90, [1, 5]), L('gold_ingot', 10, [1, 5]), L('emerald', 40, [1, 5]), L('diamond', 5), L('experience_bottle', 5)] },
     { rolls: [2, 5], lines: [L('iron_nugget', 50, [1, 10]), L('gold_nugget', 10, [1, 10]), L('lapis_lazuli', 20, [1, 10])] },
     { rolls: 1, lines: [none(5), L('coast_armor_trim_smithing_template', 1, 2)] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   simple_dungeon: [
     { rolls: [1, 3], lines: [
@@ -228,12 +228,12 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   underwater_ruin_big: [
     { rolls: [2, 8], lines: [L('coal', 10, [1, 4]), L('gold_nugget', 10, [1, 3]), L('emerald'), L('stone_spear', 2), L('wheat', 10, [2, 3])] },
     { rolls: 1, lines: [L('golden_apple'), L('book', 5, 1, { ench: 'any' }), L('leather_chestplate'), L('golden_helmet'), L('fishing_rod', 5, 1, { ench: 'any' }), L('filled_map', 10, 1, { map: 'on_treasure_maps' })] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   underwater_ruin_small: [
     { rolls: [2, 8], lines: [L('coal', 10, [1, 4]), L('stone_axe', 2), L('stone_spear', 2), L('rotten_flesh', 5), L('emerald'), L('wheat', 10, [2, 3])] },
     { rolls: 1, lines: [L('leather_chestplate'), L('golden_helmet'), L('fishing_rod', 5, 1, { ench: 'any' }), L('filled_map', 5, 1, { map: 'on_treasure_maps' })] },
-    { rolls: 1, lines: [none(148), none(20), none(10), none(5), none(2)] },
+    { rolls: 1, lines: [none(148), L('copper_nautilus_armor', 20), L('iron_nautilus_armor', 10), L('golden_nautilus_armor', 5), L('diamond_nautilus_armor', 2)] },
   ],
   village_armorer: [
     { rolls: [1, 5], lines: [L('iron_ingot', 2, [1, 3]), L('bread', 4, [1, 4]), L('iron_helmet'), L('emerald')] },

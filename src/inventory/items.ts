@@ -101,7 +101,7 @@ export interface ArmorInfo {
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
   | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing'
-  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation';
+  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation' | 'breath_of_the_nautilus';
 
 export interface ItemDef {
   id: string;
@@ -142,6 +142,7 @@ export interface ItemDef {
   glint?: boolean;
   /** Horse armor: the points it gives the horse wearing it (it never wears out). */
   horseArmor?: { material: HorseArmorMaterial; defense: number; toughness: number };
+  nautilusArmor?: { material: HorseArmorMaterial; defense: number; toughness: number };
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
   fluid?: 'water' | 'lava' | '';
   /** Buckets with an animal in them: the mob that comes out with the water. */
@@ -267,6 +268,7 @@ const HORSE_ARMOR: Record<HorseArmorMaterial, [name: string, defense: number, to
 for (const material of HORSE_ARMOR_MATERIALS) {
   const [name, defense, toughness] = HORSE_ARMOR[material];
   add({ id: `blockbound:${material}_horse_armor`, displayName: `${name} Horse Armor`, maxStack: 1, horseArmor: { material, defense, toughness }, fireproof: material === 'netherite' });
+  if (material !== 'leather') add({ id: `blockbound:${material}_nautilus_armor`, displayName: `${name} Nautilus Armor`, maxStack: 1, nautilusArmor: { material, defense, toughness }, fireproof: material === 'netherite' });
 }
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });

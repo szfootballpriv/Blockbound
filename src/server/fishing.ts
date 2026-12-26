@@ -61,8 +61,7 @@ const magic = (item: string) => (r: () => number): Partial<ItemStack> => ({ ench
 export const FISH: Line[] = [['cod', 60], ['salmon', 25], ['tropical_fish', 2], ['pufferfish', 13]];
 export const JUNK: Line[] = [['lily_pad', 17], ['leather_boots', 10, worn(0.9)('leather_boots')], ['leather', 10], ['bone', 10], ['potion', 10, () => ({ item: potionItem('water') })], ['string', 5], ['fishing_rod', 2, worn(0.9)('fishing_rod')],
   ['bowl', 10], ['stick', 5], ['ink_sac', 1, () => ({ count: 10 })], ['tripwire_hook', 10], ['rotten_flesh', 10]];
-/** (Vanilla has nautilus shells too; there are no conduits here to make of them.) */
-export const TREASURE: Line[] = [['name_tag', 1], ['saddle', 1], ['bow', 1, magic('bow')], ['fishing_rod', 1, magic('fishing_rod')], ['book', 1, magic('book')]];
+export const TREASURE: Line[] = [['name_tag', 1], ['saddle', 1], ['bow', 1, magic('bow')], ['fishing_rod', 1, magic('fishing_rod')], ['book', 1, magic('book')], ['nautilus_shell', 1]];
 
 /** One catch (vanilla loot table gameplay/fishing): luck brings treasure and drives away junk. */
 export function catchOf(r: () => number, luck: number, open: boolean, jungle = false): ItemStack {

@@ -18,7 +18,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking' | 'wither'
-  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer'
+  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer' | 'nautilus' | 'zombie_nautilus'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -34,7 +34,7 @@ export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion:
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
   'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
-  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer'];
+  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer', 'nautilus', 'zombie_nautilus'];
 /** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
 export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
@@ -43,7 +43,7 @@ export const STRAYS: ReadonlySet<MobType> = new Set<MobType>(['camel_husk', 'zom
 export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'camel' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
+export type MobFamily = 'camel' | 'nautilus' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
 export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
@@ -55,7 +55,7 @@ export interface MountDef {
   /** Takes a saddle, and obeys its rider once it wears one. */
   saddle: boolean;
   /** What it wears on its body: horse armor, a carpet, or nothing. */
-  armor: 'horse' | 'carpet' | 'harness' | null;
+  armor: 'horse' | 'carpet' | 'harness' | 'nautilus' | null;
   /** Can carry a chest. */
   chest: boolean;
   /** Wild ones must be ridden until they give in: the most temper they can have (vanilla getMaxTemper), or 0 for those nobody tames so. */
@@ -322,6 +322,8 @@ export const BUCKETS: Partial<Record<MobType, string>> = {
   tadpole: 'blockbound:tadpole_bucket', cod: 'blockbound:cod_bucket', salmon: 'blockbound:salmon_bucket', tropical_fish: 'blockbound:tropical_fish_bucket', pufferfish: 'blockbound:pufferfish_bucket',
   axolotl: 'blockbound:axolotl_bucket',
 };
+/** vanilla #nautilus_food. */
+export const NAUTILUS_FOOD: readonly string[] = ['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'pufferfish', 'tropical_fish', 'cod_bucket', 'salmon_bucket', 'pufferfish_bucket', 'tropical_fish_bucket'].map((n) => `blockbound:${n}`);
 /** vanilla ItemTags.FISHES, which dolphins like. */
 export const FISHES: readonly string[] = ['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'pufferfish', 'tropical_fish'].map((n) => `blockbound:${n}`);
 
@@ -680,6 +682,17 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'sniffer', eggColours: [0x871e09, 0x537077], displayName: 'Sniffer', category: 'creature', maxHealth: 14, width: 1.9, height: 1.75, eyeHeight: 1.05, speed: 0.1, panicSpeed: 2, stepHeight: 1,
     food: ['blockbound:torchflower_seeds'], tempt: ['blockbound:torchflower_seeds'], temptSpeed: 1.25, ambientInterval: 120, leashable: true,
   }),
+  // vanilla Nautilus and ZombieNautilus (see server/mobs/nautilus.ts); their speed counts ten times over in the water, like a dolphin's.
+  nautilus: def({
+    type: 'nautilus', eggColours: [0xdca785, 0x8c3b2e], displayName: 'Nautilus', category: 'water_creature', maxHealth: 15, width: 0.875, height: 0.95, eyeHeight: 0.2751, speed: 0.1, attack: 3, steady: 0.3,
+    swimmer: 'fish', young: true, food: NAUTILUS_FOOD, tempt: NAUTILUS_FOOD, temptSpeed: 1.3, ambientInterval: 120, noFallDamage: true, followRange: 16, leashable: true,
+    seatHeight: 1.1375, seatBack: -0.1, mount: { seats: 1, saddle: true, armor: 'nautilus', chest: false, temper: 0, bare: true, dash: true },
+  }),
+  zombie_nautilus: def({
+    type: 'zombie_nautilus', eggColours: [0x4c7a55, 0xb3bfa1], displayName: 'Zombie Nautilus', category: 'monster', maxHealth: 15, width: 0.875, height: 0.95, eyeHeight: 0.2751, speed: 0.11, attack: 3, steady: 0.3,
+    swimmer: 'fish', undead: true, sunBurns: true, food: NAUTILUS_FOOD, tempt: NAUTILUS_FOOD, temptSpeed: 1.3, ambientInterval: 120, noFallDamage: true, followRange: 16, leashable: true,
+    seatHeight: 1.1375, seatBack: -0.1, mount: { seats: 1, saddle: true, armor: 'nautilus', chest: false, temper: 0, bare: true, dash: true },
+  }),
   camel_husk: def({
     type: 'camel_husk', eggColours: [0xa07f52, 0x5c6b45], displayName: 'Camel Husk', category: 'creature', maxHealth: 32, width: 1.7, height: 2.375, eyeHeight: 2.275,
     speed: 0.09, panicSpeed: 4, food: ['blockbound:rabbit_foot'], tempt: ['blockbound:rabbit_foot'], temptSpeed: 2.5, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1.5, ambientInterval: 400,
@@ -708,6 +721,7 @@ MOBS.wither_skeleton.family = 'skeleton';
 MOBS.slime.family = MOBS.magma_cube.family = 'slime';
 MOBS.piglin.family = MOBS.piglin_brute.family = MOBS.zombified_piglin.family = 'piglin';
 MOBS.hoglin.family = MOBS.zoglin.family = 'hoglin';
+MOBS.nautilus.family = MOBS.zombie_nautilus.family = 'nautilus';
 
 /** A mob's family, or its own type for animals. */
 export function familyOf(type: MobType): MobFamily | MobType {

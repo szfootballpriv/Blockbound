@@ -15,6 +15,7 @@ import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { MEAT_ANIMALS } from '../inventory/wildMeat';
 import { EGG_TYPES, HORSE_ARMOR_MATERIALS } from '../mobs/defs';
+const NAUTILUS_ARMOR_TILES = ['copper_nautilus_armor', 'iron_nautilus_armor', 'golden_nautilus_armor', 'diamond_nautilus_armor', 'netherite_nautilus_armor'] as const;
 
 /**
  * Texture tile registry. Tiles are layers in a WebGL2 texture array, so each
@@ -99,6 +100,7 @@ export const TILE_NAMES = [
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',
   ...HORSE_ARMOR_MATERIALS.map((m) => `${m}_horse_armor` as const),
+  ...NAUTILUS_ARMOR_TILES,
   // Stage 5 L: the blocks villagers work at, and what they sell.
   'smoker_front', 'smoker_front_on', 'smoker_side', 'smoker_top', 'smoker_bottom', 'blast_furnace_front', 'blast_furnace_front_on', 'blast_furnace_side', 'blast_furnace_top',
   'barrel_side', 'barrel_top', 'barrel_bottom', 'loom_side', 'loom_top', 'loom_bottom', 'loom_front', 'fletching_table_top', 'fletching_table_side', 'fletching_table_front',

@@ -1,6 +1,7 @@
 import type { Dragon } from './dragon';
 import { SHUT_ARMOR, type Bullet, type Shell } from './shell';
 import { steerHappyGhast } from './ghastRide';
+import { steerNautilus } from './nautilusRide';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
@@ -75,6 +76,7 @@ export interface SavedMob {
   copper?: { age: number; waxed?: boolean; left: number; flower?: boolean };
   allay?: { liked: string | null; twin: number };
   sniffer?: { rest: number; been: [number, number, number][] };
+  anchor?: [number, number, number];
   charged?: boolean; charge?: number; swell?: number; lit?: boolean;
   /** Mooshrooms: the flower they ate. */
   flower?: string;
@@ -261,6 +263,9 @@ export class Mob implements MovingBody {
   copper: CopperMind | null = null;
   allay: AllayMind | null = null;
   sniffer: SnifferMind | null = null;
+  /** A tame nautilus: where it was left; and any: ticks until it hunts again. */
+  anchor: { x: number; y: number; z: number } | null = null;
+  preyWait = 0;
   /** Mooshrooms: what the last flower put into it (a flower's item id). */
   flower: string | null = null;
   inWater = false;
@@ -527,7 +532,7 @@ export class Mob implements MovingBody {
   /** Zombies: break wooden doors on Hard (vanilla Zombie.canBreakDoors); such zombies path through closed doors. */
   canBreakDoors = false;
   /** Fliers: upward input while steering through the air, and no gravity then (vanilla FlyingMoveControl). */
-  private rise = 0;
+  rise = 0;
   private hovering = false;
   /** An eagle on the wing: it steers itself (see skies.ts), and nothing pulls it down. */
   aloft = false;
@@ -741,7 +746,7 @@ export class Mob implements MovingBody {
   get armor(): number {
     let a = this.def.armor + (this.shell && !this.shell.peek ? SHUT_ARMOR : 0) + (this.type === 'magma_cube' ? 3 * slimeSize(this.variant) : 0);
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) a += getItem(st.item)?.armor?.defense ?? 0; }
-    if (this.steed?.body) a += getItem(this.steed.body.item)?.horseArmor?.defense ?? 0;
+    if (this.steed?.body) { const b = getItem(this.steed.body.item); a += (b?.horseArmor ?? b?.nautilusArmor)?.defense ?? 0; }
     return Math.min(30, a);
   }
 
@@ -749,14 +754,14 @@ export class Mob implements MovingBody {
   get steady(): number {
     let k = this.def.steady;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) k += getItem(st.item)?.armor?.steady ?? 0; }
-    if (this.steed?.body?.item === 'blockbound:netherite_horse_armor') k += 0.1;
+    if (this.steed?.body && /:netherite_(horse|nautilus)_armor$/.test(this.steed.body.item)) k += 0.1;
     return Math.min(1, k);
   }
 
   get toughness(): number {
     let t = 0;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) t += getItem(st.item)?.armor?.toughness ?? 0; }
-    if (this.steed?.body) t += getItem(this.steed.body.item)?.horseArmor?.toughness ?? 0;
+    if (this.steed?.body) { const b = getItem(this.steed.body.item); t += (b?.horseArmor ?? b?.nautilusArmor)?.toughness ?? 0; }
     return t;
   }
 
@@ -971,6 +976,7 @@ export class Mob implements MovingBody {
     if (this.flower) s.flower = this.flower;
     if (this.copper) { const c = this.copper; s.copper = { age: c.age, left: c.left, ...(c.waxed ? { waxed: true } : {}), ...(c.flower ? { flower: true } : {}) }; }
     if (this.allay) s.allay = { liked: this.allay.liked, twin: this.allay.twin };
+    if (this.anchor) s.anchor = [this.anchor.x, this.anchor.y, this.anchor.z];
     if (this.sniffer) s.sniffer = { rest: this.sniffer.rest, been: this.sniffer.been.map((p) => [...p]) };
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
@@ -1393,7 +1399,7 @@ export class Mob implements MovingBody {
     if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), (axolotl ? 20 : this.def.wild ? Math.min(10, this.def.turn) : 10) * DEG);
     this.pitch = rotateTowards(this.pitch, Math.max(-85 * DEG, Math.min(85 * DEG, -Math.atan2(dy, across))), (this.def.wild ? Math.min(5, this.def.turn) : 5) * DEG);
     const k = axolotl ? m.speed * this.moveSpeed / this.def.speed : m.speed * this.moveSpeed * 10; // the attribute itself is 1
-    this.speed = k * (axolotl ? 0.1 : 0.02);
+    this.speed = k * (axolotl ? 0.1 : this.def.family === 'nautilus' ? 0.011 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
     if (this.def.wild) { this.speed = (this.sprinting ? this.def.swim[1] : Math.min(1.1, m.speed) * this.def.swim[0]) / 200; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
@@ -1557,6 +1563,7 @@ export class Mob implements MovingBody {
    */
   private steer(world: World): void {
     if (this.type === 'happy_ghast') { steerHappyGhast(this); return; }
+    if (this.def.family === 'nautilus') { steerNautilus(this); return; }
     const r = this.rideInput!, mount = this.steed!;
     this.yaw = this.headYaw = wrap(r.yaw);
     this.pitch = r.pitch * 0.5;
@@ -1664,7 +1671,7 @@ export class Mob implements MovingBody {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
       const turtle = this.type === 'turtle';
-      this.moveRelative(turtle ? 0.1 : this.type === 'guardian' || this.type === 'elder_guardian' ? 0.1 : fish && !this.def.dolphin && !this.def.wild ? 0.01 : this.speed);
+      this.moveRelative(turtle ? 0.1 : this.type === 'guardian' || this.type === 'elder_guardian' ? 0.1 : fish && !this.def.dolphin && !this.def.wild && this.def.family !== 'nautilus' ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       // vanilla Turtle.travel: it sinks a little, but for the last of the way home.

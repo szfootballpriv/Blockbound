@@ -56,7 +56,8 @@ export class Boarding {
     if (!MOBS[type].craft && type !== 'minecart') {
       // One's own saddle is a seat; an empty hand gets on any that will have it.
       if (type === 'strider' ? !extra?.saddle || riders.length > 0 : type === 'happy_ghast' ? !extra?.body || !!held : !extra?.saddle && !!held) return false;
-      if (type === 'skeleton_horse' && !extra?.saddle) return false;
+      // (A nautilus lets nobody on that it does not know: what wears a saddle does.)
+      if ((type === 'skeleton_horse' || MOBS[type].family === 'nautilus') && !extra?.saddle) return false;
     }
     const seat = { id, seat: riders.length };
     this.steps.push({ on: seat, n, due: 0, from: { x: me.x, y: me.y, z: me.z } });

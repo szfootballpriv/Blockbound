@@ -65,6 +65,7 @@ export function ambientOf(s: Speaker, r: () => number = Math.random): SoundName 
     case 'zoglin': return flags & MOB_AGGRESSIVE ? 'entity.zoglin.angry' : 'entity.zoglin.ambient';
     case 'enderman': return flags & (MOB_AGGRESSIVE | MOB_ANGRY) ? 'entity.enderman.scream' : 'entity.enderman.ambient';
     case 'villager': return 'entity.villager.ambient';
+    case 'nautilus': case 'zombie_nautilus': return `entity.${s.type === 'nautilus' ? 'nautilus' : 'zombie_nautilus'}.ambient${s.wet ? '' : '_land'}` as const;
     case 'sniffer': return s.extra?.stage ? null : 'entity.sniffer.idle';
     // (Nothing is heard of one that is shut.)
     case 'shulker': return s.extra?.peek ? 'entity.shulker.ambient' : null;

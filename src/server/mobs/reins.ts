@@ -45,7 +45,7 @@ export function wouldLead(m: Mob): boolean {
 
 /** What wears off with each step of a mount: rearing, kneeling, the breath a dash costs. */
 export function tickPose(m: Mob): void {
-  if (familyOf(m.type) === 'camel') tickGait(m); else if (m.steed && m.type !== 'strider' && m.type !== 'happy_ghast') tickRear(m);
+  if (familyOf(m.type) === 'camel' || familyOf(m.type) === 'nautilus') tickGait(m); else if (m.steed && m.type !== 'strider' && m.type !== 'happy_ghast') tickRear(m);
 }
 
 /** A tick of the server for a mount: `step` as often as its rider has asked for by now. */

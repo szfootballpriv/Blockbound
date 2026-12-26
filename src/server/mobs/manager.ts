@@ -80,6 +80,7 @@ import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
 import './breeze';
 import { agePause, newCopper, tickCopperGolem, type GolemWork } from './copperGolem';
+import { tickNautilus, useOnNautilus } from './nautilus';
 import { DIG_REST, newSniffer, PLACES } from './sniffer';
 import { growCropAt } from '../../world/crops';
 import { allayRoom, hearsNote, newAllay, tickAllay, TWIN_TICKS } from './allay';
@@ -822,6 +823,12 @@ export class MobManager implements MobEnv {
       if (ridden !== was.ridden) this.sound(m, ridden ? 'entity.happy_ghast.harness_goggles_down' : 'entity.happy_ghast.harness_goggles_up');
       was.ridden = ridden;
     }
+    if (m.def.family === 'nautilus') {
+      const own = m.type === 'nautilus' ? 'nautilus' : 'zombie_nautilus';
+      if (m.leapt) { this.sound(m, `entity.${own}.dash`); m.leapt = null; }
+      if (m.dashWait === 1 && m.riders.length) this.sound(m, `entity.${own}.dash_ready`);
+      return;
+    }
     if (m.leapt) { this.sound(m, m.leapt === 'dash' ? 'entity.camel.dash' : 'entity.horse.jump', m.leapt === 'dash' ? 1 : 0.4); m.leapt = null; }
     if (m.def.mount?.dash && m.dashWait === 1) this.sound(m, 'entity.camel.dash_ready');
   }
@@ -1248,6 +1255,7 @@ export class MobManager implements MobEnv {
     localDifficulty: (x, y, z) => this.localDifficulty(x, y, z),
     spawnFinalized: (type, x, y, z, yaw, reason) => this.spawnFinalized(type, x, y, z, yaw, reason),
     now: () => this.time,
+    biomeAt: (x, z) => this.biomeAt(x, z),
     chickensNear: (x, y, z) => [...this.mobsNear(x, y, z, 5, 3, 5)].filter((c) => c.type === 'chicken' && c.alive && c.passengers.length === 0),
   };
 
@@ -1434,6 +1442,7 @@ export class MobManager implements MobEnv {
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
     this.endow(m);
+    if (type === 'zombie_nautilus' && this.biomeAt(x, z) === 'warm_ocean') m.variant = 'warm'; // vanilla #spawns_coral_variant_zombie_nautilus
     if (familyOf(type) === 'camel') m.poseSince = -600; // free to kneel when it likes
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'villager' || type === 'zombie_villager' || type === 'wandering_trader') {
@@ -1696,6 +1705,7 @@ export class MobManager implements MobEnv {
       case 'wither': if (this.host.witherWorks) tickWither(m, this, this.host.witherWorks); break;
       case 'copper_golem': tickCopperGolem(m, this); if (m.removed) return; break;
       case 'sniffer': if (m.sniffer!.rest > 0) m.sniffer!.rest--; break;
+      case 'nautilus': case 'zombie_nautilus': tickNautilus(m, this); break;
       case 'allay': tickAllay(m, (x, y, z, r) => !!this.host.music?.(x, y, z, r), (x, y, z) => !!this.host.noteBlock?.(x, y, z)); break;
       case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
       case 'creaking':
@@ -2490,6 +2500,9 @@ export class MobManager implements MobEnv {
       case 'cat': plain('blockbound:string', upTo(2)); break;
       case 'horse': case 'donkey': case 'mule': case 'llama': case 'trader_llama': add('blockbound:leather', upTo(2)); break;
       case 'skeleton_horse': add('blockbound:bone', upTo(2)); break;
+      // vanilla: a shell from one in twenty, looting helps; rotten flesh from the dead ones, both only for a player.
+      case 'nautilus': if (rare(0.05, 0.06, 0.01)) plain('blockbound:nautilus_shell', 1); break;
+      case 'zombie_nautilus': if (byPlayer) add('blockbound:rotten_flesh', upTo(3)); break;
       case 'zombie_horse': case 'camel_husk': add('blockbound:rotten_flesh', between(2, 3)); break;
       case 'panda': plain('blockbound:bamboo', 1); break;
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
@@ -2682,6 +2695,11 @@ export class MobManager implements MobEnv {
       const did = useOnHappyGhast(m, item, sneaking, () => this.growBy(m, Math.floor(Math.floor(-m.growAge / 20) * 0.1)));
       if (did === 'used') { if (m.baby) this.event(m, 'fed'); else this.sound(m, 'entity.happy_ghast.equip'); }
       return did;
+    }
+    if (m.def.family === 'nautilus') {
+      const wore = m.steed!.body, did = useOnNautilus(m, item, playerId, this);
+      if (did === 'used' && item === 'blockbound:saddle') this.sound(m, 'item.saddle.equip', 0.5); else if (did === 'used' && wore !== m.steed!.body) this.sound(m, 'item.armor.equip_nautilus');
+      return did || (!!item && m.type === 'nautilus' && m.def.food.includes(item) && (m.baby || m.tame) && this.feed(m, playerId) ? 'used' : false);
     }
     if (m.type === 'strider') {
       // vanilla Strider.mobInteract: fed like any animal, saddled when grown, and then sat on.
@@ -3452,6 +3470,10 @@ export class MobManager implements MobEnv {
     if (m.type === 'sheep') {
       m.sheared = !!s.sheared;
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';
+    }
+    if (m.def.family === 'nautilus') {
+      if (Array.isArray(s.anchor) && s.anchor.length === 3 && s.anchor.every(Number.isFinite)) m.anchor = { x: s.anchor[0], y: s.anchor[1], z: s.anchor[2] };
+      m.variant = m.type === 'zombie_nautilus' && s.variant === 'warm' ? 'warm' : '';
     }
     if (m.sniffer) {
       m.sniffer.rest = Math.max(0, Math.min(DIG_REST, Math.round(num(s.sniffer?.rest, 0))));

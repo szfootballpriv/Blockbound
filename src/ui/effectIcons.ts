@@ -371,6 +371,7 @@ const ART: Record<EffectId, Art> = {
   absorption: { rows: BIGHEART, pal: heart('#f2c024', '#fff8c8', '#a4760c') },
   resistance: { rows: PLATE, pal: { K, L: '#d8c0ff', M: '#9a62ee', D: '#5c2eaa', W: '#f4ecff' } },
   fire_resistance: { rows: FLAME, pal: { K, R: '#c8341a', O: '#f0781c', Y: '#ffc436', W: '#fff6c0' } },
+  breath_of_the_nautilus: { rows: BUBBLES, pal: { K: '#5c2c24', B: '#e8c8a0', b: '#b0563c', W: '#fff6e4' } },
   water_breathing: { rows: BUBBLES, pal: { K: '#1c3c6c', B: '#5cb4ee', b: '#2f78c4', W: '#ffffff' } },
   invisibility: { rows: FIGURE, pal: { W: '#f4f6ff', q: '#a0a8c0' } },
   blindness: { rows: CLOSED, pal: { K: '#08070a', M: '#4c4654', D: '#2c2832', W: '#6e6876' } },

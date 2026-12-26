@@ -431,6 +431,7 @@ for (const [prefix, nugget, more] of [['iron', 'iron_nugget', 'chainmail'], ['go
   if (prefix !== 'copper') for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);
   if (more) for (const t of ['helmet', 'chestplate', 'leggings', 'boots']) smelt(`${more}_${t}`, nugget, 0.1);
   smelt(`${prefix}_horse_armor`, nugget, 0.1);
+  smelt(`${prefix}_nautilus_armor`, nugget, 0.1);
 }
 
 // Validate every referenced item at startup so a typo fails loudly in tests.
