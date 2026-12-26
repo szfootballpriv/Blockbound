@@ -5,6 +5,7 @@ import type { Particles } from './Particles';
 import { CAMPFIRE_STATE, CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
 import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
+import { FLUID_WATER, POTENT_SULFUR, SPORE_BLOSSOM, stOf } from '../world/blocks';
 import { DRAGON_EGG, END_GATEWAY, END_PORTAL } from '../world/blocks';
 import { CURRENT } from '../world/bubbles';
 import type { World } from '../world/World';
@@ -28,6 +29,9 @@ for (const b of BLOCKS) {
   else if (b.id === END_PORTAL) KIND[b.id] = 21;
   else if (b.id === END_GATEWAY) KIND[b.id] = 22;
   else if (b.id === DRAGON_EGG) KIND[b.id] = 23;
+  else if (stOf(b.id, 'spike')?.way === 'down' && stOf(b.id, 'spike')!.part === 'tip') KIND[b.id] = 24;
+  else if (b.id === SPORE_BLOSSOM) KIND[b.id] = 25;
+  else if (stOf(b.id, 'potent') && b.id !== POTENT_SULFUR.dry) KIND[b.id] = 26;
   else if (CURRENT[b.id]) KIND[b.id] = 12;
   else if (GHAST_STATE[b.id]) KIND[b.id] = 14;
   else if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
@@ -127,7 +131,26 @@ export class AmbientFx {
     if (k === 0) return;
     if (k >= 20) {
       if (k === 20) { if (rnd() < 0.2) { const g = () => (rnd() - 0.5) * 0.012; p.rod(x + 0.5 + (rnd() - 0.5) * 0.5, y + 0.5 + (rnd() - 0.5) * 0.5, z + 0.5 + (rnd() - 0.5) * 0.5, g(), g(), g()); } }
-      else if (k === 21) p.smoke(x + rnd(), y + 0.8, z + rnd()); // vanilla EndPortalBlock.animateTick
+      else if (k === 24) {
+        // vanilla PointedDripstoneBlock.animateTick: water and lava over its root seep through; without either it drips too, seldom.
+        const s = stOf(id, 'spike')!;
+        if (s.wet || rnd() > 0.12) return;
+        let top = y + 1;
+        while (stOf(this.world.getBlockOr(x, top, z, 0), 'spike') && top < y + 11) top++;
+        const over = FLUID_KIND[this.world.getBlockOr(x, top + 1, z, 0)], hot = over === FLUID_LAVA;
+        if (!over && rnd() > 0.17) return;
+        p.drip(x + 0.5, y + 0.28, z + 0.5, hot ? 1 : 0.24, hot ? 0.45 : 0.4, hot ? 0.08 : 1);
+      } else if (k === 25) {
+        // vanilla SporeBlossomBlock.animateTick: one falls from it, and a haze of them hangs about.
+        p.mote('spore', x + rnd(), y + 0.7, z + rnd());
+        for (let n = 0; n < 14; n++) { const mx = x + Math.floor((rnd() * 2 - 1) * 10), my = y - Math.floor(rnd() * 10), mz = z + Math.floor((rnd() * 2 - 1) * 10); if (!IS_SOLID[this.world.getBlockOr(mx, my, mz, 1)]) p.mote('spore', mx + rnd(), my + rnd(), mz + rnd()); }
+      } else if (k === 26) {
+        // Bubbles under water, and the gas that lies on it.
+        let top = y + 1;
+        while (FLUID_KIND[this.world.getBlockOr(x, top, z, 0)] === FLUID_WATER && top < y + 6) top++;
+        p.bubble(x + rnd(), y + 1 + rnd() * 0.5, z + rnd());
+        for (let n = 0; n < 2; n++) p.effect(x + 0.5 + (rnd() - 0.5) * 3, top + rnd() * 1.2, z + 0.5 + (rnd() - 0.5) * 3, rnd() < 0.5 ? 0xd9d65a : 0xa9b43c);
+      } else if (k === 21) p.smoke(x + rnd(), y + 0.8, z + rnd()); // vanilla EndPortalBlock.animateTick
       else for (let n = k === 22 ? 4 : 1; n > 0; n--) { const s = () => (rnd() - 0.5) * (k === 22 ? 2 : 1); p.portal(x + rnd(), y + rnd(), z + rnd(), s(), s(), s()); }
       return;
     }

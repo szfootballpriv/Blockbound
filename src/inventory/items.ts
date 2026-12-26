@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
+import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
@@ -167,7 +167,7 @@ for (const b of BLOCKS) {
   add({ id: b.name, displayName: b.displayName, block: b.id, icon: null, creative: b.creative });
 }
 // Leaves a player places never decay (vanilla sets persistent=true).
-for (const kind of WOOD_KINDS) ITEMS.get(BLOCKS[NATURAL_LEAVES[kind]].name)!.block = PERSISTENT_LEAVES[kind];
+for (const [grown, put] of PLACED_LEAVES) ITEMS.get(BLOCKS[grown].name)!.block = put;
 // Vines: the item places an orientation chosen from the clicked face.
 {
   const north = BLOCKS.find((b) => b.name === 'blockbound:vine_north')!;
@@ -369,6 +369,8 @@ add({ id: 'blockbound:glow_ink_sac', displayName: 'Glow Ink Sac' });
 for (const [fish, name] of [['cod', 'Cod'], ['salmon', 'Salmon'], ['tropical_fish', 'Tropical Fish'], ['pufferfish', 'Pufferfish']]) add({ id: `blockbound:${fish}_bucket`, displayName: `Bucket of ${name}`, maxStack: 1, use: 'bucket', fluid: 'water', holds: fish });
 add({ id: 'blockbound:turtle_scute', displayName: 'Turtle Scute' });
 // Stage 5 K: honey (vanilla HoneyBottleItem: sweet, filling, cures poison, leaves its bottle).
+add({ id: 'blockbound:amethyst_shard', displayName: 'Amethyst Shard' });
+add({ id: 'blockbound:glow_berries', displayName: 'Glow Berries', block: CAVE_VINES[0], icon: 'glow_berries', food: { nutrition: 2, saturationModifier: 0.1 } });
 add({ id: 'blockbound:honeycomb', displayName: 'Honeycomb' });
 add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle', use: 'bottle' });
 add({ id: 'blockbound:honey_bottle', displayName: 'Honey Bottle', maxStack: 16, craftRemainder: 'blockbound:glass_bottle', food: { nutrition: 6, saturationModifier: 0.1, remainder: 'blockbound:glass_bottle', alwaysEdible: true, cures: 'poison', ticks: 40 } });
@@ -481,6 +483,8 @@ for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_cam
 for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
 drawn('dragon_head', 'dragon_head_item');
+for (const id of ['big_dripleaf', 'small_dripleaf', 'calibrated_sculk_sensor', 'azalea', 'flowering_azalea']) drawn(id, `${id}_item`);
+for (const id of ['pointed_dripstone', 'sulfur_spike', 'icicle']) drawn(id, `${id}_up_tip`);
 ITEMS.get('blockbound:ladder')!.icon = 'ladder'; ITEMS.get('blockbound:bell')!.icon = 'bell';
 for (const id of ['flower_pot', 'candle']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
 for (const p of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const w of ['', 'waxed_']) ITEMS.get(`blockbound:${w}${p}copper_door`)!.icon = `${p}copper_door`;
@@ -499,7 +503,7 @@ for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
-  ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:bowl', 100],
+  ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:azalea', 100], ['blockbound:flowering_azalea', 100], ['blockbound:bowl', 100],
   ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;

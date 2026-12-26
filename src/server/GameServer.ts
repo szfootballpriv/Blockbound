@@ -85,6 +85,7 @@ import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterAr
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
+import { caveHost, impaled, treadCaves } from './caveWorks';
 import { flyEye, throwEye } from './eyes';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
@@ -417,6 +418,7 @@ export class GameServer {
       else this.lightning(x, y, z);
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.sim.caves.host = caveHost(this);
     this.uses = new BlockUses(this);
     this.hoppers = new Hoppers(this);
     this.dispensers = new Dispensers(this);
@@ -461,7 +463,7 @@ export class GameServer {
     this.entities = new EntityManager(world, rand, opts.main?.entities.ids);
     this.entities.fallHost = {
       crush: (e, dmg) => crush(this, e, dmg),
-      landed: (_e, x, y, z, broke) => this.fxAt(broke ? 'anvilBreak' : 'anvilLand', x + 0.5, y + 0.5, z + 0.5),
+      landed: (e, x, y, z, broke) => B.stOf(e.block, 'spike') ? this.breakFx(x, y, z, e.block) : this.fxAt(broke ? 'anvilBreak' : 'anvilLand', x + 0.5, y + 0.5, z + 0.5),
       // vanilla PrimedTnt.explode; what it breaks is all there to be picked up.
       boom: (e) => { if (this.gamerules.get('tnt_explodes')) this.explode({ x: e.x, y: e.y + 0.0625 * 0.98, z: e.z, power: 4, spares: true, cause: 'explosion', by: this.thrower(e.litBy) }); },
     };
@@ -546,6 +548,8 @@ export class GameServer {
       curse: (id) => { this.players.get(id)?.send({ t: 'curse' }); },
       jaws: (x, y, z, angle, wait) => this.fx('fangs', x, y, z, angle.toFixed(3), wait),
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
+      treads: (x, y, z, feet) => this.sim.caves.underfoot(x, y, z, feet, this.mobs.griefing),
+      impaled: (x, y, z, fell) => impaled(this, x, y, z, fell),
       axolotlHelps: (id) => { const st = this.players.get(id)?.stats; st?.addEffect('regeneration', Math.min(2400, (st.effects.get('regeneration')?.duration ?? 0) + 100), 0); },
       flash: (x, y, z) => this.flash(x, y, z),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
@@ -1141,7 +1145,9 @@ export class GameServer {
         if (!p.sneaking && (dx !== 0 || dz !== 0)) this.trampleEgg(bx, by, bz, 100);
       }
     }
-    if (fall > 0) {
+    const spiked = p.onGround && falling > 0 ? impaled(this, p.x, p.y, p.z, falling) : 0;
+    if (spiked > fall) { const far = p.stats.lastFall; this.damage(p, spiked, 'stalagmite'); p.stats.lastFall = far; }
+    else if (fall > 0) {
       const lastFall = p.stats.lastFall;
       this.damage(p, fall, 'fall');
       p.stats.lastFall = lastFall;
@@ -1534,6 +1540,7 @@ export class GameServer {
       st.mends = this.gamerules.get('natural_health_regeneration');
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
+    if (!st.dead && p.gameMode !== 'spectator') treadCaves(this, p);
     if (p.using) this.tickUsing(p);
     if (p.breaking && this.tickCount % 5 === 0) this.playerSync.event(p, 'swing');
     if (p.sleeping) this.tickSleeping(p); else p.stats.rest++;
@@ -1816,6 +1823,7 @@ export class GameServer {
   dropBlock(x: number, y: number, z: number, s: ItemStack): void { if (this.gamerules.get('block_drops')) this.entities.popResource(x, y, z, s); }
   /** Something that flies struck here: it takes a chorus flower down (vanilla ChorusFlowerBlock.onProjectileHit). */
   private knocksDown(x: number, y: number, z: number): void {
+    this.sim.caves.struck(x, y, z);
     if (!B.stOf(this.world.getBlock(x, y, z), 'chorus_flower') || !this.mayChange(x, y, z) || !this.gamerules.get('projectiles_can_break_blocks')) return;
     this.wreck(x, y, z);
     this.dropBlock(x, y, z, { item: 'blockbound:chorus_flower', count: 1 });
@@ -3964,6 +3972,14 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.pickBerries(x, y, z);
     }
+    const vines = B.stOf(this.world.getBlock(x, y, z), 'cave_vines');
+    if (vines?.berries && !bypass && this.inReach(p, x, y, z)) {
+      // vanilla CaveVines.use: one berry, and the vine stays.
+      this.world.setBlock(x, y, z, B.stBlock({ ...vines, berries: false }));
+      this.dropBlock(x, y, z, { item: 'blockbound:glow_berries', count: 1 });
+      this.fx('pickBerries', x + 0.5, y + 0.5, z + 0.5);
+      return true;
+    }
     if (!bypass && B.ANCHOR_CHARGE[this.world.getBlock(x, y, z)] >= 0 && this.inReach(p, x, y, z) && this.useAnchor(p, x, y, z)) return true;
     if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || this.useCauldron(p, x, y, z))) return true;
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
@@ -4182,7 +4198,7 @@ export class GameServer {
     const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach);
     if (!hit) return false;
     let [tx, ty, tz] = [hit.x, hit.y, hit.z];
-    if (!takesFluid(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
+    if (!takesFluid(w.getBlock(tx, ty, tz)) && !(item.fluid === 'water' && B.WET_OF.has(w.getBlock(tx, ty, tz)) && !p.sneaking)) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
     if (ty < w.minY || ty >= w.maxY || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     if (item.fluid === 'water' && !item.holds && this.mayChange(hit.x, hit.y, hit.z) && !w.dimension.ultraWarm && this.uses.douse(hit.x, hit.y, hit.z)) {
       this.fx('emptyWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
@@ -4200,6 +4216,8 @@ export class GameServer {
   /** Take the source out of a cell: the bucket it fills, or null when there is none to take (vanilla BucketPickup). */
   scoop(x: number, y: number, z: number): string | null {
     const w = this.world, id = w.getBlock(x, y, z);
+    const dry = B.DRY_OF.get(id);
+    if (dry !== undefined && w.isLoadedAt(x, z)) { w.setBlock(x, y, z, dry); this.fx('fillWater', x + 0.5, y + 0.5, z + 0.5); return 'blockbound:water_bucket'; }
     if (!FLUID_KIND[id] || FLUID_LEVEL[id] !== 0 || (B.remnant(id) !== AIR && !CURRENT[id]) || !w.isLoadedAt(x, z)) return null; // (no water out of seagrass)
     const lava = FLUID_KIND[id] === FLUID_LAVA;
     w.setBlock(x, y, z, AIR);
@@ -4211,14 +4229,15 @@ export class GameServer {
   pour(stack: ItemStack, tx: number, ty: number, tz: number, yaw: number): boolean {
     const w = this.world, item = getItem(stack.item)!, fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
     const there = w.getBlock(tx, ty, tz);
-    if (!takesFluid(there) && !givesWay(there)) return false;
+    const soaks = item.fluid === 'water' && !w.dimension.ultraWarm ? B.WET_OF.get(there) : undefined;
+    if (soaks === undefined && !takesFluid(there) && !givesWay(there)) return false;
     // vanilla: water goes up in steam where the air burns.
     const boils = item.fluid === 'water' && w.dimension.ultraWarm;
     if (boils) this.fx('boil', tx + 0.5, ty + 0.5, tz + 0.5);
     // A plant, rail, torch or the like in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
-    if (!boils && there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
+    if (soaks === undefined && !boils && there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
     if (!boils) {
-      w.setBlock(tx, ty, tz, fluid);
+      w.setBlock(tx, ty, tz, soaks ?? fluid);
       this.fx(item.fluid === 'lava' ? 'emptyLava' : 'emptyWater', tx + 0.5, ty + 0.5, tz + 0.5);
     }
     // vanilla MobBucketItem: what was swimming in it comes out too.
@@ -4381,7 +4400,7 @@ export class GameServer {
       this.spreadGrass(x, y, z);
       wide = true;
     } else {
-      const grew = fertilizeNether(w, x, y, z, rng);
+      const grew = fertilizeNether(w, x, y, z, rng) || this.sim.caves.fertilize(x, y, z, id);
       if (!grew) return false;
       wide = grew === 'wide';
     }

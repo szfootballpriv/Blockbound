@@ -4,6 +4,7 @@ import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { DX, DY, DZ, wayOf } from '../world/signals';
+import { backs, smallLeafStands, soaked, spikePart, wetSource, withFace } from '../world/growths';
 import { ATTACH_STEP, canSurvive, fullCube, partnerOf, sturdyBottom, vineForSide } from '../world/rules';
 
 /**
@@ -53,6 +54,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
   else if (candles(existing)) def = BLOCKS[B.stBlock({ ...candles(existing)!, count: candles(existing)!.count + 1 })];
   else if (cut && halfOf(existing)) def = BLOCKS[B.shapeBlock({ ...cut, half: 'double' })];
+  // Lichen goes on to another side of the cell it is in (vanilla MultifaceBlock.canBeReplaced).
   else if (!existingDef.replaceable) return 'occupied';
   if (B.RS_STATE[def.id]) {
     const id = wired(world, p, def.id, tx, ty, tz, face);
@@ -152,10 +154,17 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   if (def.survive === 'seagrass') {
     // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
     if (FLUID_KIND[existing] !== FLUID_WATER || (FLUID_LEVEL[existing] !== 0 && FLUID_LEVEL[existing] !== 8)) return 'needs water';
-  } else if (def.survive !== 'none' && existingDef.fluid) return 'needs dry ground';
-  if (!canSurvive(world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed') return 'needs support';
+  } else if (B.WET_OF.has(def.id) || B.DRY_OF.has(def.id)) def = BLOCKS[soaked(def.id, wetSource(existing))];
+  else if (def.survive !== 'none' && existingDef.fluid) return 'needs dry ground';
+  const small = B.stOf(def.id, 'small_dripleaf');
+  if (small) {
+    const over = world.getBlockOr(tx, ty + 1, tz, B.STONE);
+    if (!smallLeafStands(world, tx, ty, tz, small.wet)) return 'needs support';
+    if (ty + 1 >= world.maxY || (over !== AIR && !(getBlock(over).replaceable && (!getBlock(over).fluid || wetSource(over))))) return 'occupied';
+  }
+  if (!canSurvive(world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed' && !small) return 'needs support';
   // Two-tall plants need room for the upper half.
-  let upper = -1;
+  let upper = small ? B.stBlock({ ...small, upper: true, wet: wetSource(world.getBlock(tx, ty + 1, tz)) }) : -1;
   if (def.survive === 'double_lower') {
     const below = world.getBlock(tx, ty - 1, tz);
     const sup = def.supportedBy?.includes(getBlock(below).name);
@@ -229,6 +238,25 @@ function structural(world: World, p: Placer, st: B.StState, x: number, y: number
       const facing = FACE_WAY[face], d = wayOf(facing), on = B.stOf(world.getBlock(x - DX[d], y - DY[d], z - DZ[d]), 'end_rod');
       return B.stBlock({ kind: 'end_rod', facing: on?.facing === facing ? TURNED[facing] : facing });
     }
+    case 'crystal': return B.stBlock({ ...st, facing: FACE_WAY[face], wet: false });
+    case 'spike': {
+      // vanilla SpeleothemBlock.getStateForPlacement: down when one looks up, or whichever way it holds; tips that meet grow together unless one sneaks.
+      const first = p.pitch > 0 ? 'down' : 'up' as const;
+      for (const way of [first, first === 'down' ? 'up' : 'down'] as const) {
+        const id = B.stBlock({ ...st, way, part: spikePart(world, x, y, z, st.of, way, !p.sneaking), wet: false });
+        if (canSurvive(world, x, y, z, id)) return id;
+      }
+      return null;
+    }
+    case 'growth': {
+      // On the side that was clicked, else on whichever side one looks at that has no lichen yet.
+      const here = world.getBlock(x, y, z), has = B.stOf(here, 'growth'), taken = has?.of === st.of ? has.faces : 0;
+      for (const s of [face ^ 1, ...looking(p).map(wayOf)]) if (!(taken >> s & 1) && backs(world, x, y, z, s)) return withFace(here, s, st.of);
+      return null;
+    }
+    case 'dripleaf': { const b = B.ST_STATE[world.getBlock(x, y - 1, z)]; return B.stBlock({ ...st, facing: b?.kind === 'dripleaf' || b?.kind === 'dripleaf_stem' ? b.facing : OPPOSITE[lookOf(p.yaw)], tilt: 'none', wet: false }); }
+    case 'small_dripleaf': return B.stBlock({ ...st, facing: OPPOSITE[lookOf(p.yaw)], upper: false, wet: false });
+    case 'calibrated': return B.stBlock({ ...st, facing: lookOf(p.yaw), power: 0 });
     default: return -1;
   }
 }

@@ -74,6 +74,17 @@ function lookOf(id: number): BlockLook {
     case 'candle': return { name: item, props: str({ candles: st.count, lit: st.lit }) };
     case 'bulb': return { name: item, props: str({ lit: st.lit, powered: st.powered }) };
     case 'shulker_box': return { name: item, props: { facing: st.facing } };
+    case 'crystal': return { name: st.of, props: str({ facing: st.facing, waterlogged: st.wet }) };
+    case 'spike': return { name: st.of, props: str({ thickness: st.part, vertical_direction: st.way, waterlogged: st.wet }) };
+    case 'growth': return { name: st.of, props: str({ ...Object.fromEntries(['east', 'west', 'up', 'down', 'south', 'north'].map((d, i) => [d, !!(st.faces >> i & 1)])), waterlogged: st.wet }) };
+    case 'cave_vines': return { name: st.part === 'plant' ? 'cave_vines_plant' : 'cave_vines', props: str({ ...(st.part === 'plant' ? {} : { age: st.part === 'still' ? 25 : 0 }), berries: st.berries }) };
+    case 'dripleaf': return { name: 'big_dripleaf', props: str({ facing: st.facing, tilt: st.tilt, waterlogged: st.wet }) };
+    case 'dripleaf_stem': return { name: 'big_dripleaf_stem', props: str({ facing: st.facing, waterlogged: st.wet }) };
+    case 'small_dripleaf': return { name: 'small_dripleaf', props: str({ facing: st.facing, half: st.upper ? 'upper' : 'lower', waterlogged: st.wet }) };
+    case 'hanging_roots': return { name: 'hanging_roots', props: str({ waterlogged: st.wet }) };
+    case 'potent': return { name: item, props: { potent_sulfur_state: st.state } };
+    case 'brittle': return { name: item, props: { age: String(st.age) } };
+    case 'calibrated': return { name: item, props: str({ facing: st.facing, power: Math.max(0, st.power), sculk_sensor_phase: st.power > 0 ? 'active' : st.power < 0 ? 'cooldown' : 'inactive' }) };
     case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_${/_head$/.test(item) ? 'head' : 'skull'}`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
     default: { const { kind, ...props } = st as { kind: string }; void kind; return { name: item, props: str(props) }; }
   }

@@ -13,6 +13,8 @@ import { Random } from '../world/gen/random';
 import { MAX_Y, NO_HEIGHT, SECTIONS_PER_CHUNK, sectionBottom, sectionIndex } from '../world/constants';
 import { GRAVITY, isFree } from './entities';
 import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
+import { RESHAPES, reshape } from '../world/growths';
+import { CAVE_GROWS, CAVE_TICKS, CaveLife } from './caveLife';
 import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
@@ -116,11 +118,15 @@ export class WorldSim {
    */
   removeWithoutLoot: (x: number, y: number, z: number) => void = (x, y, z) => { this.world.setBlock(x, y, z, B.AIR); };
   private fire: FireContext;
+  /** What grows, drips, tips and cracks in caves. */
+  readonly caves: CaveLife;
 
   constructor(private world: World, private players: () => { x: number; y?: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState, /** The clock of the dimension that keeps it, in another. */ private clock?: TimeState) {
     this.weather = weather ?? defaultWeather();
     this.time = clock ?? { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
     this.rng = new Random(seed ^ 0x51a7e);
+    this.caves = new CaveLife(world, this.rng);
+    this.caves.quietly = (f) => this.together(f);
     world.onBlockChanged((ch) => this.onBlockChanged(ch));
     const sim = this;
     this.fire = {
@@ -149,6 +155,7 @@ export class WorldSim {
     if (ghast && (ghast.wet || ghast.hydration > 0) && !this.world.ticks.isScheduled(ch.x, ch.y, ch.z)) this.world.ticks.schedule(ch.x, ch.y, ch.z, HYDRATION_TICKS);
     // vanilla FrostedIceBlock.onPlace: it holds for three to six seconds.
     if (ch.id === B.FROSTED_ICE[0] && ch.prev !== ch.id) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(60, 120));
+    if (CAVE_TICKS[ch.id]) this.caves.placed(ch.x, ch.y, ch.z, ch.id);
     // vanilla ComposterBlock: a full one is ready a second later.
     if (B.COMPOST_LEVEL[ch.id] === 7) this.world.ticks.schedule(ch.x, ch.y, ch.z, 20);
     // A log or leaves gone: leaves that hung on through it may now be cut off (vanilla LeavesBlock distance updates).
@@ -208,9 +215,12 @@ export class WorldSim {
       if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {
           if (B.FARMLAND_MOISTURE[id] >= 0 || id === B.DIRT_PATH) this.turnToDirt(nx, ny, nz);
+          else if (B.stOf(id, 'spike')?.way === 'down') w.ticks.schedule(nx, ny, nz, 2); // (it comes down)
           else w.setBlock(nx, ny, nz, B.remnant(id));
+          continue;
         } else if (vineFamily(id)) this.shapeVine(nx, ny, nz, id);
       }
+      if (RESHAPES[id]) { const to = reshape(this.reader, nx, ny, nz, id); if (to !== id) w.setBlock(nx, ny, nz, to); }
     }
   }
 
@@ -256,6 +266,7 @@ export class WorldSim {
       const x = due[i], y = due[i + 1], z = due[i + 2];
       if (!this.world.isLoadedAt(x, z)) continue;
       const id = this.world.getBlock(x, y, z);
+      if (CAVE_TICKS[id]) { this.caves.tick(x, y, z, id); if (!FLUID_KIND[id] || this.world.getBlock(x, y, z) !== id) continue; }
       if (id === B.SOUL_SAND || id === B.MAGMA_BLOCK) raiseColumn(this.world, x, y + 1, z);
       else if (FLUID_KIND[id]) {
         this.stats.fluidTicks++;
@@ -440,6 +451,7 @@ export class WorldSim {
 
   private randomTick(x: number, y: number, z: number, id: number): void {
     const w = this.world;
+    if (CAVE_GROWS[id]) { this.caves.randomTick(x, y, z, id); return; }
     if (FLUID_KIND[id] === FLUID_LAVA) { lavaRandomTick(this.fire, x, y, z); return; }
     if (B.SAPLING_KIND[id]) {
       // vanilla SaplingBlock.randomTick: light 9+ and a 1 in 7 chance advance the stage, then grow.

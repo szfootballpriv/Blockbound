@@ -121,6 +121,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'fangs'
   /** A burst of wind `count` blocks wide; a mace comes down (`count` 2: hard) and throws up dust. */
   | 'gust' | 'smash'
+  /** A spring of sulfur blows, through `count` blocks of water. */
+  | 'geyser'
   /** Something was heard: it runs to `id` ("x,y,z") in `count` ticks. A shrieker goes off; a catalyst blooms; sculk spreads. A warden's shout goes `count` blocks along `id`. */
   | 'vibration' | 'shriek' | 'sculkSoul' | 'sculkCharge' | 'boom'
   /** Trial spawners and vaults (`id` 'ominous'): someone was noticed (`count` of them), a mob is sent out, a reward comes up; and an item `id` that hangs in the air and then drops (`count`). */
@@ -182,6 +184,8 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   | 'sonicBoom'
   /** Flew into a wall on elytra; a firework went off beside them. */
   | 'flyIntoWall' | 'fireworks'
+  /** A spike came down on them; they came down on one. */
+  | 'fallingStalactite' | 'stalagmite'
   /** A ghast's or a blaze's fireball. */
   | 'fireball'
   | 'sweetBerryBush'

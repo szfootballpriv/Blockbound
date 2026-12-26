@@ -1,3 +1,4 @@
+import { CAVE_TICKS } from '../caveLife';
 import { hurtDragon, newDragon, tickDragon } from './dragon';
 import { LIFTS, newShell, type Bullet } from './shell';
 import { aimBullet, shulkerHurt, tickBullet, tickShulker } from './shulker';
@@ -193,6 +194,10 @@ export interface MobHost {
   axolotlHelps(id: string): void;
   /** One of the turtle eggs there breaks, one time in `chance`. */
   trampleEgg(x: number, y: number, z: number, chance: number): void;
+  /** One stands on something that gives way. */
+  treads(x: number, y: number, z: number, feet: number): void;
+  /** What coming down on a spike does to one that fell so far. */
+  impaled(x: number, y: number, z: number, fell: number): number;
   /** A bolt that is only for show. */
   flash(x: number, y: number, z: number): void;
   /** Vanilla local difficulty at a position (DifficultyInstance.getEffectiveDifficulty). */
@@ -1649,12 +1654,16 @@ export class MobManager implements MobEnv {
     if (fell > 0 && !m.def.noFallDamage) {
       const soft = softness(onto(this.world, m), false);
       const dmg = Math.ceil((fell - m.def.safeFall - (m.effects.has('jump_boost') ? m.effects.get('jump_boost')!.amplifier + 1 : 0)) * m.def.fallDamage * soft);
-      if (dmg > 0) { this.hurt(m, dmg, { cause: 'fall' }); if (m.riders.length) this.host.ridersFell(m, dmg); }
+      const spiked = m.onGround ? this.host.impaled(m.x, m.y, m.z, fell) : 0;
+      if (spiked > dmg) this.hurt(m, spiked, { cause: 'stalagmite' });
+      else if (dmg > 0) { this.hurt(m, dmg, { cause: 'fall' }); if (m.riders.length) this.host.ridersFell(m, dmg); }
     }
     if (m.onGround && m.type !== 'turtle' && m.type !== 'bat') {
       // vanilla TurtleEggBlock.stepOn and fallOn: eggs break underfoot; zombies know how to land on them.
       const ex = Math.floor(m.x), ey = Math.floor(m.y - 0.2), ez = Math.floor(m.z);
-      if (EGG_STATE[this.world.getBlockOr(ex, ey, ez, AIR)] && this.griefing) this.host.trampleEgg(ex, ey, ez, fell > 0 && familyOf(m.type) !== 'zombie' ? 3 : 100);
+      const under = this.world.getBlockOr(ex, ey, ez, AIR);
+      if (CAVE_TICKS[under]) this.host.treads(ex, ey, ez, m.y);
+      if (EGG_STATE[under] && this.griefing) this.host.trampleEgg(ex, ey, ez, fell > 0 && familyOf(m.type) !== 'zombie' ? 3 : 100);
     }
     m.turnBody(m.x - ox, m.z - oz);
     if (m.slime && !m.noAi) touchPlayers(m, this);

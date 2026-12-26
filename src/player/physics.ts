@@ -6,7 +6,7 @@ import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines, ladders). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || ST_STATE[b.id]?.kind === 'ladder' ? 1 : 0;
+for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || b.survive === 'cave_vines' || ST_STATE[b.id]?.kind === 'ladder' ? 1 : 0;
 
 /**
  * Blocks that catch whoever is inside them (vanilla Entity.makeStuckInBlock):

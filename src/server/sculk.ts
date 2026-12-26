@@ -4,6 +4,7 @@ import { AIR, FLUID_KIND, FLUID_WATER, IS_SOLID, stBlock, stOf } from '../world/
 import type { BlockData } from '../world/blockData';
 import type { Kept } from './blockEntities';
 import type { GameServer, ServerPlayer } from './GameServer';
+import { signalFrom, wayOf } from '../world/signals';
 import type { Mob } from './mobs/Mob';
 import { WARDEN_HEARS, busy, isWarden, mindOf, perceives, stir } from './mobs/wardenMind';
 import { mortal } from '../game/protocol';
@@ -20,7 +21,7 @@ type Ear = Kept & { data: SculkData };
 export interface Stirrer { player?: ServerPlayer | null; mob?: Mob | null; /** Something they threw or shot. */ shot?: boolean }
 interface Word { at: number; made: number; far: number; f: number; x: number; y: number; z: number; by: Stirrer }
 
-const EAR_RANGE = 8, ACTIVE = 30, RESTING = 10, SHRIEK = 90, BLOOM = 8;
+const EAR_RANGE = 8, ACTIVE = 30, FINE_ACTIVE = 10, RESTING = 10, SHRIEK = 90, BLOOM = 8;
 /** Warnings: how near one counts, how long until the next can come, how long one is remembered; at the last of them it comes. */
 const WARN_RANGE = 16, WARN_PAUSE = 200, WARN_FADES = 12000, LAST_WARNING = 4, WARDEN_NEAR = 48;
 export const DARK = { ticks: 260, range: 40 };
@@ -87,9 +88,11 @@ export class Sculk {
     if (by.player?.sneaking && f <= STIR.shoot) return;
     const w = this.s.world, now = this.s.tickCount;
     for (const k of this.ears) {
-      if (stOf(w.getBlockOr(k.x, k.y, k.z, AIR), 'sensor')?.power !== 0) continue;
+      const ear = w.getBlockOr(k.x, k.y, k.z, AIR), fine = stOf(ear, 'calibrated');
+      if ((stOf(ear, 'sensor') ?? fine)?.power !== 0) continue;
       const far = Math.hypot(k.x + 0.5 - x, k.y + 0.5 - y, k.z + 0.5 - z);
-      if (far > EAR_RANGE || (f >= STIR.change && f <= STIR.place && far < 0.8)) continue;
+      // vanilla CalibratedSculkSensorBlock: it hears twice as far, and with a signal at its back only the sound of that strength.
+      if (far > (fine ? 2 * EAR_RANGE : EAR_RANGE) || (fine && this.tuned(k, fine.facing, f)) || (f >= STIR.change && f <= STIR.place && far < 0.8)) continue;
       const had = this.words.get(k);
       // Of what comes in the same tick the nearest counts, and of two as near the one with the higher tone.
       if (had && (had.made !== now || had.far < far || (had.far === far && had.f >= f))) continue;
@@ -115,12 +118,12 @@ export class Sculk {
     if (!st || e.data.until <= 0) return;
     if (--e.data.until > 0) return;
     const mid = [k.x + 0.5, k.y + 0.5, k.z + 0.5] as const;
-    if (st.kind === 'sensor') {
+    if (st.kind === 'sensor' || st.kind === 'calibrated') {
       if (st.power > 0) {
         e.data.until = RESTING; e.data.heard = 0;
-        this.s.redstone.sense(k.x, k.y, k.z, stBlock({ kind: 'sensor', power: -1 }));
+        this.s.redstone.sense(k.x, k.y, k.z, stBlock({ ...st, power: -1 }));
         this.s.sound('block.sculk_sensor.clicking_stop', ...mid, 1, 0.8 + this.s.rand() * 0.2);
-      } else if (st.power < 0) w.setBlock(k.x, k.y, k.z, stBlock({ kind: 'sensor', power: 0 }));
+      } else if (st.power < 0) w.setBlock(k.x, k.y, k.z, stBlock({ ...st, power: 0 }));
     } else if (st.kind === 'shrieker' && st.shrieking) {
       w.setBlock(k.x, k.y, k.z, stBlock({ ...st, shrieking: false }));
       if (st.summons && e.data.level > 0) this.answer(e);
@@ -150,12 +153,19 @@ export class Sculk {
     perceives(m, { x: v.x, y: v.y, z: v.z }, p && !p.stats.dead ? p.id : o?.alive ? `mob:${o.id}` : null, !!v.by.shot);
   }
 
+  /** Is this not the sound it is set to? (The signal comes in at the side it faces away from.) */
+  private tuned(k: Ear, facing: B.Horizontal, f: number): boolean {
+    const [dx, dz] = B.FACING_STEP[facing], want = signalFrom(this.s.redstone, k.x - dx, k.y, k.z - dz, wayOf(facing) ^ 1);
+    return want > 0 && want !== f;
+  }
+
   /** A sensor has heard something (vanilla SculkSensorBlock.activate). */
   private click(k: Ear, v: Word): void {
-    if (stOf(this.s.world.getBlock(k.x, k.y, k.z), 'sensor')?.power !== 0) return;
-    const power = Math.max(1, 15 - Math.floor(v.far / EAR_RANGE * 15));
-    k.data.heard = v.f; k.data.until = ACTIVE;
-    this.s.redstone.sense(k.x, k.y, k.z, stBlock({ kind: 'sensor', power }));
+    const id = this.s.world.getBlock(k.x, k.y, k.z), st = stOf(id, 'sensor') ?? stOf(id, 'calibrated'), fine = st?.kind === 'calibrated';
+    if (st?.power !== 0) return;
+    const power = Math.max(1, 15 - Math.floor(v.far / (fine ? 2 * EAR_RANGE : EAR_RANGE) * 15));
+    k.data.heard = v.f; k.data.until = fine ? FINE_ACTIVE : ACTIVE;
+    this.s.redstone.sense(k.x, k.y, k.z, stBlock({ ...st, power }));
     this.s.blockEntities.markDirty(k);
     this.s.sound('block.sculk_sensor.clicking', k.x + 0.5, k.y + 0.5, k.z + 0.5, 1, 0.8 + this.s.rand() * 0.2);
     // What clicks is heard by the shriekers about, and they ask who it was.
@@ -177,7 +187,7 @@ export class Sculk {
       // Right on top of one, creeping does not help.
       if (o.onGround && (d > 0.003 || fell)) {
         const st = B.ST_STATE[under];
-        if (st?.kind === 'sensor' && st.power === 0 && !(by.mob && isWarden(by.mob))) this.trodden(Math.floor(o.x), Math.floor(o.y - 0.02), Math.floor(o.z), o, by);
+        if ((st?.kind === 'sensor' || st?.kind === 'calibrated') && st.power === 0 && !(by.mob && isWarden(by.mob))) this.trodden(Math.floor(o.x), Math.floor(o.y - 0.02), Math.floor(o.z), o, by);
         else if (st?.kind === 'shrieker' && by.player && !st.shrieking) { const k = s.blockEntities.keptAt(Math.floor(o.x), Math.floor(o.y - 0.02), Math.floor(o.z)); if (k) this.shriek(k as Ear, by.player); }
       }
       if (SOFT[under] || SOFT[s.world.getBlockOr(Math.floor(o.x), Math.floor(o.y), Math.floor(o.z), AIR)]) { if (g.gone >= 1) g.gone = 0; return; }
@@ -328,7 +338,7 @@ export class Sculk {
   /** Not more than two of what grows on it close together. */
   private thin(x: number, y: number, z: number): boolean {
     let n = 0;
-    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = 0; dy <= 2; dy++) { const k = B.ST_STATE[this.s.world.getBlockOr(x + dx, y + dy, z + dz, AIR)]?.kind; if ((k === 'sensor' || k === 'shrieker') && ++n > 2) return false; }
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = 0; dy <= 2; dy++) { const k = B.ST_STATE[this.s.world.getBlockOr(x + dx, y + dy, z + dz, AIR)]?.kind; if ((k === 'sensor' || k === 'calibrated' || k === 'shrieker') && ++n > 2) return false; }
     return true;
   }
   /** Its edge creeps out over what lies beside it. */

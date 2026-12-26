@@ -178,8 +178,31 @@ export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.
   polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
   quartz_block: ['quartz_slab', 'quartz_stairs', 'quartz_bricks', 'chiseled_quartz_block', 'quartz_pillar'], smooth_quartz: ['smooth_quartz_slab', 'smooth_quartz_stairs'],
   ...Object.fromEntries(DEEP_CUTS.map(([from], i) => [from, DEEP_CUTS.slice(i).flatMap(([b, base], k) => [...(k ? [b] : []), `${base}_slab`, `${base}_stairs`, `${base}_wall`]).concat(i < 2 ? ['chiseled_deepslate'] : [])])),
+  ...Object.fromEntries(['sulfur', 'cinnabar', 'calcite'].flatMap((s) => {
+    const fine = `polished_${s}`, brick = s === 'calcite' ? 'polished_calcite_brick' : `${s}_brick`, three = (b: string) => [`${b}_slab`, `${b}_stairs`, `${b}_wall`], bricks = [`${brick}s`, ...three(brick)];
+    return [[s, [...three(s), fine, ...three(fine), ...bricks, s === 'calcite' ? 'calcite_pillar' : `chiseled_${s}`]], [fine, [...three(fine), ...bricks]], [`${brick}s`, three(brick)]];
+  })),
+  packed_ice: ['packed_ice_bricks', 'packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall', 'chiseled_packed_ice'], packed_ice_bricks: ['packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall'],
+  snow_block: ['snow_bricks', 'snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'], snow_bricks: ['snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'],
   tuff: ['tuff_slab', 'tuff_stairs', 'tuff_wall', 'chiseled_tuff', ...TUFF_CUTS], polished_tuff: TUFF_CUTS, tuff_bricks: TUFF_CUTS.slice(4),
 }).map(([k, v]) => [ns(k), v.map(ns)]));
+// Stage 12: what caves are made of.
+for (const [base, item] of [['sulfur', 'sulfur'], ['polished_sulfur', 'polished_sulfur'], ['sulfur_brick', 'sulfur_bricks'], ['cinnabar', 'cinnabar'], ['polished_cinnabar', 'polished_cinnabar'], ['cinnabar_brick', 'cinnabar_bricks'], ['calcite', 'calcite'], ['polished_calcite', 'polished_calcite'],
+  ['polished_calcite_brick', 'polished_calcite_bricks'], ['packed_ice_brick', 'packed_ice_bricks'], ['snow_brick', 'snow_bricks']]) {
+  shaped(`${base}_slab`, ['###'], { '#': item }, `${base}_slab`, 6); shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': item }, `${base}_stairs`, 4); shaped(`${base}_wall`, ['###', '###'], { '#': item }, `${base}_wall`, 6);
+}
+for (const [from, to] of [['sulfur', 'polished_sulfur'], ['polished_sulfur', 'sulfur_bricks'], ['cinnabar', 'polished_cinnabar'], ['polished_cinnabar', 'cinnabar_bricks'], ['calcite', 'polished_calcite'], ['polished_calcite', 'polished_calcite_bricks'], ['packed_ice', 'packed_ice_bricks'], ['snow_block', 'snow_bricks']]) shaped(to, ['##', '##'], { '#': from }, to, 4);
+for (const [slab, to] of [['sulfur_slab', 'chiseled_sulfur'], ['cinnabar_slab', 'chiseled_cinnabar'], ['packed_ice_brick_slab', 'chiseled_packed_ice']]) shaped(to, ['#', '#'], { '#': slab }, to);
+shaped('calcite_pillar', ['#', '#'], { '#': 'calcite' }, 'calcite_pillar', 2);
+shaped('sulfur', ['##', '##'], { '#': 'sulfur_spike' }, 'sulfur');
+shapeless('potent_sulfur', Array<string>(9).fill('sulfur'), 'potent_sulfur');
+shaped('dripstone_block', ['##', '##'], { '#': 'pointed_dripstone' }, 'dripstone_block');
+shaped('amethyst_block', ['##', '##'], { '#': 'amethyst_shard' }, 'amethyst_block');
+shaped('tinted_glass', [' S ', 'SGS', ' S '], { S: 'amethyst_shard', G: 'glass' }, 'tinted_glass', 2);
+shaped('calibrated_sculk_sensor', [' # ', '#X#'], { '#': 'amethyst_shard', X: 'sculk_sensor' }, 'calibrated_sculk_sensor');
+shaped('moss_carpet', ['##'], { '#': 'moss_block' }, 'moss_carpet', 3);
+shapeless('mossy_cobblestone_from_moss_block', ['cobblestone', 'moss_block'], 'mossy_cobblestone');
+shapeless('mossy_stone_bricks_from_moss_block', ['stone_bricks', 'moss_block'], 'mossy_stone_bricks');
 // Stage 7: books, enchanting, anvils and what brewing needs.
 shapeless('book', ['paper', 'paper', 'paper', 'leather'], 'book');
 shaped('bookshelf', ['###', 'XXX', '###'], { '#': '#planks', X: 'book' }, 'bookshelf');

@@ -36,7 +36,7 @@ export type DataKind = BlockData['kind'];
 
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
-  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : /^(sensor|shrieker|catalyst)$/.test(ST_STATE[id]?.kind ?? '') ? 'sculk' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : /^(sensor|calibrated|shrieker|catalyst)$/.test(ST_STATE[id]?.kind ?? '') ? 'sculk' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
 }
 export function freshData(kind: DataKind): BlockData {
   switch (kind) {

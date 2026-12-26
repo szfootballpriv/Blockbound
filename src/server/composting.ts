@@ -11,6 +11,10 @@ add(0.5, 'melon_slice tall_grass cactus sugar_cane vine');
 add(0.65, 'melon nether_wart apple carrot potato wheat fern large_fern lily_pad brown_mushroom red_mushroom mushroom_stem dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley lilac rose_bush peony');
 add(0.85, 'baked_potato bread cookie hay_block red_mushroom_block brown_mushroom_block');
 add(1, 'pumpkin_pie');
+add(0.3, 'moss_carpet small_dripleaf glow_berries hanging_roots azalea_leaves');
+add(0.5, 'glow_lichen flowering_azalea_leaves');
+add(0.65, 'moss_block azalea big_dripleaf spore_blossom');
+add(0.85, 'flowering_azalea');
 
 export const compostChance = (item: string): number => CHANCE.get(item) ?? 0;
 

@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName } from '../world/blocks';
+import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName, remnant, stOf } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -36,6 +36,7 @@ export interface SavedFallingBlock {
   time: number;
   /** How far it has come down (what an anvil does depends on it). */
   fallen?: number;
+  hurts?: number;
   /** TNT that is lit: ticks left. */
   fuse?: number;
 }
@@ -153,6 +154,8 @@ export class FallingBlock {
   vx = 0; vy = 0; vz = 0;
   onGround = false;
   time = 0;
+  /** What it hurts for each block it fell: the tip of a stalactite. */
+  hurts = 0;
   /** In a cobweb since the last move. */
   webbed = false;
   /** How far it has come down. */
@@ -173,7 +176,7 @@ export class FallingBlock {
   }
 
   save(): SavedFallingBlock {
-    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time, ...(this.fallen ? { fallen: this.fallen } : {}), ...(this.fuse >= 0 ? { fuse: this.fuse } : {}) };
+    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time, ...(this.hurts ? { hurts: this.hurts } : {}), ...(this.fallen ? { fallen: this.fallen } : {}), ...(this.fuse >= 0 ? { fuse: this.fuse } : {}) };
   }
 
   state(): EntityState {
@@ -343,9 +346,9 @@ export class EntityManager {
   /** Turn the block at (x, y, z) into a falling block entity (the cell becomes air). */
   startFalling(x: number, y: number, z: number): FallingBlock | null {
     const block = this.world.getBlock(x, y, z);
-    if (!GRAVITY[block]) return null;
+    if (!GRAVITY[block] && !stOf(block, 'spike')) return null;
     const e = this.spawnFalling(block, x + 0.5, y, z + 0.5);
-    this.world.setBlock(x, y, z, AIR);
+    this.world.setBlock(x, y, z, remnant(block));
     return e;
   }
 
@@ -458,6 +461,13 @@ export class EntityManager {
         }
       }
       this.fallHost?.landed(e, bx, by, bz, false);
+    }
+    if (stOf(e.block, 'spike')) {
+      const far = Math.ceil(e.fallen - 1);
+      if (e.hurts && far > 0) this.fallHost?.crush(e, Math.min(40, far * e.hurts));
+      this.fallHost?.landed(e, bx, by, bz, true);
+      this.dropAsItem(e);
+      return;
     }
     // Air, fire, fluids and replaceable plants give way (vanilla replaces them without drops);
     // anything else in the cell (a torch, a flower) leaves the block as an item.
@@ -607,6 +617,7 @@ export class EntityManager {
         e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
         e.time = Math.max(0, s.time | 0);
         if (s.fuse !== undefined) e.fuse = Math.max(1, s.fuse | 0);
+        e.hurts = Number.isFinite(s.hurts) ? Math.max(0, Math.min(400, s.hurts!)) : 0;
         e.fallen = Number.isFinite(s.fallen) ? Math.max(0, Math.min(400, s.fallen!)) : 0;
         return e;
       }

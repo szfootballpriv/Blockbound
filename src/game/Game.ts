@@ -601,7 +601,7 @@ export class Game {
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'fangs') this.fangs.add(msg.x, msg.y, msg.z, Number(msg.id), msg.count ?? 0);
         else if (msg.kind === 'vibration' || msg.kind === 'shriek' || msg.kind === 'sculkSoul' || msg.kind === 'sculkCharge' || msg.kind === 'boom') this.sculkFx(msg.kind, msg.x, msg.y, msg.z, msg.id ?? '', msg.count ?? 1);
-        else if (msg.kind === 'gust' || msg.kind === 'smash' || msg.kind === 'omen' || msg.kind === 'eject' || msg.kind === 'trialNotice' || msg.kind === 'trialSpawn') this.trialFx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count ?? 1);
+        else if (msg.kind === 'gust' || msg.kind === 'smash' || msg.kind === 'geyser' || msg.kind === 'omen' || msg.kind === 'eject' || msg.kind === 'trialNotice' || msg.kind === 'trialSpawn') this.trialFx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count ?? 1);
         else if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
         else if (msg.kind === 'honeySlide') this.particles.crumbs(msg.x, msg.y, msg.z, B.HONEY_BLOCK, 5);
@@ -1118,9 +1118,15 @@ export class Game {
   }
 
   /** What is seen of wind, maces, trial spawners and vaults. */
-  private trialFx(kind: 'gust' | 'smash' | 'omen' | 'eject' | 'trialNotice' | 'trialSpawn', x: number, y: number, z: number, id: string | undefined, n: number): void {
+  private trialFx(kind: 'gust' | 'smash' | 'geyser' | 'omen' | 'eject' | 'trialNotice' | 'trialSpawn', x: number, y: number, z: number, id: string | undefined, n: number): void {
     const r = Math.random, g = () => r() - r(), q = this.particles, soul = id === 'ominous';
     if (kind === 'gust') q.gust(x, y, z, n);
+    else if (kind === 'geyser') {
+      // Water and steam shoot up out of the pool, bubbles rise through it.
+      for (let i = 0; i < 8 * n; i++) q.bubble(x + g() * 0.4, y - r() * n, z + g() * 0.4);
+      for (let i = 0; i < 26; i++) { const a = r() * Math.PI * 2, d = r() * 0.35; q.poof(x + Math.cos(a) * d, y + r() * 0.4, z + Math.sin(a) * d, Math.cos(a) * 0.03, 0.25 + r() * 0.45, Math.sin(a) * 0.03); }
+      for (let i = 0; i < 14; i++) q.effect(x + g() * 0.6, y + r() * 3.5, z + g() * 0.6, r() < 0.5 ? 0xe4e06a : 0xc7f0dc);
+    }
     else if (kind === 'smash') {
       // vanilla level event 2013: the ground below flies up all round, further out for a hard one.
       const under = this.world.getBlockOr(Math.floor(x), Math.floor(y - 0.2), Math.floor(z), 0);

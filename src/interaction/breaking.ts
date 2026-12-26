@@ -22,13 +22,13 @@ export function reachFor(mode: GameMode): number {
 const LEAVES = new Set(B.BLOCKS.filter((b) => B.ANY_LEAF_KIND[b.id]).map((b) => b.id));
 const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 /** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
-const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER, B.NETHER_SPROUTS]);
+const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER, B.NETHER_SPROUTS, ...B.BLOCKS.filter((b) => /^(growth|small_dripleaf|hanging_roots)$/.test(B.ST_STATE[b.id]?.kind ?? '')).map((b) => b.id)]);
 const NETHER_VINES = new Set([...Object.values(B.WEEPING_VINES), ...Object.values(B.TWISTING_VINES)]);
 /** Swords cut these 1.5x faster (vanilla #sword_efficient). */
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
 /** Blocks Silk Touch takes up whole (vanilla loot tables with tool/can_silk_touch). */
-const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(glass_pane|packed_ice|blue_ice|sea_lantern|sculk(_vein|_catalyst|_sensor|_shrieker)?|dirt_path|stone|deepslate|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
+const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(glass_pane|packed_ice|blue_ice|sea_lantern|sculk(_vein|_catalyst|_sensor|_shrieker)?|dirt_path|stone|deepslate|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf|brittle_ice|calibrated_sculk_sensor|tinted_glass)$/.test(b.item))).map((b) => b.id)]);
 
 export function isLeaves(id: number): boolean {
   return LEAVES.has(id);
@@ -114,13 +114,16 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
     if (blockId === B.TALL_GRASS || blockId === B.TALL_GRASS_UPPER) return one('blockbound:short_grass', 2);
     if (blockId === B.TALL_SEAGRASS || blockId === B.TALL_SEAGRASS_UPPER) return one('blockbound:seagrass', 2);
     if (blockId === B.LARGE_FERN || blockId === B.LARGE_FERN_UPPER) return one('blockbound:fern', 2);
+    const growth = B.stOf(blockId, 'growth');
+    if (growth) return one(def.item, [0, 1, 2, 3, 4, 5].filter((f) => growth.faces >> f & 1).length);
+    if (B.stOf(blockId, 'small_dripleaf')) return one(def.item, 2);
     return one(def.item);
   }
   if (LEAVES.has(blockId)) {
     const out: ItemStack[] = [];
     // vanilla BlockLootSubProvider.createLeavesDrops: a sapling 1/20 (jungle 1/40), sticks 1/50, apples 1/200 (oak, dark oak).
-    const kind = B.WOOD_KINDS[B.ANY_LEAF_KIND[blockId] - 1];
-    if (chance(kind === 'jungle' ? [0.025, 0.027777778, 0.03125, 0.041666668, 0.1] : [0.05, 0.0625, 0.083333336, 0.1])) out.push({ item: `blockbound:${kind}_sapling`, count: 1 });
+    const kind = B.LEAF_NAMES[B.ANY_LEAF_KIND[blockId] - 1], young = /azalea$/.test(kind) ? kind : `${kind}_sapling`;
+    if (chance(kind === 'jungle' ? [0.025, 0.027777778, 0.03125, 0.041666668, 0.1] : [0.05, 0.0625, 0.083333336, 0.1])) out.push({ item: `blockbound:${young}`, count: 1 });
     if (chance([0.02, 0.022222223, 0.025, 0.033333335, 0.1])) out.push({ item: 'blockbound:stick', count: between(rand, 1, 2) });
     if ((kind === 'oak' || kind === 'dark_oak') && chance([0.005, 0.0055555557, 0.00625, 0.008333334, 0.025])) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
@@ -129,6 +132,12 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
   const shape = B.SHAPE_STATE[blockId];
   if (shape?.kind === 'slab' && shape.half === 'double') return one(def.item, 2);
   // vanilla: a stem gives a fruit half the time; a flower only to whoever broke it, never when what held it is gone.
+  const crystal = B.stOf(blockId, 'crystal');
+  if (crystal) {
+    // vanilla: whole with Silk Touch; four shards (and Fortune) with a pickaxe, two without.
+    if (crystal.of === 'ice_crystal' || silk) return one(def.item);
+    return crystal.of !== 'amethyst_cluster' ? [] : held?.tool?.kind === 'pickaxe' ? one('blockbound:amethyst_shard', ore(4)) : one('blockbound:amethyst_shard', 2);
+  }
   if (blockId === B.CHORUS_PLANT) return one('blockbound:chorus_fruit', between(rand, 0, 1));
   if (blast && B.stOf(blockId, 'chorus_flower')) return [];
   if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', Math.min(4, uniform(between(rand, 2, 4)))); // vanilla: 2 to 4, never more than the block takes
@@ -188,7 +197,7 @@ const ORE_XP: Record<number, [number, number]> = {
   [B.DEEP_ORE.coal]: [0, 2], [B.DEEP_ORE.lapis]: [2, 5], [B.DEEP_ORE.redstone]: [1, 5], [B.DEEP_ORE.diamond]: [3, 7], [B.DEEP_ORE.emerald]: [3, 7],
   [B.NETHER_QUARTZ_ORE]: [2, 5], [B.NETHER_GOLD_ORE]: [0, 1], [B.SPAWNER]: [15, 43], [B.SCULK]: [1, 1],
 };
-for (const b of B.BLOCKS) if (/^(sensor|shrieker|catalyst)$/.test(B.ST_STATE[b.id]?.kind ?? '')) ORE_XP[b.id] = [5, 5];
+for (const b of B.BLOCKS) if (/^(sensor|calibrated|shrieker|catalyst)$/.test(B.ST_STATE[b.id]?.kind ?? '')) ORE_XP[b.id] = [5, 5];
 export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
   const xp = ORE_XP[B.UNLIT_ORE[blockId] ?? blockId];
   return xp && !toolEnch(heldItem).silk_touch && canHarvest(blockId, toolDef(heldItem)) ? between(rand, xp[0], xp[1]) : 0;

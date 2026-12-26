@@ -395,16 +395,17 @@ export class Particles {
    * and SuspendedParticle): ash sinking slowly through the haze, and spores
    * that hang in it or trickle down.
    */
-  mote(kind: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore', x: number, y: number, z: number): void {
+  mote(kind: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore' | 'spore', x: number, y: number, z: number): void {
     const r = Math.random, ash = kind === 'ash' || kind === 'white_ash';
     const life = Math.floor((ash ? 20 : 16) / (r() * 0.8 + 0.2)) + (ash ? 10 : 24);
     const i = this.sprite(MOTE, x, y, z, 0, 0, 0, SMOKE_BASE + 1 + Math.floor(r() * 2), 1, (kind === 'white_ash' ? 0.075 : 0.055) * (r() * 0.6 + 0.7), life, 0, 1, false);
     const g = () => r() + r() + r() - 1.5;
     if (ash) { this.vx[i] = (r() - 0.5) * 0.06; this.vy[i] = -0.012 - r() * 0.03; this.vz[i] = (r() - 0.5) * 0.06; }
-    else { this.vx[i] = g() * 0.012; this.vy[i] = kind === 'warped_spore' ? -r() * r() * 0.09 : g() * 0.004; this.vz[i] = g() * 0.012; }
+    else { this.vx[i] = g() * 0.012; this.vy[i] = kind === 'spore' ? -0.012 - r() * 0.02 : kind === 'warped_spore' ? -r() * r() * 0.09 : g() * 0.004; this.vz[i] = g() * 0.012; }
     const s = r();
     if (kind === 'ash') this.aColor.setXYZ(i, 0.3 + s * 0.25, 0.3 + s * 0.25, 0.3 + s * 0.27);
     else if (kind === 'white_ash') this.aColor.setXYZ(i, 0.73 + s * 0.2, 0.69 + s * 0.2, 0.76 + s * 0.2);
+    else if (kind === 'spore') this.aColor.setXYZ(i, 0.32 + s * 0.12, 0.5 + s * 0.18, 0.22);
     else if (kind === 'crimson_spore') this.aColor.setXYZ(i, 0.9, 0.3 + s * 0.15, 0.4 + s * 0.15);
     else this.aColor.setXYZ(i, 0.1 + s * 0.1, 0.45 + s * 0.35, 0.5 + s * 0.3);
     this.box[i] = 0;

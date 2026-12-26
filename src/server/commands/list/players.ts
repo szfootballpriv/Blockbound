@@ -281,7 +281,7 @@ function ride(c: C): number {
 // --- Harm -------------------------------------------------------------------------
 const HARMS: Record<string, DamageCause> = {
   generic: 'generic', generic_kill: 'genericKill', fall: 'fall', lava: 'lava', in_fire: 'inFire', on_fire: 'onFire', drown: 'drown', in_wall: 'inWall', cactus: 'cactus', starve: 'starve', out_of_world: 'outOfWorld', magic: 'magic', cramming: 'cramming', wither: 'wither',
-  explosion: 'explosion', hot_floor: 'hotFloor', campfire: 'campfire', lightning_bolt: 'lightning', sweet_berry_bush: 'sweetBerryBush', mob_attack: 'mob', player_attack: 'player', arrow: 'arrow', thorns: 'thorns', fireball: 'fireball', falling_anvil: 'fallingAnvil',
+  explosion: 'explosion', hot_floor: 'hotFloor', campfire: 'campfire', lightning_bolt: 'lightning', sweet_berry_bush: 'sweetBerryBush', mob_attack: 'mob', player_attack: 'player', arrow: 'arrow', thorns: 'thorns', fireball: 'fireball', falling_anvil: 'fallingAnvil', falling_stalactite: 'fallingStalactite', stalagmite: 'stalagmite',
 };
 const harm = A.one(Object.keys(HARMS), (s) => `Can't find element '${s}' of type 'damage_type'`);
 function damage(c: C): number {

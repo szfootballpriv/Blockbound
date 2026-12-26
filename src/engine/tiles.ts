@@ -1,3 +1,4 @@
+import { CAVE_TILES } from '../world/caveBlocks';
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
@@ -154,6 +155,8 @@ export const TILE_NAMES = [
   ...STRUCTURE_TILES, ...STRUCTURE_ITEM_TILES,
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
+  // Stage 12: caves.
+  ...CAVE_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

@@ -19,10 +19,11 @@
 import { registerNether, SHAPE_STATE as SHAPES, type NetherWood } from './netherBlocks';
 import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
-import { registerRedstone } from './redstoneBlocks';
+import { MODEL_QUADS, registerRedstone } from './redstoneBlocks';
 import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
 import { registerEnd } from './endBlocks';
+import { registerCaves } from './caveBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
@@ -32,7 +33,9 @@ export type RenderType =
   /** Glass panes and iron bars: two pixels thick, joined with what is beside them. */
   | 'pane'
   /** Chorus stems, with arms to whatever they hold on to; and the stars in the End's portals. */
-  | 'chorus' | 'stars';
+  | 'chorus' | 'stars'
+  /** A shape of its own that stands in water. */
+  | 'wet_model';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -41,7 +44,8 @@ export type SurviveRule =
   | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart'
   | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles'
   | 'wire' | 'diode' | 'hook' | 'rail'
-  | 'chorus' | 'chorus_flower';
+  | 'chorus' | 'chorus_flower'
+  | 'crystal' | 'spike' | 'growth' | 'cave_vines' | 'azalea' | 'dripleaf' | 'small_dripleaf';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -141,7 +145,7 @@ export interface BlockDef {
 }
 
 /** How many block states there is room for in the tables that are filled while blocks are registered. */
-export const ROOM = 8192;
+export const ROOM = 16384;
 
 export type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
   name: string;
@@ -217,7 +221,7 @@ function register(init: BlockInit): BlockDef {
   return def;
 }
 
-const SOIL = ['blockbound:grass_block', 'blockbound:dirt', 'blockbound:coarse_dirt', 'blockbound:podzol'];
+const SOIL = ['grass_block', 'dirt', 'coarse_dirt', 'podzol', 'mycelium', 'rooted_dirt', 'moss_block', 'pale_moss_block', 'mud', 'muddy_mangrove_roots'].map((n) => `blockbound:${n}`);
 
 function plant(name: string, displayName: string, opts: Partial<BlockInit> = {}): number {
   return register({
@@ -561,12 +565,17 @@ export const IS_LOG = new Uint8Array(ROOM);
 export const LEAF_KIND = new Uint8Array(ROOM);
 /** Natural or placed leaves: wood kind index + 1 (0 = not leaves). */
 export const ANY_LEAF_KIND = new Uint8Array(ROOM);
+/** The kinds of leaves by that number; those after the woods came later. */
+export const LEAF_NAMES: string[] = [...WOOD_KINDS];
+/** Leaves that grew, to those a player puts down. */
+export const PLACED_LEAVES = new Map<number, number>();
 for (const kind of WOOD_KINDS) {
   const base = BLOCKS[NATURAL_LEAVES[kind]];
   PERSISTENT_LEAVES[kind] = register({
     ...LEAVES, name: `blockbound:persistent_${kind}_leaves`, displayName: base.displayName, tint: base.tint,
     textures: { all: base.textures.top }, item: base.name, creative: false,
   }).id;
+  PLACED_LEAVES.set(NATURAL_LEAVES[kind], PERSISTENT_LEAVES[kind]);
   LEAF_KIND[NATURAL_LEAVES[kind]] = WOOD_KINDS.indexOf(kind) + 1;
   ANY_LEAF_KIND[NATURAL_LEAVES[kind]] = ANY_LEAF_KIND[PERSISTENT_LEAVES[kind]] = WOOD_KINDS.indexOf(kind) + 1;
   IS_LOG[blockByName(`blockbound:${kind}_log`)!.id] = 1;
@@ -929,7 +938,9 @@ export const TALL_SEAGRASS_UPPER = register({
   partner: 'blockbound:tall_seagrass', selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 15 / 16, 14 / 16],
 }).id;
 /** What is left of a cell when its block goes: the water a plant stood in, else air. */
-export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet || id === BUBBLES_UP || id === BUBBLES_DOWN ? WATER : AIR);
+/** Blocks that may stand in water: from dry to wet, and back (vanilla waterlogged). */
+export const WET_OF = new Map<number, number>(), DRY_OF = new Map<number, number>();
+export const remnant = (id: number): number => (DRY_OF.has(id) || id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet || id === BUBBLES_UP || id === BUBBLES_DOWN ? WATER : AIR);
 
 /** Turtle eggs (vanilla TurtleEggBlock): one to four to a block, cracking twice before they hatch. */
 export const TURTLE_EGGS: number[][] = [];
@@ -1341,6 +1352,21 @@ export const END_STONE = blockIdByName('blockbound:end_stone');
 export const IS_SHULKER_BOX = new Uint8Array(ROOM);
 for (const b of BLOCKS) if (b.menu === 'shulker') IS_SHULKER_BOX[b.id] = 1;
 
+// --- Stage 12: what grows and drips in caves -----------------------------------------------------------------
+/** Leaves of a tree that is not of one of the first woods. */
+function newLeaves(name: string, displayName: string, tint?: 'foliage'): number {
+  const common = { ...LEAVES, displayName, tint: tint ?? 'none' as const, textures: { all: `${name}_leaves` }, item: `blockbound:${name}_leaves` };
+  const grown = register({ ...common, name: `blockbound:${name}_leaves` }).id, put = register({ ...common, name: `blockbound:persistent_${name}_leaves`, creative: false }).id;
+  LEAF_NAMES.push(name);
+  LEAF_KIND[grown] = ANY_LEAF_KIND[grown] = ANY_LEAF_KIND[put] = LEAF_NAMES.length;
+  PLACED_LEAVES.set(grown, put);
+  return grown;
+}
+const CAVE_REGISTRAR = { ...REGISTRAR, turning, put: putSt, quads: MODEL_QUADS, wetOf: WET_OF, dryOf: DRY_OF, leaves: newLeaves };
+export const {
+  SULFUR, CINNABAR, POTENT_SULFUR, BRITTLE_ICE, AMETHYST_BLOCK, BUDDING_AMETHYST, TINTED_GLASS, DRIPSTONE_BLOCK, MOSS_BLOCK, MOSS_CARPET, AZALEA, FLOWERING_AZALEA, CAVE_VINES, SPORE_BLOSSOM, HANGING_ROOTS, ROOTED_DIRT, AZALEA_LEAVES, FLOWERING_AZALEA_LEAVES,
+} = registerCaves(CAVE_REGISTRAR);
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -1372,7 +1398,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane', 'chorus', 'stars'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane', 'chorus', 'stars', 'wet_model'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1413,7 +1439,7 @@ RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30, RT_PANE = 31, RT_CHORUS = 32, RT_STARS = 33;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30, RT_PANE = 31, RT_CHORUS = 32, RT_STARS = 33, RT_WET_MODEL = 34;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 

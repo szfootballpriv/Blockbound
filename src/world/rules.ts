@@ -1,6 +1,7 @@
 import * as B from './blocks';
 import { BLOCKS, COLLISION, FLUID_KIND, FLUID_LEVEL, IGNITE_ODDS, IS_OPAQUE, IS_SOLID } from './blocks';
 import { IS_TALL } from './shapes';
+import { holds } from './growths';
 
 /**
  * Block survival rules ("canSurvive" in Java Edition). The server checks
@@ -203,6 +204,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = w.getBlock(x + dx, y, z + dz); if (n === B.CHORUS_PLANT) held++; else if (n !== B.AIR) return false; }
       return held === 1;
     }
+    case 'crystal': case 'spike': case 'growth': case 'cave_vines': case 'azalea': case 'dripleaf': case 'small_dripleaf': return holds(w, x, y, z, id);
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;

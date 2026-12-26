@@ -3,7 +3,7 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, RT_CHORUS, RT_STARS, CHORUS_FLOWERS, CHORUS_PLANT, MODEL_QUADS, SHORT_QUADS, RS_STATE,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, RT_CHORUS, RT_STARS, RT_WET_MODEL, CHORUS_FLOWERS, CHORUS_PLANT, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape, chorusBoxes, chorusMask } from '../world/shapes';
@@ -298,6 +298,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_WALL: ob.reserve(30); emitWall(ob, id, x, y, z, i, input); continue;
           case RT_WIRE: ob.reserve(9); emitWire(ob, id, x, y, z, i, input); continue;
           case RT_STRING: ob.reserve(4); emitString(ob, id, x, y, z, i, input); continue;
+          case RT_WET_MODEL: emitLiquid(wb, WATER, x, y, z, i, input); ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
           case RT_MODEL: ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
           case RT_PANE: ob.reserve(30); emitPane(ob, id, x, y, z, i, input); continue;
           case RT_CHORUS: ob.reserve(30); emitChorus(ob, id, x, y, z, i, input); continue;

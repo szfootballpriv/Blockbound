@@ -1,3 +1,4 @@
+import { paintCaves } from './caveTiles';
 import { Random } from '../world/gen/random';
 import { paintWildMeat } from './wildMeat';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
@@ -430,6 +431,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintStructureItems(make);
   paintEnd(make);
   paintFinds(make);
+  paintCaves(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);
   make('mossy_stone_bricks', (t) => {

@@ -93,8 +93,13 @@ const ALL_SIDES = 0b111111;
       case 'command': KIND[id] = COMMAND; ticks(); break;
     }
     if (B.ST_STATE[id]?.kind === 'bulb') KIND[id] = BULB;
-    const ear = B.stOf(id, 'sensor');
-    if (ear) { KIND[id] = SENSOR; JOINS[id] = ALL_SIDES; if (ear.power > 0) { give(ear.power); into(UP, ear.power); } }
+    const ear = B.stOf(id, 'sensor') ?? B.stOf(id, 'calibrated');
+    if (ear) {
+      KIND[id] = SENSOR; JOINS[id] = ALL_SIDES;
+      if (ear.power > 0) { give(ear.power); into(UP, ear.power); }
+      // (Nothing comes out where the signal goes in.)
+      if (ear.kind === 'calibrated') WEAK[id * 6 + (wayOf(ear.facing))] = 0;
+    }
     if (shape?.kind === 'button') {
       KIND[id] = BUTTON; JOINS[id] = ALL_SIDES; ticks();
       if (shape.pressed) { give(15); into(shape.face === 'floor' ? UP : shape.face === 'ceiling' ? DOWN : wayOf(shape.facing), 15); }

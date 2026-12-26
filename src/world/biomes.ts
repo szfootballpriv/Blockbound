@@ -9,7 +9,7 @@ export type BiomeCategory =
   | 'ocean' | 'beach' | 'river' | 'plains' | 'forest' | 'taiga' | 'snowy' | 'desert' | 'savanna'
   | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'nether' | 'end';
 /** What drifts through the air of a biome (vanilla ambient particles) and how likely a block of air shows one. */
-export interface BiomeAir { readonly particle: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore'; readonly chance: number }
+export interface BiomeAir { readonly particle: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore' | 'spore'; readonly chance: number }
 
 export interface BiomeDef {
   id: number;
