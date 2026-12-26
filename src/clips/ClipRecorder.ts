@@ -10,14 +10,14 @@ const rate = (s: number) => (s <= 60 ? 8e6 : s <= 180 ? 6e6 : 4.5e6);
 const VIDEO = ['avc1.640028', 'avc1.4d0028', 'avc1.420028'];
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 
-/** Hands on what the speakers are given, in pieces. */
+/** Hands on what the speakers are given, in pieces, each with the time it was made: the page itself may hear of it late. */
 const TAP = `registerProcessor('clip-tap', class extends AudioWorkletProcessor {
   constructor() { super(); this.b = new Float32Array(4096); this.n = 0; }
   process([i]) {
     const l = i[0], r = i[1] ?? l;
     for (let k = 0; k < 128; k++) { this.b[this.n + k] = l ? l[k] : 0; this.b[2048 + this.n + k] = r ? r[k] : 0; }
     this.n += 128;
-    if (this.n === 2048) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(4096); this.n = 0; }
+    if (this.n === 2048) { this.port.postMessage({ b: this.b, t: Date.now() }, [this.b.buffer]); this.b = new Float32Array(4096); this.n = 0; }
     return true;
   }
 });`;
@@ -49,7 +49,6 @@ export class ClipRecorder {
   /** How the sound is got: for the tests, and for whoever wonders why there is none. */
   hears: 'encoder' | 'recorder' | null = null;
   private packet = 21_333;
-  private heard = 0;
   private starting = false;
   private turn = 0;
   seconds = 0;
@@ -138,7 +137,10 @@ export class ClipRecorder {
         const all = film.push(new Uint8Array(await e.data.arrayBuffer()));
         if (turn !== this.turn || !all.length || !film.voice) return;
         // The recorder has a clock of its own, and stands still when the sound does: how late its pieces come tells of it.
-        const last = all[all.length - 1], late = came - began - (last.at + last.long) * 1e6;
+        const last = all[all.length - 1];
+        let late = came - began - (last.at + last.long) * 1e6;
+        // (Nothing comes before it was heard: so it began sooner than it said.)
+        if (late < 0) { began += late; least -= late; usual -= late; late = 0; }
         least = Math.min(least, late);
         if (++n % 16 === 0) { if (Number.isNaN(usual)) usual = least; else began += least - usual; least = Infinity; } else if (!Number.isNaN(usual) && late - usual > 400_000) { began += late - usual; least = Infinity; }
         this.voice ??= film.voice; this.hears = 'recorder'; this.packet = last.long * 1e6;
@@ -160,6 +162,9 @@ export class ClipRecorder {
     const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }));
     try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
     if (turn !== this.turn) return;
+    /** Samples given to the encoder, and how far its time is from the page's from which moment of its own on (µs). */
+    let coded = 0;
+    const shifts: { from: number; by: number }[] = [];
     const a = new AudioEncoder({
       output: (chunk, meta) => {
         if (a !== this.audio) return;
@@ -167,7 +172,9 @@ export class ClipRecorder {
         this.voice ??= { rate: rateNow, channels: 2, codec, config: d ? new Uint8Array(d instanceof ArrayBuffer ? d.slice(0) : (d as Uint8Array).slice()) : new Uint8Array() };
         const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b);
         // (Every packet stands by itself; a group of them is a second or so.)
-        this.sound.add(b, chunk.timestamp, this.sound.empty || Math.floor(chunk.timestamp / 1e6) !== Math.floor((chunk.timestamp - 25_000) / 1e6));
+        while (shifts.length > 1 && shifts[1].from <= chunk.timestamp + 1000) shifts.shift();
+        const at = Math.round(chunk.timestamp + shifts[0].by);
+        this.sound.add(b, at, this.sound.empty || Math.floor(at / 1e6) !== Math.floor((at - 25_000) / 1e6));
       },
       error: (e) => { console.warn('Clips go on without sound:', e); },
     });
@@ -177,14 +184,18 @@ export class ClipRecorder {
     const tap = this.tap = new AudioWorkletNode(ctx, 'clip-tap', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
     master.connect(tap).connect(ctx.destination);
     this.ear = tap;
-    const piece = 2048 / rateNow * 1e6;
-    tap.port.onmessage = (e: MessageEvent<Float32Array<ArrayBuffer>>) => {
+    const long = (n: number) => n / rateNow * 1e6;
+    const code = (data: Float32Array<ArrayBuffer>, n: number) => { const d = new AudioData({ format: 'f32-planar', sampleRate: rateNow, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(long(coded)), data }); a.encode(d); d.close(); coded += n; };
+    tap.port.onmessage = (e: MessageEvent<{ b: Float32Array<ArrayBuffer>; t: number }>) => {
       if (a !== this.audio || a.state !== 'configured' || a.encodeQueueSize > 20) return;
-      // The sound card has a clock of its own: it is followed, unless it stood still.
-      const now = performance.now() * 1000 - piece;
-      this.heard = Math.abs(this.heard + piece - now) > 120_000 ? now : this.heard + piece;
-      const data = new AudioData({ format: 'f32-planar', sampleRate: rateNow, numberOfFrames: 2048, numberOfChannels: 2, timestamp: Math.round(this.heard), data: e.data });
-      a.encode(data); data.close();
+      const made = (e.data.t - Date.now() + performance.now()) * 1000 - long(2048);
+      // The sound card has a clock of its own: it is followed, unless it stood still or something was left out.
+      const off = shifts.length ? made - long(coded) - shifts[shifts.length - 1].by : Infinity;
+      if (off < -120_000) return;
+      // (An encoder counts samples and knows of no gaps, and so do many players: a short one is filled with silence.)
+      if (off > 2e6) shifts.push({ from: long(coded), by: made - long(coded) });
+      else if (off > 120_000) { const n = Math.round(off / 1e6 * rateNow); code(new Float32Array(n * 2), n); }
+      code(e.data.b, 2048);
     };
   }
 
@@ -218,7 +229,7 @@ export class ClipRecorder {
   }
 
   /** The last stretch as a file, or null when there is nothing yet. */
-  async clip(): Promise<{ file: Blob; seconds: number; picture: string } | null> {
+  async clip(): Promise<{ file: Blob; seconds: number; picture: string; /** When its first picture was taken (ms, performance.now). */ start: number } | null> {
     const now = performance.now() * 1000, from = now - this.seconds * 1e6;
     // (The recorder hands out what it has; its last half second would be missing.)
     if (this.recorder?.state === 'recording') { this.recorder.requestData(); await new Promise((go) => setTimeout(go, 150)); }
@@ -234,7 +245,7 @@ export class ClipRecorder {
       if (skip < all.samples.length) a = { ...this.voice, last: all.last, samples: all.samples.slice(skip), data: [new Blob(all.data).slice(bytes)] };
     }
     this.lastKey = -Infinity;
-    return { picture: this.picture(), file: mp4({ ...v, width: this.canvas.width, height: this.canvas.height, config: this.config }, a), seconds: (v.samples[v.samples.length - 1].at - start) / 1e6 };
+    return { start: start / 1000, picture: this.picture(), file: mp4({ ...v, width: this.canvas.width, height: this.canvas.height, config: this.config }, a), seconds: (v.samples[v.samples.length - 1].at - start) / 1e6 };
   }
 }
 

@@ -405,8 +405,9 @@ test('goat and polar bear: a charge throws the player back; a struck bear rears 
   const bear = await page.evaluate(async ({ x, y, z }) => {
     const g = window.__blockbound!.game!, sv = g.server, p = sv.players.get('local')!;
     for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
-    g.physics.x = x; g.physics.y = y; g.physics.z = z; g.physics.vx = g.physics.vy = g.physics.vz = 0;
-    p.x = x; p.y = y; p.z = z;
+    // (The goat may have thrown them off the edge: put back by the game itself, the fall is over.)
+    sv.teleport(p, x, y, z);
+    for (const end = performance.now() + 5000; performance.now() < end && !(g.physics.onGround && Math.abs(g.physics.y - y) < 0.01 && Math.abs(g.physics.z - z) < 1);) await new Promise((f) => requestAnimationFrame(f));
     p.stats.health = 20;
     const b = sv.mobs.spawn('polar_bear', x, y, z - 6, Math.PI);
     sv.mobs.hurt(b, 1, { cause: 'player', player: { id: 'local', x, z } });

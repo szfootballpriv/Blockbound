@@ -63,6 +63,15 @@ describe('the way to the End', () => {
     expect(Math.hypot(p.x - main.spawn.x, p.z - main.spawn.z)).toBeLessThan(16);
     expect(p.y).toBeGreaterThanOrEqual(64);
   });
+  it('nobody comes home into an open portal built where the world begins, only to be sent off again', () => {
+    const { over, main } = endSetup({ radius: 0 }), X = Math.floor(main.spawn.x), Z = Math.floor(main.spawn.z), at = main.findSpawnPoint(X, Z);
+    // Portals all about but for a rim, far more than anyone builds, so that every column is tried.
+    for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) !== 5) over.setBlock(X + dx, at.y, Z + dz, B.END_PORTAL);
+    for (let i = 0; i < 200; i++) { const s = main.spawnSpot(); expect(over.getBlock(Math.floor(s.x), s.y, Math.floor(s.z))).toBe(B.AIR); }
+    const s = main.findSpawnPoint(X, Z);
+    expect(Math.max(Math.abs(Math.floor(s.x) - X), Math.abs(Math.floor(s.z) - Z))).toBe(5);
+    expect(s.y).toBe(at.y);
+  });
   it('things and animals go through too, once each', () => {
     const { over, run, main, other, load, join } = endSetup({ radius: 8 });
     load(ARRIVAL.x >> 4, ARRIVAL.z >> 4, 2);

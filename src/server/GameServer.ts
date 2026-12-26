@@ -2110,6 +2110,8 @@ export class GameServer {
     }
     if (!SPAWN_GROUND.has(w.getBlock(px, y, pz))) return null;
     const a = w.getBlock(px, y + 1, pz), b = w.getBlock(px, y + 2, pz);
+    // (Nor in an open End portal: whoever comes home would be sent straight back.)
+    if (a === B.END_PORTAL || b === B.END_PORTAL) return null;
     return !IS_SOLID[a] && !FLUID_KIND[a] && !IS_SOLID[b] && !FLUID_KIND[b] ? { x: px + 0.5, y: y + 1, z: pz + 0.5 } : null;
   }
 

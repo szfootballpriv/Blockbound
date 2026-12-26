@@ -58,6 +58,17 @@ function online(world: World, x: number, y: number, z: number, lag = 3, mode: 's
 }
 
 describe('the movement guard and honest players', () => {
+  it('lets somebody who steps off a boat into the water sink beside it, however far off the deck they saw it is', () => {
+    const w = flatWorld(3);
+    for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) for (let y = 60; y < 64; y++) w.setBlock(x, y, z, B.WATER);
+    for (const gap of [0.31, 0.45, 0.59]) for (const off of [-0.6, -0.3, 0, 0.3, 0.6]) {
+      const deck = { x: 0.5, z: 0.5, top: 63.7 + off, halfWidth: 0.8 }, r = online(w, 0.5 + deck.halfWidth + gap, 64.4, 0.5, 6);
+      r.guard.backs = () => [deck];
+      for (let i = 0; i < 60; i++) r.tick(i < 30 ? {} : { forward: 1, yaw: -Math.PI / 2 });
+      expect(r.back, `${gap} beside, ${off} higher: ${r.guard.why}`).toBe(0);
+      expect(r.p.y).toBeLessThan(63);
+    }
+  });
   it('lets a bison hit and throw somebody in one, standing, running or in a jump, and puts nobody back', () => {
     for (const lag of [1, 3, 8]) for (const input of [{}, { forward: 1, sprint: true }, { forward: 1, jump: true }] as Partial<MoveInput>[]) for (const [h, v] of [[0.42, 0.84], [0.7, 0.35], [0.9, 0.5]]) {
       const r = online(flatWorld(), 0.5, 64, 0.5, lag);

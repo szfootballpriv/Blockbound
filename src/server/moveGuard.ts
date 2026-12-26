@@ -173,7 +173,8 @@ export class MoveGuard {
 
   private blocked(x: number, y: number, z: number, height: number): boolean {
     const h = PLAYER_WIDTH / 2 - 1e-4;
-    return collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y + 1e-4, maxY: y + height - 1e-4 }, []).length > 0;
+    // (Backs and decks are where a player has seen them, more or less: they carry, and are in nobody's way.)
+    return among([], () => collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y + 1e-4, maxY: y + height - 1e-4 }, []).length > 0);
   }
 
   /** Does the game's own way of moving, with its steps up and down, end there? */

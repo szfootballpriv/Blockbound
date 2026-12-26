@@ -90,18 +90,57 @@ Everything of the End is decided by the server; the page shows it. Tested with r
 
 ## 7. Land, old worlds, old servers
 
-@@OLD@@
+- **The same seed gives the same End**, whichever piece of land is made first, and another seed another one. Checked block for block for the islands, pillars and cities.
+- **Old single-player worlds:** a world was made and saved by the live version (Update 10), then opened by this one in the same browser. All 234,608 blocks looked at were the same, and so were the chest, everything carried and the cow with a name. Redstone worked, and after saving and opening again all was still the same. A stronghold portal, filled with eyes in the old version, opened when the player came near. They went through, met the dragon and ten crystals, left the game in the End, came back there, and went home to an unchanged house.
+- **Old servers:** a creative, a survival and an arena server were made by the live server program, once in a file and once in a PostgreSQL database (what yours uses), then opened by this one. Accounts, roles, what was carried, 37 diamonds in a chest and 369,820 blocks each were the same, but for some water that had flowed on (9 to 14 blocks). The owner walked through a portal into the End while the friend stayed above.
+- Nothing in an old world is reset or written over: the End is a world beside the others, made when somebody first goes there.
 
 ## 8. Speed
 
-@@SPEED@@
+Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 22 and headless Chromium, nothing else running.
+
+| Making a piece of land (16 × 16 blocks), mean of 256, two rounds | |
+| --- | --- |
+| Overworld, for comparison | 27.4 and 25.4 ms |
+| Main island | 0.5 and 0.6 ms |
+| Outer islands | 0.7 and 1.0 ms |
+| Around an End city with a ship | 0.7 and 1.0 ms |
+
+(Measured inside the test tool, which slows such loops down two or three times. As the game runs it, the Overworld takes 9 to 10 ms, the same as Update 10 on the same machine: three rounds of each, one after the other.)
+
+| One step of the rules, for which there are 50 ms | mean | 95 of 100 under |
+| --- | --- | --- |
+| Dragon fight, one player, ten crystals, endermen | 1.9 ms | 2.7 ms |
+| Dragon fight, four players | 2.2 ms | 3.2 ms |
+| End city with shulkers shooting | 1.5 ms | 2.2 ms |
+
+**In the browser** (render distance 6, small window; the page's own work for one picture, middle and what 95 of 100 stay under):
+
+| | Picture | Step of the rules | Memory |
+| --- | --- | --- | --- |
+| Overworld, at the start | 19.5 / 53 ms | 3.3 / 12.5 ms | 148 MB |
+| The dragon fight | 4.4 / 13 ms | 1.5 / 2.8 ms | 103 MB |
+| End city | 4.8 / 10 ms | 1.4 / 4.4 ms | 112 MB |
+| A flight of 4000 blocks over the outer islands | 1.2 to 2.8 / 5 to 11 ms | 1.1 to 1.5 / 2.4 to 5.5 ms | 102 to 110 MB |
+| Back at the fight | 4.7 / 12 ms | 1.7 / 3.9 ms | 112 MB |
+
+Nothing piles up in memory. The way into the End took 4.4 s until everything was drawn.
+
+**The server with the free host's settings** (its memory limit, one thread, at most 500 pieces of land), four players, two at the dragon and two far out on different islands, one of them flying: at most 322 MB, 7 to 18% of one core of the test computer. The host gives 512 MB and a much slower core.
 
 ## 9. Known faults and limits
 
+**Found by the complete runs of this stage and put right** (the last two are in Update 10 as well):
+
+- Coming home from the End could put a player into an open End portal, if one stood where the world begins, and so straight back into the End.
+- Clips: on a busy computer the sound ran 0.4 to 0.7 s ahead of the picture. Now within 0.1 s in Chrome, Edge and new Safari. The older way, for Safari before version 26, was about 0.35 s late and is now about 0.2 s late, tried in Chromium, not in Safari.
+- Somebody who stepped off a boat into the water beside it was sometimes put back a step by a busy server.
+
+**Still so:**
+
 - What section 2 and 3 name.
-- What a graphics card has to do is not measured; neither is the free server itself, since this version is not there yet.
+- What a graphics card has to do is not measured; the free server's settings were tried on the test computer, not on the server itself, since this version is not there yet.
 - The free server is small. The fight keeps 169 pieces of land awake while somebody is at the middle of the End; it has room for 500.
-@@FAULTS@@
 
 ## 10. and 11. Files and commit
 

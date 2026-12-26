@@ -21,16 +21,19 @@ for (const way of ['encoder', 'recorder'] as const) test(`a clip has the sound o
     return at;
   });
   const film = await page.evaluate(async () => {
-    const asked = performance.now(), c = (await window.__blockbound!.clips.clip())!, ctx = new AudioContext(), a = await ctx.decodeAudioData(await c.file.arrayBuffer()), d = a.getChannelData(0), step = Math.round(a.sampleRate / 20), loud: number[] = [];
+    const c = (await window.__blockbound!.clips.clip())!, ctx = new AudioContext(), u = await c.file.arrayBuffer(), a = await ctx.decodeAudioData(u.slice(0)), d = a.getChannelData(0), step = Math.round(a.sampleRate / 20), loud: number[] = [];
     for (let i = 0; i + step <= d.length; i += step) { let s = 0; for (let k = 0; k < step; k++) s += d[i + k] ** 2; loud.push(Math.sqrt(s / step)); }
-    return { asked, seconds: c.seconds, long: a.duration, loud };
+    // (The sound begins a little after the picture; what decodes it here leaves that pause out. The film says how long it is.)
+    const v = new DataView(u); let lead = 0;
+    for (let i = 0; i + 16 < v.byteLength && !lead; i++) if (v.getUint32(i) === 0x656c7374 && v.getUint32(i + 16) === 0xffffffff) lead = v.getUint32(i + 12) / 1000;
+    return { start: c.start, lead, seconds: c.seconds, long: a.duration, loud };
   });
   const top = Math.max(...film.loud);
   expect(top).toBeGreaterThan(0.01);
-  expect(Math.abs(film.long - film.seconds)).toBeLessThan(0.8);
+  expect(Math.abs(film.lead + film.long - film.seconds)).toBeLessThan(0.8);
   // Each is heard in the film when it was heard in the game.
   for (const t of rang) {
-    const want = film.seconds - (film.asked - t) / 1000, i = Math.round(want * 20), before = Math.max(...film.loud.slice(Math.max(0, i - 12), i - 5)), after = Math.max(...film.loud.slice(i - 3, i + 9));
+    const want = (t - film.start) / 1000 - film.lead, i = Math.round(want * 20), before = Math.max(...film.loud.slice(Math.max(0, i - 12), i - 5)), after = Math.max(...film.loud.slice(i - 3, i + 9));
     expect(after, `the bell at ${want.toFixed(2)} s: ${film.loud.slice(i - 12, i + 16).map((v) => v.toFixed(3)).join(' ')}`).toBeGreaterThan(Math.max(before * 2, top * 0.2));
   }
   expect(errors).toEqual([]);
