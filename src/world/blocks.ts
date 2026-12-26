@@ -21,7 +21,8 @@ import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
 import { registerAncient } from './ancientPlants';
 import { registerCopper } from './copperBlocks';
-import { MODEL_QUADS, registerRedstone } from './redstoneBlocks';
+import { MODEL_QUADS, SHORT_QUADS as SHORT, registerRedstone } from './redstoneBlocks';
+import { sharer } from './sharing';
 import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
 import { registerEnd } from './endBlocks';
@@ -1404,6 +1405,14 @@ for (const id of [...SAPLINGS.mangrove]) SAPLING_KIND[WET_OF.get(id)!] = SAPLING
 CROPS[4] = BEETROOTS; CROPS[5] = [...TORCHFLOWER_CROP, TORCHFLOWER]; CROPS[6] = PITCHER;
 for (const [kind, list] of [[4, BEETROOTS], [5, TORCHFLOWER_CROP], [6, PITCHER]] as const) list.forEach((id, age) => { CROP_KIND[id] = kind; CROP_AGE[id] = age; });
 for (const id of [TORCHFLOWER, PITCHER_PLANT, PITCHER_PLANT_UPPER]) IS_FLOWER[id] = 1;
+
+// What looks alike is kept once.
+{
+  const alike = sharer();
+  for (const table of [MODEL_QUADS, SHORT]) for (const i of table.keys()) if (table[i]) table[i] = alike.quads(table[i]);
+  for (const def of BLOCKS) for (const k of ['collisionBox', 'selectionBox'] as const) if (def[k]) def[k] = alike.list(def[k]);
+  for (const boxes of BLOCK_BOXES) for (const b of boxes ?? []) { b.box = alike.list(b.box); if (b.uv) b.uv = alike.list(b.uv); }
+}
 
 export const BLOCK_COUNT = BLOCKS.length;
 
