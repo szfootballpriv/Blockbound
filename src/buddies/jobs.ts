@@ -358,8 +358,8 @@ export class Worker {
   /** Where one of these blocks stands within reach of a short walk. */
   private *around(names: RegExp, r = 20): Doing<Spot | null> { return yield* this.seek(new Set(B.BLOCKS.filter((b) => names.test(b.name.slice(11))).map((b) => b.id)), 2, { r }); }
   /** Stand at a crafting table or a furnace: one near by, or one of its own. `mine`: it is to be taken along again. */
-  *station(kind: 'crafting_table' | 'furnace' | 'chest'): Doing<(Spot & { mine: boolean }) | null> {
-    const { me } = this, there = yield* this.around(new RegExp(`^${kind}`));
+  *station(kind: 'crafting_table' | 'furnace' | 'chest', again = true, another = false): Doing<(Spot & { mine: boolean }) | null> {
+    const { me } = this, there = another ? null : yield* this.around(new RegExp(`^${kind}`));
     if (there && (yield* me.go(touching(there.x, there.y, there.z, 3.6), { dig: 'soft', tries: 2, most: 4000 }))) return { ...there, mine: false };
     const item = `blockbound:${kind}`;
     if (!me.count(item) && !me.creative && !(yield* this.obtain(item, 1))) return null;
@@ -375,6 +375,9 @@ export class Worker {
       if (!NATURAL[w.getBlock(x, c.y + 1, z)] || this.beside({ x, y: c.y + 1, z }, B.FLUID_LAVA) || !(yield* me.dig(x, c.y + 1, z))) continue;
       if (me.put(x, c.y + 1, z, item)) return { x, y: c.y + 1, z, mine: true };
     }
+    // Up to the neck in water, or on a ledge: to where there is room beside one.
+    const room = (x: number, y: number, z: number) => (x !== c.x || z !== c.z) && standable(w, x, y, z) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.getBlock(x + dx, y, z + dz) === B.AIR && WAY[w.getBlock(x + dx, y - 1, z + dz)] === FULL);
+    if (again && (yield* me.go({ test: room, guess: () => 0 }, { dig: 'land', tries: 3, most: 3000 }))) return yield* this.station(kind, false, another);
     return null;
   }
   /** Take its own table along again. */
@@ -422,6 +425,14 @@ export class Worker {
     if (!fuel) return false;
     const f = yield* this.station('furnace');
     if (!f) return false;
+    // A lot of it goes into several at once, as anyone in a hurry does.
+    const all = [f], start = me.count(output), begin = me.ticks;
+    while (all.length < min(3, Math.ceil(n / 7)) && n >= 10) {
+      if (!me.count('blockbound:furnace') && !(me.count('blockbound:cobblestone') >= 8 && (yield* this.obtain('blockbound:furnace', 1, new Set(), false)))) break;
+      const g = yield* this.station('furnace', false, true);
+      if (!g) break;
+      all.push(g);
+    }
     const load = (item: string, slot: number, count: number) => {
       const i = me.inv.slots.findIndex((s) => s?.item === item);
       if (i < 0) return;
@@ -430,28 +441,39 @@ export class Worker {
       else for (let k = 0; k < count; k++) me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + slot, button: 1, shift: false });
       if (me.inv.cursor) me.say({ t: 'inventoryClick', slot: i, button: 0, shift: false });
     };
-    const start = me.count(output), begin = me.ticks;
-    me.use(f.x, f.y, f.z);
-    yield* this.wait(2);
-    for (const k of [0, 2]) me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + k, button: 0, shift: true });
-    load(fuel, 1, Math.ceil(n * 200 / burn(fuel)));
-    yield;
-    let put = 0;
-    while (put < n && me.count(input) > 0 && put < 64) { const i = me.inv.slots.find((s) => s?.item === input)!, k = min(n - put, i.count); load(input, 0, k); put += k; yield; if (put < n) break; }
-    me.say({ t: 'closeInventory' });
-    // Stay by it meanwhile, and look in now and then.
-    const from = me.count(output);
-    while (me.count(output) - from < put && me.ticks - begin < put * 215 + 400) {
-      yield* this.wait(min(put * 200 + 10, 400));
-      if (me.world.getBlock(f.x, f.y, f.z) === B.AIR) return false;
-      if (me.reach(f.x, f.y, f.z) > 4.4) yield* me.go(touching(f.x, f.y, f.z, 3.6), { dig: 'soft', tries: 2 });
-      me.use(f.x, f.y, f.z);
+    const to = function* (o: Spot): Doing { if (me.reach(o.x, o.y, o.z) > 4.4 && !(yield* me.go(touching(o.x, o.y, o.z, 3.6), { dig: 'soft', tries: 2 }))) return false; me.use(o.x, o.y, o.z); return true; };
+    const count = min(n, me.count(input)), part = Math.ceil(count / all.length);
+    let put = 0, most = 0;
+    for (const o of all) {
+      const mine = min(part, count - put);
+      if (mine <= 0 || !(yield* to(o))) continue;
+      yield* this.wait(2);
+      for (const k of [0, 2]) me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + k, button: 0, shift: true });
+      load(fuel, 1, Math.ceil(mine * 200 / burn(fuel)));
       yield;
-      me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 2, button: 0, shift: true });
+      let here = 0;
+      while (here < mine && here < 64) { const i = me.inv.slots.find((s) => s?.item === input); if (!i) break; const k = min(mine - here, i.count); load(input, 0, k); here += k; yield; }
+      put += here; most = max(most, here);
       me.say({ t: 'closeInventory' });
       yield;
     }
-    if (f.mine) yield* this.pack(f);
+    // Stay by it meanwhile, and look in now and then.
+    const from = me.count(output);
+    while (me.count(output) - from < put && me.ticks - begin < most * 215 + 600) {
+      yield* this.wait(min(most * 200 + 10, 400));
+      for (const o of all) {
+        if (!B.getBlock(me.world.getBlock(o.x, o.y, o.z)).name.includes('furnace') || !(yield* to(o))) continue;
+        yield;
+        me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 2, button: 0, shift: true });
+        me.say({ t: 'closeInventory' });
+        yield;
+      }
+    }
+    // (What is not done by then is taken along as it is.)
+    for (const o of all) {
+      if (me.count(output) - from < put && (yield* to(o))) { yield; for (const k of [0, 2]) me.say({ t: 'inventoryClick', slot: MENU_SLOT_BASE + k, button: 0, shift: true }); me.say({ t: 'closeInventory' }); yield; }
+      if (o.mine && (o === f || B.getBlock(me.world.getBlock(o.x, o.y, o.z)).name.includes('furnace'))) yield* this.pack(o);
+    }
     return me.count(output) > start;
   }
 
@@ -807,10 +829,11 @@ export class Worker {
         // Out of the way of whoever sets the last ones.
         if (site.left.some((c) => c.item && hypot(c.x + 0.5 - me.x, c.y - me.y, c.z + 0.5 - me.z) < 2.6)) { if (me.creative) yield* me.flyTo(me.x + 2.5 * (me.x > site.at.x ? 1 : -1), me.y + 3.5, me.z + 1, 0.8); else yield* me.go(away(site.at.x, site.at.z, 9), { dig: 'none', tries: 1, most: 1500 }); }
         yield* this.wait(10); if (![...site.taken].length) break; continue; }
-      const c0 = open[0], far = (c: Cell, f: Spot) => hypot(c.x + 0.5 - f.x, (c.y - f.y) * 0.8, c.z + 0.5 - f.z) + (c.item ? (c.y - c0.y) * 1.2 : 0), batch: Cell[] = [], chosen = new Set<string>();
+      // (Water runs on from what holds it.)
+      const firm = open[0].kind === 'water' ? new Set(open.filter((c) => c.kind === 'water' && me.against(c.x, c.y, c.z))) : null;
+      const c0 = firm?.size ? [...firm][0] : open[0], far = (c: Cell, f: Spot) => hypot(c.x + 0.5 - f.x, (c.y - f.y) * 0.8, c.z + 0.5 - f.z) + (c.item ? (c.y - c0.y) * 1.2 : 0), batch: Cell[] = [], chosen = new Set<string>();
       // Who flies builds a few courses at once, each on what is there already.
       const lifts = me.creative && !c0.late ? 2 : 0;
-      const firm = c0.kind === 'water' ? new Set(open.filter((c) => c.kind === 'water' && me.against(c.x, c.y, c.z))) : null;
       const first = open.filter((c) => (!firm?.size || firm.has(c)) && !c.item === !c0.item && !!c.late === !!c0.late && (c.item ? c.y <= c0.y + lifts : me.creative ? c.y >= c0.y - 4 : c.y === c0.y)).map((c) => ({ c, d: far(c, me) })).sort((a, b) => a.d - b.d).slice(0, 150).map((e) => e.c);
       let from: Spot = { x: me.x, y: me.y, z: me.z };
       for (let k = 0; k < (me.creative ? 30 : 40) && first.length; k++) {
@@ -820,6 +843,8 @@ export class Worker {
         const [c] = first.splice(best, 1);
         batch.push(c); chosen.add(key(c.x, c.y, c.z)); site.taken.add(c); from = { x: c.x + 0.5, y: c.y, z: c.z + 0.5 };
       }
+      // (All that is near may stand on what is not there yet.)
+      if (!batch.length) { batch.push(c0); site.taken.add(c0); }
       try {
         if (!me.creative) yield* this.materials(batch.filter((c) => c.item && !this.built(c)), site);
         for (const c of batch) {

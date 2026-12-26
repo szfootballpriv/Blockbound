@@ -1423,6 +1423,22 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Command blocks** (`server/commands/blocks.ts`) are one more part of the engine. A chain is followed at once in one tick, up to
   `max_command_sequence_length` and never through the same block twice; each runs at most once a tick.
 
+### 8y. Bots that play along (`src/buddies/`)
+Up to three `ServerPlayer`s (`buddy-0..2`, `helper = true`) in the single-player `GameServer`, moved by a `Crew` after
+each server tick. A `Body` sends the same messages a client does (move, dig, place, use, menus), so reach, breaking times, hunger and
+damage are the server's. Thinking (ways, plans) shares one `Clock` of 2.5 ms per tick; jobs are generators
+advanced one step per tick.
+
+| File | What |
+| --- | --- |
+| `talk.ts` | A line of chat to orders: words, spelling, numbers, places, several orders in one line. Rules, no language model. |
+| `Buddy.ts` | One companion: orders in turn, what cannot wait (air, fire, escape, eating), what it says of itself. |
+| `jobs.ts` | Getting things (carried, chest, crafted, smelted, mined, hunted), farming, storing, giving, building. |
+| `route.ts`, `Body.ts` | Ways with digging, bridging, pillars, water, ladders, doors; following them; staying clear of beasts, lava and edges. |
+| `battle.ts` | Threats, weapon, shield, bow, footwork; `outmatched` weighs both sides, `escape` goes up a pillar or runs. |
+| `plans.ts` | Buildings as lists of blocks for a size and materials. |
+| `Crew.ts`, `names.ts` | Who hears what, shared building sites, death, travel between worlds, saving in `WorldMeta.crew`. |
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the

@@ -10,7 +10,7 @@ import type { Crew } from './Crew';
 import { digOf, display, goodness, pick, prefer, type Dig } from './know';
 import { Site, Worker, type Spot } from './jobs';
 import { BUILDINGS, draw, placed, type Cell } from './plans';
-import { FULL, NATURAL, WAY, footing, near } from './route';
+import { FREE, FULL, NATURAL, WATER, WAY, footing, near, type Goal } from './route';
 import { any, type Order } from './talk';
 
 const { abs, floor, hypot, max, min, round, PI } = Math;
@@ -34,6 +34,8 @@ export class Buddy {
   private job: Doing<unknown> | null = null;
   /** What cannot wait: to eat, to get out of a fire, to run. */
   private reflex: Doing<unknown> | null = null;
+  /** Out of air. */
+  private gasping: Doing<unknown> | null = null;
   private foe: Mob | null = null;
   private readonly spared = new Map<number, number>();
   private cooled = new Map<string, number>();
@@ -72,7 +74,7 @@ export class Buddy {
   /** Leave off whatever it is at. */
   drop(): void {
     this.queue.length = 0;
-    this.job?.return(undefined); this.job = null; this.order = null; this.reflex = null;
+    this.job?.return(undefined); this.job = null; this.order = null; this.reflex = this.gasping = null;
     this.site = null;
     if (this.body.here) {
       if (this.player.menu) this.body.say({ t: 'closeInventory' });
@@ -167,6 +169,12 @@ export class Buddy {
     const { body, player: p } = this, st = p.stats;
     if (p.sleeping) { if (!this.job || this.queue.length) body.say({ t: 'leaveBed' }); else if (this.job.next().done) { this.job = null; this.order = null; } return; }
     if (body.ticks % 40 === 0 && !body.creative && !(this.order?.do === 'get' && !this.order.self) && this.order?.do !== 'give') this.battle.dress();
+    if (this.gasping) { if (this.gasping.next().done) this.gasping = null; return; }
+    if (!body.creative && body.wetEyes && st.air < 300 && st.air < this.climbTime()) {
+      this.reflex?.return(undefined); this.reflex = null;
+      this.gasping = this.surface(); this.gasping.next();
+      return;
+    }
     if (this.reflex) { if (this.reflex.next().done) this.reflex = null; return; }
     if (!body.creative && body.burning && this.now('burn', 40)) {
       const f = footing(body.world, body.x, body.y, body.z, 5);
@@ -175,6 +183,12 @@ export class Buddy {
     this.watch();
     const { foe } = this;
     if (foe && !(this.order?.do === 'hunt' || this.order?.do === 'get' && body.creative)) {
+      if (!body.creative && foe.target === this.id && this.battle.outmatched(foe) && this.now('escape', 200)) {
+        this.mention('beast', 900, any([`${this.a(foe)} is after me, getting away!`, `nope, not fighting ${this.a(foe)} like this`]));
+        this.reflex = this.battle.escape(foe, this.apart ? null : this.owner ?? null, () => (st.food < 20 && this.work.food() >= 0 ? this.work.eat() : null));
+        this.reflex.next();
+        return;
+      }
       if (st.health <= 7 && !body.creative && this.now('flee', 160)) {
         this.mention('help', 500, any([`help! ${this.a(foe)} is killing me at ${at(body)}`, `i'm almost dead, ${this.a(foe)} is on me! help!`, `low hp!! need help with ${this.a(foe)}`]));
         const heal = this.work.food(true), golden = heal >= 0 && /golden_apple/.test(body.inv.slots[heal]!.item);
@@ -214,10 +228,27 @@ export class Buddy {
     }
   }
 
+  /** How much air it takes to get up from here, with some to spare. */
+  private climbTime(): number {
+    const { body } = this, c = body.cell(), w = body.world;
+    let k = 1; while (k < 20 && WAY[w.getBlock(c.x, c.y + k, c.z)] === WATER) k++;
+    // (With a roof over the water there is a way to be found first.)
+    return 50 + k * 10 + (WAY[w.getBlock(c.x, c.y + k, c.z)] === FREE ? 0 : 90);
+  }
+  /** Up to where there is air: by the way it can swim, or else dig. */
+  private *surface(): Doing {
+    const { body } = this, w = body.world;
+    this.battle.rest();
+    const up: Goal = { guess: () => 0, test: (x, y, z) => WAY[w.getBlock(x, y + 1, z)] === FREE };
+    if (body.wetEyes) for (const dig of ['none', 'land', undefined] as const) if (yield* body.go(up, { dig, tries: 1, most: 700 })) break;
+    for (let i = 0; i < 80 && this.player.stats.air < 280 && !body.wetEyes; i++) { if (body.physics.inWater) body.want.jump = true; yield; }
+    return true;
+  }
+
   private *retreat(foe: Mob, golden: boolean): Doing {
     const { work, body } = this;
     if (golden && this.distance(foe) > 2.5) { yield* work.eat(true); return true; }
-    yield* this.battle.flee(foe, this.apart ? null : this.owner ?? null);
+    yield* this.battle.escape(foe, this.apart ? null : this.owner ?? null, () => (this.player.stats.food < 20 && work.food() >= 0 ? work.eat() : null));
     if (golden) yield* work.eat(true);
     else for (let i = 0; i < 3 && work.food() >= 0 && this.player.stats.food < 20 && (!alive(foe) || this.distance(foe) > 7); i++) yield* work.eat();
     // Give the wounds a while.

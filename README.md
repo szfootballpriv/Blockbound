@@ -190,6 +190,8 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   and ships, shulkers and shulker boxes, chorus and purpur; elytra and fireworks on keyboard,
   touch and controller. In the same update: mace training, an immortal bot, totems in kits.
   Results in [docs/STAGE11_REPORT.md](docs/STAGE11_REPORT.md).
+- **Bots that play along:** up to three companions in a world of your own, in Survival, Creative or Hardcore, with the
+  names you give them. See "Bots in your world" below. Results in [docs/BOTS_REPORT.md](docs/BOTS_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image
@@ -334,6 +336,19 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
   Everyone may use `/help`, `/me`, `/msg` and the like.
 - **Command blocks** can be placed, opened and broken only in Creative by someone who may use commands. An owner can switch
   them off for a server.
+
+- **Bots in your world** (single-player):
+  - **Create World > Bots: None / 1 / 2 / 3** and a name for each. Later: the game menu's **Bots** (add, rename, send away).
+  - Open the chat and write as you would to a friend. With several, start with a name (`Max, get 20 iron`) or `everyone`;
+    without a name whoever is free does it. Several things in one go work: `get wood and then build a house`.
+  - They follow, stay, come, guard a place or you, and fight; get, mine, chop, craft, smelt, cook, hunt, farm, breed,
+    store, give and share; put up light, sleep, explore, dig tunnels and holes, clear ground; get themselves better gear;
+    and build: house, mansion, castle, tower, lighthouse, barn, pen, farm, wall, bridge, road, pool, pyramid and more,
+    `big` or `small` and of what you say (`build a big castle out of deepslate`). `undo` takes the last one away again.
+  - They speak up themselves: ask for what they are missing, call for help in a fight, warn you, and suggest things to do.
+  - They are players like you: same speed, reach, hunger and damage, and nothing out of thin air (in Creative they have
+    everything, as you do). If one dies in Survival it comes back and fetches its things; in Hardcore it is gone.
+  - They understand a set of orders in many wordings, not everything one can say. When they do not get it they say so.
 
 - **PvP Bot** (its own entry on the main menu, no world is saved):
   - Easy, Normal, Hard and Expert differ in how the bot sees, aims and

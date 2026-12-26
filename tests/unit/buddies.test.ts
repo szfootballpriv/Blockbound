@@ -232,7 +232,7 @@ describe('keeping alive, like somebody who knows the game', () => {
     expect(c.max.player.x).toBeGreaterThan(39);
     expect(c.max.player.stats.health).toBe(20);
   });
-  it('kills every pig there is when told "the pigs", digs a tunnel worth the name, and puts armor made for somebody else in their hands', () => {
+  it('kills every pig there is when told "the pigs", and puts armor made for somebody else in their hands', () => {
     const c = company();
     give(c, ['iron_sword', 1]);
     for (let i = 0; i < 3; i++) c.main.mobs.spawn('pig', 8 + i, 64, 5, 0);
@@ -241,9 +241,59 @@ describe('keeping alive, like somebody who knows the game', () => {
     give(c, ['iron_ingot', 24], ['oak_log', 4]);
     c.ask('make iron armor', 2500); c.run(100);
     for (const k of ['helmet', 'chestplate', 'leggings', 'boots']) expect(has(c.me, `iron_${k}`), k).toBe(1);
+  }, 20_000);
+  it('digs a tunnel worth the name', () => {
     const d = company({ seed: 11 });
     give(d, ['iron_pickaxe', 1], ['iron_shovel', 1]);
     d.ask('dig a tunnel 12 long', 3000);
     expect(d.max.player.y).toBeLessThan(60);
+  }, 20_000);
+  it('gets up on a pillar from a beast that is too strong, waits there, and comes to no harm', () => {
+    const c = company(), p = c.max.player;
+    c.main.setDifficulty('normal');
+    give(c, ['dirt', 20], ['stone_sword', 1]);
+    c.crew.heard('stay here'); c.run(30);
+    c.me.x = p.x - 30; c.me.z = p.z - 30;
+    const m = c.main.mobs.spawn('bison', p.x + 10, 64, p.z, 0)!;
+    c.main.mobs.hurt(m, 1, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
+    let top = 0, close = 99;
+    c.run(200, () => { top = Math.max(top, p.y); close = Math.min(close, Math.hypot(m.x - p.x, m.z - p.z)); return p.stats.dead; });
+    expect(close).toBeLessThan(3);
+    expect(top).toBeGreaterThan(67);
+    expect(p.stats.health).toBe(20);
   });
+  it('comes up for air in time, also where there is a roof over the water with one hole in it', () => {
+    const c = company(), p = c.max.player;
+    c.crew.heard('stay here'); c.run(30);
+    for (let y = 50; y < 64; y++) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) c.world.setBlock(10 + a, y, 10 + b, y > 60 && !(a === 2 && b === 2) ? B.STONE : B.WATER);
+    Object.assign(c.max.body.physics, { x: 10.5, y: 50, z: 10.5 }); Object.assign(p, { x: 10.5, y: 50, z: 10.5 });
+    p.stats.air = 230;
+    c.run(400);
+    expect(p.stats.health).toBe(20);
+    expect(p.y).toBeGreaterThan(63);
+  });
+  it('beats three zombies on Hard with an iron sword and no armor', () => {
+    let won = 0;
+    for (let k = 0; k < 3; k++) {
+      const c = company(), p = c.max.player;
+      c.main.setDifficulty('hard');
+      c.main.sim.time.day = 14000;
+      give(c, ['iron_sword', 1]);
+      c.crew.heard('stay here'); c.run(30);
+      c.me.x += 60;
+      const l = [0, 3, 6].map((z) => c.main.mobs.spawn('zombie', p.x + 9, 64, p.z + z, 0)!);
+      c.run(900, () => p.stats.dead || l.every((m) => !m.alive));
+      if (!p.stats.dead && l.every((m) => !m.alive)) won++;
+    }
+    expect(won).toBeGreaterThanOrEqual(2);
+  }, 20_000);
+  it('three of them build a big castle to the last block', () => {
+    const c = company({ names: ['Max', 'Zoe', 'Leo'], mode: 'creative', radius: 6 });
+    c.crew.heard('everyone build a big castle'); c.run(20);
+    const site = c.crew.sites[0];
+    expect(site.total).toBeGreaterThan(1000);
+    c.run(10000, () => c.crew.buddies.every((b) => !b.busy));
+    expect(site.left).toHaveLength(0);
+    expect(site.skipped).toBe(0);
+  }, 40_000);
 });

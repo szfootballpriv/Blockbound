@@ -1,10 +1,12 @@
 import { bonusDamage, enchantLevel } from '../inventory/enchantments';
 import { ARMOR_SLOT_BASE, OFFHAND_SLOT, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, attackStrengthDelay, getItem } from '../inventory/items';
+import { damageAfterArmor } from '../mobs/defs';
 import type { Mob } from '../server/mobs/Mob';
 import type { ServerPlayer } from '../server/GameServer';
 import type { Body, Doing } from './Body';
-import { BAD, FREE, FULL, LOW, WATER, WAY, away, near, type Goal } from './route';
+import { RUBBLE } from './Body';
+import { BAD, FREE, FULL, LOW, WATER, WAY, at, away, near, type Goal } from './route';
 
 const { abs, floor, hypot, max, min } = Math;
 
@@ -163,6 +165,12 @@ export class Battle {
     const delay = attackStrengthDelay(me.inv.selectedStack()?.item, me.player.stats.effects.get('haste') ? 1 : 0), charged = me.rested >= delay, soon = delay - me.rested;
     const coming = shooter ? this.incoming() : Infinity;
 
+    // One that comes by itself is let come, and met at arm's length.
+    if (!shooter && !flies && m.target === me.id && level && flat < 7 && seen && !p.inWater && !p.flying && !p.climbing && me.player.riding === null) {
+      this.duel(m, dx, dz, flat, reach, delay, y);
+      return true;
+    }
+
     // Behind the shield while there is nothing to strike with yet, or while a shot comes.
     const guard = me.inv.offhand?.item === 'blockbound:shield' && ((coming < 9) || (soon > 7 && reach < 3.4 && !shooter));
     if (reach <= 2.95 && charged && seen) {
@@ -191,6 +199,49 @@ export class Battle {
   }
 
   /** Several at once at close quarters. */
+  /**
+   * Against one that has to come close to strike: our arm is longer. Stay out
+   * of its reach, jump as it walks into ours so that the blow falls on the way
+   * down, and give way until the next one is ready - away from all of them.
+   */
+  private duel(m: Mob, dx: number, dz: number, flat: number, reach: number, delay: number, y: number): void {
+    const { me } = this, p = me.physics, soon = delay - me.rested, its = m.width / 2 + 1.13;
+    let ax = 0, az = 0, near_ = 0;
+    for (const o of me.server.mobs.mobs.values()) {
+      if (!alive(o) || o.target !== me.id || abs(o.y - me.y) > 3) continue;
+      const x = me.x - o.x, z = me.z - o.z, d = max(0.4, hypot(x, z));
+      if (d < 6) { ax += x / d ** 3; az += z / d ** 3; if (d < its + 0.6) near_++; }
+    }
+    const l = max(1e-6, hypot(ax, az)); ax /= l; az /= l;
+    const pace = this.pace.id === m.id ? max(0, min(0.4, ((this.pace.x - m.x) * -dx + (this.pace.z - m.z) * -dz) / max(0.1, flat))) : 0.12;
+    this.pace = { id: m.id, x: m.x, z: m.z };
+    const back = (k = 1): boolean => {
+      for (const turn of [0, 0.7, -0.7, 1.3, -1.3]) { const c = Math.cos(turn * this.side), s = Math.sin(turn * this.side); if (this.move(ax * c - az * s, az * c + ax * s, k)) return true; }
+      return false;
+    };
+    const strike = () => { this.shield(false); me.want.sprint = false; if (!p.onGround) me.player.sprinting = false; me.say({ t: 'attack', id: m.id }); me.rested = 0; };
+    me.want.sprint = false;
+    if (!p.onGround) {
+      if (p.vy < -0.08 && soon <= 0 && reach <= 2.95) { strike(); return; }
+      if (flat < its + 0.75) back(); else if (flat > its + 1.5) this.move(dx, dz, 0.8);
+      return;
+    }
+    const then = flat - pace * 7;
+    if (soon <= 6 && then < its + 1.6 && then > its - 0.35 && near_ < 2 && this.headroom(y)) {
+      this.shield(false);
+      me.want.jump = true;
+      if (then < its + 0.8) back();
+      return;
+    }
+    if (soon <= 0 && reach <= 2.95) { strike(); return; }
+    this.shield(soon > 5 && flat < its + 0.8);
+    if (flat < its + (soon > 0 ? 1.3 : 0.9)) { if (!back()) this.move(-dz, dx, this.side); return; }
+    if (flat > its + 2.6) this.move(dx, dz, 1);
+    else if (pace < 0.03 && soon <= 6) this.move(dx, dz, 0.6);
+  }
+  /** Where the one it fights was a tick ago. */
+  private pace = { id: -1, x: 0, z: 0 };
+
   private pressed(): boolean { let n = 0; for (const m of this.me.server.mobs.mobs.values()) if (alive(m) && m.target && hypot(m.x - this.me.x, m.y - this.me.y, m.z - this.me.z) < 4) n++; return n > 2; }
   private headroom(y: number): boolean { const { me } = this; return WAY[me.world.getBlock(floor(me.x), y + 2, floor(me.z))] === FREE; }
   private straight(dx: number, dz: number, d: number): boolean {
@@ -211,7 +262,7 @@ export class Battle {
     return t > 0 && t < d && abs((f.x - me.x) * dz - (f.z - me.z) * dx) / d < 1.1;
   }
 
-  private shoot(m: Mob, slot: number, flat: number): boolean {
+  private shoot(m: Mob, slot: number, flat: number, still = false): boolean {
     const { me } = this, h = me.inv.slots[slot];
     if (!h) return false;
     if (me.inv.selected !== slot && me.inv.selectedStack() !== h) { this.shield(false); me.take(slot); this.drawn = 0; }
@@ -222,11 +273,64 @@ export class Battle {
     me.lookTo(Math.atan2(-(mx - me.x), -(mz - me.z)), pitch); me.yaw = Math.atan2(-(mx - me.x), -(mz - me.z)); me.pitch = pitch;
     if (!me.player.using) { me.say({ t: 'startUse', hand: 'main' }); this.drawn = 1; return true; }
     this.drawn++;
-    if (flat < 14 && !FLYERS.has(m.type)) this.move(-(m.x - me.x), -(m.z - me.z), 0.8);
+    if (still) { /* up on its pillar */ }
+    else if (flat < 14 && !FLYERS.has(m.type)) this.move(-(m.x - me.x), -(m.z - me.z), 0.8);
     else this.move(-(mz - me.z) * this.side, (mx - me.x) * this.side, 0.6);
     if (this.drawn > 21) {
       const pl = me.player; pl.yaw = me.yaw; pl.pitch = pitch;
       me.say({ t: 'stopUse' }); this.drawn = 0; me.rested = 0;
+    }
+    return true;
+  }
+
+  /** Is this more than it can win, going by what each does to the other and how much each can take? */
+  outmatched(foe: Mob): boolean {
+    const { me } = this, st = me.player.stats, slot = this.weapon(foe), it = slot >= 0 ? me.inv.slots[slot] : null;
+    const mine = (it ? bite(it) : 1) * 1.2 * 20 / attackStrengthDelay(it?.item, 0);
+    let work = 0, pain = 0;
+    for (const m of me.server.mobs.mobs.values()) {
+      if (!alive(m) || m.lifeless || (m !== foe && !(m.target === me.id && hypot(m.x - me.x, m.y - me.y, m.z - me.z) < 9))) continue;
+      const { defense, toughness } = me.inv.armorValue(), hit = damageAfterArmor(m.def.attack, defense, toughness);
+      work += m.health / mine;
+      // (Wild beasts strike hard now and then; the rest is kept off with good footwork most of the time.)
+      pain += hit * 20 / m.def.attackEvery * (m.def.wild ? 1 : SHOOTERS.has(m.type) ? 0.4 : 0.25);
+    }
+    return pain > 0 && st.health / pain < work * (foe.def.wild ? 1.1 : 0.7);
+  }
+  /**
+   * From one that is too strong: up on a pillar where it cannot reach, and
+   * with a bow, shoot it from there; or run, where there is nothing to build
+   * with or it is too close.
+   */
+  *escape(from: Mob, to: ServerPlayer | null, eat: () => Doing | null = () => null): Doing {
+    const { me } = this, reach = Math.ceil(from.height) + (from.def.wild ? 3 : 2),
+      shot = () => { for (const m of me.server.mobs.mobs.values()) if (m.target === me.id && (SHOOTERS.has(m.type) || FLYERS.has(m.type)) && alive(m)) return true; return false; },
+      rubble = () => me.count((i) => RUBBLE.includes(i));
+    this.rest();
+    for (let turn = 0, free_ = 0; turn < 6 && alive(from); turn++) {
+      // (It may lose sight for a moment and go on.)
+      while (from.target !== me.id && free_ < 30) { free_++; me.lookAt(from.x, from.y + 1, from.z); yield; }
+      if (from.target !== me.id) return true;
+      free_ = 0;
+      const d = hypot(from.x - me.x, from.z - me.z), c = me.cell();
+      let free = 0; while (free < reach + 2 && WAY[me.world.getBlock(c.x, c.y + free, c.z)] === FREE) free++;
+      if (d > (from.def.sprint > 5.5 ? 2 : 3.2) && rubble() >= reach && free >= reach + 2 && !shot() && WAY[me.world.getBlock(c.x, c.y - 1, c.z)] === FULL) {
+        if (yield* me.go(at(c.x, c.y + reach, c.z), { dig: 'none', tries: 1, most: 300 })) {
+          // (Until it has gone its way; one that lies down right under it is not waited for for ever.)
+          for (let calm = 0, i = 0; i < 1800 && calm < 60 && alive(from); i++) {
+            const mine = from.target === me.id, off = hypot(from.x - me.x, from.z - me.z);
+            calm = mine ? (off < 20 ? 0 : calm + 1) : off > 12 ? calm + 1 : calm + 0.1;
+            if (me.player.stats.health < me.player.stats.maxHealth - 1 && i % 20 === 5) { const meal = eat(); if (meal) { this.rest(); yield* meal; } }
+            const arrows = this.bow >= 0;
+            if (arrows && mine) this.shoot(from, this.bow, max(1, hypot(from.x - me.x, from.z - me.z)), true);
+            else me.lookAt(from.x, from.y + 1, from.z);
+            yield;
+          }
+          this.rest();
+          return true;
+        }
+      }
+      yield* this.flee(from, to);
     }
     return true;
   }

@@ -191,12 +191,19 @@ export class Body {
   /** Distance from the eyes to a block. */
   reach(x: number, y: number, z: number): number { return hypot(x + 0.5 - this.x, y + 0.5 - this.eyeY, z + 0.5 - this.z); }
 
+  /** Does it stand on that, over a drop or over lava? Nobody digs straight down there. */
+  private holds(x: number, y: number, z: number): boolean {
+    if (this.creative || !this.physics.onGround || y !== floor(this.y - 0.01) || abs(x + 0.5 - this.x) > 0.8 || abs(z + 0.5 - this.z) > 0.8) return false;
+    const w = this.world, most = this.player.stats.health > 12 ? 5 : 3;
+    for (let k = 1; k <= most; k++) { const a = WAY[w.getBlock(x, y - k, z)]; if (a === BAD || a === HOT) return true; if (a !== FREE) return false; }
+    return true;
+  }
   /** Dig a block out. True once it is gone. */
   *dig(x: number, y: number, z: number, best = true): Doing {
     for (let turn = 0; turn < 12; turn++) {
       const w = this.world, id = w.getBlock(x, y, z), def = B.getBlock(id);
       if (id === B.AIR || !def.selectable || B.FLUID_KIND[id]) return true;
-      if (def.hardness < 0 || this.reach(x, y, z) > 5.6) return false;
+      if (def.hardness < 0 || this.reach(x, y, z) > 5.6 || this.holds(x, y, z)) return false;
       if (this.creative) {
         if (getItem(this.inv.selectedStack()?.item ?? '')?.tool?.kind === 'sword') this.bare();
       } else if (best) { const t = this.toolFor(id); if (t >= 0) this.take(t); else if (getItem(this.inv.selectedStack()?.item ?? '')?.maxDamage) this.bare(); }
@@ -417,7 +424,8 @@ export class Body {
       if (!(yield* this.dig(...d))) return false;
     }
     if (s.how === 'pillar') {
-      const [bx, by, bz] = s.put!;
+      if (!s.put) return false;
+      const [bx, by, bz] = s.put;
       for (let i = 0; i < 30; i++) {
         const item = this.scrap();
         if (!item) return false;
