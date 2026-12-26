@@ -65,6 +65,7 @@ Traps and riddles that work with real redstone: the arrow corridor and the lever
 
 Villagers live by the clock: they work, meet at the bell, and sleep in beds of their own. In the tests all of a village had a bed and slept at night, and took jobs by themselves in the morning. Iron golems guard them; a bell rings them home; at night zombies may besiege a village.
 Trading, breeding and farming are the ones from Stage 5, not replaced. New: the cartographer, with explorer maps.
+Some houses have beds upstairs, so our villagers know how to climb ladders (in Java they do not); zombies do not.
 
 ## 5. Loot
 
