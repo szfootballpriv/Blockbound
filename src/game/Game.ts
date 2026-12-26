@@ -101,6 +101,8 @@ export interface GameHooks {
   onTravel?(to: DimensionType | null): void;
   /** The bar of a boss: there, changed or gone. */
   onBoss?(bar: BossBar | null): void;
+  /** One's own totem of undying went off. */
+  onTotem?(): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
   /** Something for the chat, the writing in it, or the big words and the list of scores over the world. */
@@ -1095,12 +1097,33 @@ export class Game {
   }
 
   /** Another player did something, or something happened to them. */
+  /** Totems that went off, and how long they still spray: whose, and one's own as null (vanilla: 30 ticks). */
+  private totems: { id: number | null; left: number }[] = [];
+  private sprayTotems(): void {
+    this.totems = this.totems.filter((t) => {
+      const at = t.id === null ? { ...this.physics, height: 1.8 } : this.others.positionOf(t.id);
+      if (!at || --t.left < 0) return false;
+      for (let i = 0; i < 16; i++) {
+        const x = Math.random() * 2 - 1, y = Math.random() * 2 - 1, z = Math.random() * 2 - 1;
+        if (x * x + y * y + z * z <= 1) this.particles.totem(at.x + x * 0.15, at.y + at.height * (0.5 + y / 4), at.z + z * 0.15, x * 0.9, (y + 0.2) * 0.9, z * 0.9);
+      }
+      return true;
+    });
+  }
+
   private playerEvent(id: number, ev: PlayerEvent): void {
+    if (ev === 'totem' && !this.others.positionOf(id)) {
+      this.totems.push({ id: null, left: 30 });
+      this.ear.play('item.totem.use', { x: this.physics.x, y: this.physics.y + 1, z: this.physics.z });
+      this.hooks.onTotem?.();
+      return;
+    }
     this.others.event(id, ev);
     const at = this.others.positionOf(id);
     if (!at) return;
     if (ev === 'hurt' || ev === 'death') this.ear.play(`entity.player.${ev}`, { x: at.x, y: at.y + 1, z: at.z, pitch: Game.jitter(0.2) });
     if (ev === 'crit') this.critBurst(at.x, at.y, at.z, 0.6, at.height);
+    if (ev === 'totem') { this.totems.push({ id, left: 30 }); this.ear.play('item.totem.use', { x: at.x, y: at.y + 1, z: at.z }); }
   }
 
   /** vanilla crit emitter: bursts of crit stars flying out of a body. */
@@ -1564,6 +1587,7 @@ export class Game {
     this.effects.tick();
     this.hazes.tick(this.physics.x, this.physics.z);
     this.shafts.tick();
+    if (this.totems.length) this.sprayTotems();
     this.bobbers.tick();
     this.hand.cast = this.bobbers.handOf(this.playerId);
     if (this.stats.effects.length && this.state === 'playing' && Math.random() < (this.effects.get('invisibility') ? 1 / 15 : 0.25)) {

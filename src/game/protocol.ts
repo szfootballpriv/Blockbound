@@ -353,7 +353,7 @@ export interface PlayerState {
 }
 
 /** One-off things other players are seen doing. */
-export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn';
+export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn' | /** A totem of undying went off. */ 'totem';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }

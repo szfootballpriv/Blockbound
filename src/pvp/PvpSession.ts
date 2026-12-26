@@ -8,7 +8,7 @@ import type { ServerPlayer } from '../server/GameServer';
 import { ARENAS, ARENA_NAMES, STARTS, startOf } from './arena';
 import { DEFAULT_LAYOUT, teamSizes, type BotLevel, type KitLayout, type MatchSetup } from './kit';
 import { Match, type MatchState } from './match';
-import { Training, drillSetup, type Drill, type DrillScore } from './training';
+import { DRILL_NAMES, Training, drillSetup, type Drill, type DrillScore } from './training';
 import { ShieldDummy } from '../bot/ShieldDummy';
 
 export const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
@@ -20,7 +20,7 @@ const HOURS = { colosseum: 3500, glade: 6000, ruins: 9800 };
 export function arenaMeta(setup: MatchSetup, drill?: Drill): WorldMeta {
   const s = STARTS[0];
   return {
-    id: 'pvp-arena', name: `${drill ? 'Shield Training' : `PvP Bot (${setup.teams === '1v1' ? '' : `${setup.teams}, `}${LEVEL_NAMES[setup.level]})`} - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
+    id: 'pvp-arena', name: `${drill ? DRILL_NAMES[drill.kind ?? 'shield'] : `PvP Bot (${setup.teams === '1v1' ? '' : `${setup.teams}, `}${LEVEL_NAMES[setup.level]})`} - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
     dimension: 'blockbound:arena', created: 0, lastPlayed: 0, playTime: 0, spawn: { x: s.x, y: s.y, z: s.z }, version: 1, generator: CURRENT_GENERATOR,
     difficulty: 'normal', difficultyLocked: true, time: { day: HOURS[setup.arena], game: 0 },
   };
@@ -52,9 +52,9 @@ export class PvpSession {
   /** The match moved on (count, start, a round won, the end). */
   onChange: ((s: MatchState) => void) | null = null;
 
-  /** `drill`: training with a shield in place of a match. */
+  /** `drill`: training in place of a match. */
   constructor(readonly game: Game, setup: MatchSetup, layout: KitLayout, readonly drill?: Drill) {
-    this.setup = setup = drill ? drillSetup(drill) : setup;
+    this.setup = setup = drill ? drillSetup(drill, setup) : setup;
     const server = game.server, you = game.playerId, [yours, theirs] = teamSizes(setup.teams);
     const make = (id: string, name: string, side: number, i: number): BotClient => {
       const brain = drill ? null : new Brain({ world: server.world }, SKILLS[setup.level]), bot = new BotClient(server, id, name, brain ?? new ShieldDummy(drill!, server.world), startOf(side, i), side === 1);
@@ -62,12 +62,13 @@ export class PvpSession {
       bot.bars = (p) => this.left(p);
       return bot;
     };
-    this.foes = Array.from({ length: theirs }, (_, i) => make(i ? `pvp-bot-${i + 1}` : 'pvp-bot', drill ? 'Shield Bot' : foeName(setup.level, i, theirs), 1, i));
+    this.foes = Array.from({ length: theirs }, (_, i) => make(i ? `pvp-bot-${i + 1}` : 'pvp-bot', drill ? { shield: 'Shield Bot', mace: 'Mace Bot', stun: 'Shield Bot', immortal: 'Immortal Bot' }[drill.kind ?? 'shield'] : foeName(setup.level, i, theirs), 1, i));
     this.mates = Array.from({ length: yours - 1 }, (_, i) => make(`pvp-mate-${i + 1}`, mateName(i, yours - 1), 0, i + 1));
     [this.bot, this.brain] = [this.foes[0], this.brains[0]];
     const sides = [[you, ...this.mates.map((b) => b.player.id)], this.foes.map((b) => b.player.id)] as const;
     [this.mates, this.foes].forEach((bots, side) => { for (const b of bots) { b.mates = new Set(sides[side].filter((id) => id !== b.player.id)); b.partners = bots.filter((o) => o !== b); } });
-    this.match = new (drill ? Training : Match)(server, setup, { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) }, sides);
+    const layouts = { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) };
+    this.match = drill ? new Training(server, setup, layouts, sides, drill.kind) : new Match(server, setup, layouts, sides);
     this.match.watchers = new Set([you]);
     this.match.onChange = (s) => this.onChange?.(s);
     // Whose side somebody is on is written in the colour of their name.

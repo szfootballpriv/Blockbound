@@ -17,17 +17,17 @@ export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat'
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number; charges: number; jabs: number;
-  dives: number; smashes: number; swaps: number; lunges: number; pearls: number; escapes: number;
+  dives: number; smashes: number; totems: number; swaps: number; lunges: number; pearls: number; escapes: number;
   cocoons: number; meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
   drinks: number; healsThrown: number; buffsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, dives: 0, pearls: 0, escapes: 0, smashes: 0, swaps: 0, lunges: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
+const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, dives: 0, pearls: 0, totems: 0, escapes: 0, smashes: 0, swaps: 0, lunges: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
 const REACH = 3;
-const PEARL = 'blockbound:ender_pearl';
+const PEARL = 'blockbound:ender_pearl', TOTEM = 'blockbound:totem_of_undying';
 const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 const id = (s: string) => `blockbound:${s}`;
 type Trick = 'webs' | 'lava' | 'flint' | 'water';
@@ -223,6 +223,7 @@ export class Brain implements Player {
 
     if (now >= this.nextThought) { this.nextThought = now + s.think; this.think(me, b, gap); }
     if (this.bag) { this.rummage(me, b, gap); if (this.bag) return; }
+    if (this.minds.size && this.keepTotem(me)) return;
     if (this.cocoon) { input.use = this.sitTight(me, b); if (this.cocoon) return; input.use = false; }
     if (this.pearl) { this.playPearl(me, b); if (this.pearl) return; }
     if (this.rescue(me, b, gap)) { this.potion = null; return; }
@@ -1153,6 +1154,35 @@ export class Brain implements Player {
     }
     return -1;
   }
+
+  /**
+   * A totem belongs in the offhand: always when that is empty, and in place of the shield once
+   * the next blows may kill. It takes a moment to think of it, and longer to fetch one from the bag.
+   */
+  private keepTotem(me: BotClient): boolean {
+    const now = me.ticks, off = this.offItem(me), all = me.stats.health + (me.stats.absorption ?? 0), slots = me.inventory.slots;
+    const at = slots.findIndex((s) => s?.item === TOTEM), wants = at >= 0 && off !== TOTEM && (!off || all <= this.skill.healAt + 1);
+    // None left: the shield goes back where it was.
+    const shield = at < 0 && !off ? slots.findIndex((s, i) => i < 9 && s?.item === id('shield')) : -1;
+    if (!wants && shield < 0) { this.totemAt = 0; return false; }
+    if (!this.totemAt) { this.totemAt = now + this.skill.reaction + 2 + Math.floor(this.rand() * 6); return false; }
+    if (now < this.totemAt || me.interaction.eating !== null || this.potion) return false;
+    this.totemAt = 0;
+    const slot = wants ? at : shield;
+    if (slot < 9) {
+      me.selectSlot(slot);
+      me.server.handle(me.player.id, { t: 'swapHands' });
+      if (wants) this.habits.totems++;
+      return true;
+    }
+    if (now < this.noBagUntil) return false;
+    me.openBag();
+    this.bag = { next: now + 3 + Math.ceil(this.skill.reaction / 2), put: OFFHAND_SLOT, clicks: off ? [slot, OFFHAND_SLOT, slot] : [slot, OFFHAND_SLOT] };
+    this.doing = 'restock';
+    this.habits.totems++;
+    return true;
+  }
+  private totemAt = 0;
 
   /** In the bag, standing still like anyone with that screen open: one click every few ticks. */
   private rummage(me: BotClient, b: Belief | null, gap: number): void {

@@ -13,18 +13,20 @@ const NEAR = 2.6, FAR = 3.6, RUN = 7;
  * A partner to train against a shield with. It turns to its rival, keeps
  * near, and raises its shield: for good, or up and down in an even beat.
  * It never hits. Knocked aside, the shield is down for its five seconds
- * as in any fight.
+ * as in any fight; to train stun slams it is up again at once. In the air
+ * (mace scenarios) and as one who cannot die it only looks at its rival.
  */
 export class ShieldDummy implements Player {
   private beat = 0;
   private coming = false;
   private stuck = 0;
   private side = 1;
+  private raised = false;
   private readonly nav: Navigator;
 
   constructor(private drill: Drill, private world: World) { this.nav = new Navigator(world); }
 
-  renewed(): void { this.beat = 0; this.coming = false; this.nav.reset(); }
+  renewed(): void { this.beat = 0; this.raised = false; this.coming = false; this.nav.reset(); }
 
   play(me: BotClient): void {
     const { input, physics: p } = me;
@@ -32,6 +34,16 @@ export class ShieldDummy implements Player {
     input.jump = input.sneak = input.sprint = input.attack = false;
     const foe = me.foes().find((r) => !(r.flags & PLAYER_DEAD));
     let gap = 0;
+    const { kind } = this.drill;
+    if (kind === 'mace' || kind === 'immortal') {
+      if (foe) {
+        const dx = foe.x - p.x, dy = foe.y - p.y, dz = foe.z - p.z;
+        if (Math.hypot(dx, dz) > 0.3) me.yaw += Math.max(-0.35, Math.min(0.35, wrap(Math.atan2(-dx, -dz) - me.yaw)));
+        me.pitch = Math.max(-1.3, Math.min(1.3, Math.atan2(dy, Math.max(Math.hypot(dx, dz), 1)) * 0.8));
+      }
+      input.use = false;
+      return;
+    }
     if (foe) {
       const dx = foe.x - p.x, dz = foe.z - p.z;
       gap = Math.hypot(dx, dz);
@@ -45,6 +57,12 @@ export class ShieldDummy implements Player {
     }
     this.stuck = this.coming && Math.hypot(p.vx, p.vz) < 0.01 ? this.stuck + 1 : 0;
     if (this.stuck > 5) { input.jump = true; if (this.stuck % 14 === 13) this.side = -this.side; }
+    if (kind === 'stun') {
+      // Always up. When the server has let go of it (an axe), let go of the button too, and press it anew.
+      input.use = !(this.raised && !me.player.using) && me.coolingDown(SHIELD) <= 0;
+      this.raised = input.use;
+      return;
+    }
     // The beat starts anew once a shield that was knocked aside can be raised again.
     if (me.coolingDown(SHIELD) > 0 || gap > RUN) { this.beat = 0; input.use = false; return; }
     const { up, down } = SHIELD_CYCLE[this.drill.speed];

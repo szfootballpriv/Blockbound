@@ -100,6 +100,10 @@ export class PlayerStats {
   lastHurt = 0;
   fallDistance = 0;
   dead = false;
+  /** Asked when a hit would kill: does something keep them alive (a totem in hand, a match's rule)? */
+  saves: ((cause: DamageCause) => boolean) | null = null;
+  /** What the last hit came to with armor and all taken off, however much health there was to take. */
+  lastDealt = 0;
   /** Ticks since death (the death screen fades in). */
   deathTime = 0;
   /** The cause and fall height of the latest damage, for the death message. */
@@ -243,13 +247,15 @@ export class PlayerStats {
     this.addExhaustion(DAMAGE_EXHAUSTION[cause], creative);
     if (absorb) dealt = absorb(dealt);
     // Absorption takes the hit first (vanilla Player.actuallyHurt).
+    this.lastDealt = dealt;
     const soaked = Math.min(this.absorption, dealt);
     this.absorption -= soaked;
     const before = this.health;
     this.health = Math.max(0, this.health - (dealt - soaked));
     this.lastCause = cause;
-    if (this.health <= 0) this.dead = true;
-    return { dealt: before - this.health + soaked, fresh };
+    const took = before - this.health + soaked;
+    if (this.health <= 0) { if (!BYPASSES_CREATIVE.has(cause) && this.saves?.(cause)) this.health = Math.max(this.health, 1); else this.dead = true; }
+    return { dealt: took, fresh };
   }
 
   /**

@@ -439,6 +439,12 @@ export class Particles {
     this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
     this.box[i] = 0.05;
   }
+  /** Green and gold out of a totem of undying (vanilla TotemParticle). */
+  totem(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
+    const r = Math.random, i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, 1, 0.12 * (r() * 0.5 + 0.5), 60 + Math.floor(r() * 12), 1.25, 0.6, true);
+    if (r() < 0.25) this.aColor.setXYZ(i, 0.6 + r() * 0.2, 0.6 + r() * 0.3, r() * 0.2); else this.aColor.setXYZ(i, 0.1 + r() * 0.2, 0.4 + r() * 0.3, r() * 0.2);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za; this.box[i] = 0.05;
+  }
   /** A white spark that hangs in the air, sinks and goes out (vanilla EndRodParticle). */
   rod(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
     const r = Math.random, i = this.sprite(MOTE, x, y, z, 0, 0, 0, SMOKE_BASE + 1 + Math.floor(r() * 2), 1, 0.055 + r() * 0.03, 40 + Math.floor(r() * 12), 0, 1, true);

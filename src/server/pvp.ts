@@ -43,8 +43,10 @@ export interface WorldRules {
   frozen: boolean;
   /** Two on the same side: neither can hurt the other (vanilla teams without friendly fire). By id. */
   allied?(a: string, b: string): boolean;
-  /** A player hurt another. */
-  struck?(by: ServerPlayer, dealt: number): void;
+  /** A player hurt another; `fell`: blocks fallen, when it was a smash with a mace. */
+  struck?(by: ServerPlayer, dealt: number, at?: ServerPlayer, fell?: number): void;
+  /** A blow that would kill them does not. */
+  spares?(p: ServerPlayer): boolean;
   /** A player hit another, with an axe or not, and a shield took it or not. */
   swung?(by: ServerPlayer, at: ServerPlayer, axe: boolean, blocked: boolean): void;
 }
@@ -90,7 +92,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   // Immune for now, or a shield took it: neither costs the attacker their sprint.
   if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
   server.fought(t, p);
-  server.rules?.struck?.(p, dealt);
+  server.rules?.struck?.(p, dealt, t, fell);
   const lx = Math.sin(p.yaw), lz = Math.cos(p.yaw);
   if (fresh) {
     const base = { strength: 0.4, x: p.x - t.x, z: p.z - t.z };

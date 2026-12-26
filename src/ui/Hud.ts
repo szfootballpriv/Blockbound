@@ -398,6 +398,16 @@ export class Hud {
     this.modeLabel.textContent = text;
   }
 
+  /** The totem that saved one's life, large across the view for two seconds (vanilla displayItemActivation). */
+  showTotem(): void {
+    this.root.querySelector('.totem')?.remove();
+    const img = document.createElement('img');
+    img.className = 'totem'; img.alt = ''; img.dataset.testid = 'totem';
+    img.src = itemIcon('blockbound:totem_of_undying');
+    img.addEventListener('animationend', () => img.remove());
+    this.root.appendChild(img);
+  }
+
   /** The bar over a fight: who it is, and how much of them is left (vanilla BossHealthOverlay). */
   setBoss(bar: { name: string; health: number } | null): void {
     const el = this.root.querySelector<HTMLElement>('.boss')!;

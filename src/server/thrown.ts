@@ -29,12 +29,16 @@ export interface ThrownHost {
   hitEntity(t: Thrown, target: ArrowTarget): void;
   /** It struck a block, on the side (nx, ny, nz). */
   hitBlock?(t: Thrown, x: number, y: number, z: number, nx: number, ny: number, nz: number): void;
+  /** Charges of wind that are under way: whatever else is thrown breaks on them in mid-air, so that a pearl brings its thrower there (vanilla: they can be picked, #redirectable_projectile). */
+  winds?(): Iterable<Thrown>;
   /** Does it bounce off (a breeze)? */
   bounces?(t: Thrown, target: ArrowTarget): boolean;
   /** It broke, against an entity or a block (vanilla onHit). */
   broke(t: Thrown): void;
 }
 
+/** Half as wide as a charge of wind is. */
+const WIND_HALF = 0.15625;
 /** How large a ball of wind is drawn (`bob` in what clients are told): no other size is this one. */
 export const WIND_SIZE = 1.1;
 /** And a ball of a dragon's breath. */
@@ -118,6 +122,16 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
     const r = rayBox(t.x, t.y, t.z, dx, dy, dz, e.x - g, e.y - 0.3, e.z - g, e.x + g, e.y + e.height + 0.3, e.z + g);
     if (r && r.t <= reach && r.t < best) { best = r.t; hit = e; }
   }
+  // On a charge of wind in mid-air. Both go so fast that where they stand at the end of a tick
+  // says little: they meet when their ways do, each with its own step (a charge that has had its
+  // turn this tick is taken back by it).
+  let onWind = false;
+  if (!t.fireball && host.winds) for (const c of host.winds()) {
+    if (c === t || c.removed || Math.abs(c.x - t.x) > 8 || Math.abs(c.y - t.y) > 8 || Math.abs(c.z - t.z) > 8) continue;
+    const went = c.id < t.id && c.age > 0 ? 1 : 0, cx = c.x - c.vx * went, cy = c.y - c.vy * went, cz = c.z - c.vz * went, g = WIND_HALF + 0.3;
+    const r = rayBox(t.x, t.y, t.z, dx - c.vx, dy - c.vy, dz - c.vz, cx - g, cy - 0.3, cz - g, cx + g, cy + WIND_HALF * 2 + 0.3, cz + g);
+    if (r && r.t <= reach && r.t < best) { best = r.t; hit = null; onWind = true; }
+  }
   if (hit && host.bounces?.(t, hit)) {
     // vanilla ProjectileDeflection.REVERSE: back where it came from, at half the speed.
     t.x += dx * best * 0.9; t.y += dy * best * 0.9; t.z += dz * best * 0.9;
@@ -125,12 +139,12 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
     t.owner = hit.id; t.age = 0;
     return;
   }
-  if (hit || block) {
-    const k = hit ? best : block!.t;
+  if (hit || onWind || block) {
+    const k = hit || onWind ? best : block!.t;
     t.x += dx * k; t.y += dy * k; t.z += dz * k;
     t.struck = hit;
     if (hit) host.hitEntity(t, hit);
-    else if (block && host.hitBlock) {
+    else if (block && !onWind && host.hitBlock) {
       // Which side it came in by: the one its last step crossed.
       const px = t.x - dx * 1e-3, py = t.y - dy * 1e-3, pz = t.z - dz * 1e-3, c = [px - block.bx - 0.5, py - block.by - 0.5, pz - block.bz - 0.5], a = c.map(Math.abs), i = a[1] >= a[0] && a[1] >= a[2] ? 1 : a[0] >= a[2] ? 0 : 2;
       const n = [0, 0, 0]; n[i] = Math.sign(c[i]);

@@ -79,15 +79,16 @@ export class MatchHud {
     this.shout(kind, big, sub);
   }
 
-  /** Training: how often the shield was knocked aside, and a word on each try. */
+  /** Training: how often it went well, and a word on each try. */
   private training(d: NonNullable<MatchView['drill']>, now: number): void {
-    this.text(this.score, String(d.disabled));
-    this.text(this.clock, 'Shields disabled');
-    this.text(this.more, `In a row ${d.streak}   Best ${d.best}   Kills ${d.kills}`);
+    const t = d.show ?? { big: String(d.disabled), label: 'Shields disabled', more: `In a row ${d.streak}   Best ${d.best}   Kills ${d.kills}`, title: 'Shield Training', hint: 'Hit the raised shield with your axe' };
+    this.text(this.score, t.big);
+    this.text(this.clock, t.label);
+    this.text(this.more, t.more);
     if (this.words !== d.words) { this.words = d.words; this.wordUntil = now + 1300; }
     if (!this.since) this.since = now;
     if (now < this.wordUntil && d.words) this.shout(d.good ? 'word good' : 'word bad', '', d.word, d.words);
-    else if (now - this.since < 4000 && !d.words) this.shout('word', 'Shield Training', 'Hit the raised shield with your axe');
+    else if (now - this.since < 4000 && !d.words) this.shout('word', t.title, t.hint);
     else this.shout('', '', '');
   }
 

@@ -1,7 +1,7 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, MACES, PEARL_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TIME_LIMITS, WEB_AMOUNTS, WIND_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, MACES, PEARL_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TOTEM_AMOUNTS, TIME_LIMITS, WEB_AMOUNTS, WIND_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
-import { DRILL_MODES, DRILL_SPEEDS, cleanDrill, type Drill } from '../pvp/training';
+import { DRILL_KINDS, DRILL_NAMES, DRILL_MODES, DRILL_SPEEDS, cleanDrill, type Drill, type DrillKind } from '../pvp/training';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { itemIcon, stackHtml } from './icons';
@@ -50,6 +50,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice(tiered('spear', 'Spear')),
   choice<'mace'>({ key: 'mace', label: 'Mace', values: MACES, text: (v) => ({ none: 'None', density: 'Density', breach: 'Breach', both: '2 maces (one each)' })[v], icon: (v) => ['mace', v === 'none'] }),
   choice<'pearls'>({ key: 'pearls', label: 'Ender Pearls', values: PEARL_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['ender_pearl', !v] }),
+  choice<'totems'>({ key: 'totems', label: 'Totems', values: TOTEM_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['totem_of_undying', !v] }),
   choice<'winds'>({ key: 'winds', label: 'Wind Charges', values: WIND_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['wind_charge', !v] }),
   choice<'ench'>({ key: 'ench', label: 'Enchantments', values: ENCHANT_LEVELS, text: (v) => ({ none: 'None', light: 'Light', strong: 'Strong', max: 'Maximum', full: 'Full' })[v], icon: (v) => [v === 'none' ? 'book' : 'enchanted_book', v === 'none'], when: (s) => s.armor !== 'none' || s.sword !== 'none' || s.axe !== 'none' || s.spear !== 'none' || s.bow || s.crossbow || s.shield || s.flint }),
   choice<'knock'>({ key: 'knock', label: 'Sword Knockback', values: KNOCK_LEVELS, text: (v) => ['None', 'I', 'II'][v], icon: (v) => ['iron_sword', !v], when: (s) => s.sword !== 'none' }),
@@ -73,6 +74,16 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'minutes'>({ key: 'minutes', label: 'Round Time', values: TIME_LIMITS, text: (v) => (v ? `${v} minutes` : 'No Limit'), icon: () => [''] }),
 ];
 
+const ABOUT: Record<Exclude<DrillKind, 'shield'>, string> = {
+  mace: 'You fall from high up, and a bot comes towards you in the air, every time from another side. Hit it with your mace!',
+  stun: 'The bot always shields, and its shield is up again at once when you break it. Fall on it: axe first, and the mace right after!',
+  immortal: 'A bot that stands there and never dies. Try anything on it, and see how much damage every hit does.',
+};
+const ABOUT_KIT: Record<DrillKind, string> = {
+  shield: 'You both wear plain diamond armor, with a diamond sword, a diamond axe and a shield.', mace: 'You both wear enchanted netherite, with a sword, an axe and two maces.',
+  stun: 'You both wear enchanted netherite. You have an axe, a mace, wind charges and ender pearls.', immortal: 'You both have the kit you made for the PvP bot.',
+};
+
 /** The screens around a match: setting it up, laying out the kit, and how it ended. */
 export class PvpMenus {
   setup: MatchSetup;
@@ -94,6 +105,7 @@ export class PvpMenus {
     const el = this.menus.show(`
       <h2>${server ? 'Arena &amp; Kit' : 'PvP Bot'}</h2>
       <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>${!server && p.name === 'Everything' ? '<button class="btn train" data-action="train">Shield Training</button>' : ''}`).join('')}</div>
+      ${server ? '' : `<div class="pvp-presets" data-testid="pvp-drills"><span class="mc-text">Practice:</span>${DRILL_KINDS.filter((k) => k !== 'shield').map((k) => `<button class="btn train" data-drill="${k}">${DRILL_NAMES[k]}</button>`).join('')}</div>`}
       <div class="pvp-grid" data-testid="pvp-grid">${CHOICES.map((c, i) => `<button class="btn pvp-opt" data-choice="${i}" data-key="${c.key}"><span class="pic"></span><span class="lbl">${esc(c.label)}</span><span class="val"></span></button>`).join('')}</div>
       <div class="hint mc-text pvp-hint">${server ? `Both fighters get this kit.${server.back ? ' The match going on starts anew with it.' : ''}` : 'Every bot gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
       <div class="btn-row pvp-row">
@@ -148,22 +160,26 @@ export class PvpMenus {
     }
     el.querySelector('[data-action=fight]')!.addEventListener('click', () => { this.save(); this.actions.fight(setup, this.layout); });
     el.querySelector('[data-action=train]')!.addEventListener('click', () => this.trainScreen());
+    for (const b of el.querySelectorAll<HTMLElement>('[data-drill]')) b.addEventListener('click', () => this.trainScreen(b.dataset.drill as DrillKind));
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.menus.mainMenu());
     draw();
   }
 
-  /** Training against a shield: which way it is held, how quickly it goes up and down, and where. */
-  trainScreen(): void {
-    const rows: { key: keyof Drill; label: string; values: readonly string[]; text(v: string): string; item(v: string): string }[] = [
+  /** Training: with a shield which way it is held, how quickly it goes up and down, and where; the others only where. */
+  trainScreen(kind: DrillKind = 'shield'): void {
+    this.drill = cleanDrill({ ...this.drill, kind });
+    type Key = 'mode' | 'speed' | 'arena';
+    const shield = kind === 'shield', rows: { key: Key; label: string; values: readonly string[]; text(v: string): string; item(v: string): string }[] = [
       { key: 'mode', label: 'Training', values: DRILL_MODES, text: (v) => (v === 'always' ? 'Always Shielding' : 'Shield Timing'), item: () => 'shield' },
       { key: 'speed', label: 'Shield Speed', values: DRILL_SPEEDS, text: cap, item: () => 'clock' },
       { key: 'arena', label: 'Arena', values: ARENAS, text: (v) => ARENA_NAMES[v as Drill['arena']], item: (v) => ({ colosseum: 'stone_bricks', glade: 'grass_block', ruins: 'sandstone' })[v]! },
     ];
+    if (!shield) rows.splice(0, 2);
     const el = this.menus.show(`
-      <h2>Shield Training</h2>
-      <div class="pvp-grid train-grid" data-testid="train-grid">${rows.map((r) => `<button class="btn pvp-opt" data-key="${r.key}"><span class="pic"></span><span class="lbl">${r.label}</span><span class="val"></span></button>`).join('')}</div>
+      <h2>${DRILL_NAMES[kind]}</h2>
+      <div class="pvp-grid train-grid${shield ? '' : ' one'}" data-testid="train-grid">${rows.map((r) => `<button class="btn pvp-opt" data-key="${r.key}"><span class="pic"></span><span class="lbl">${r.label}</span><span class="val"></span></button>`).join('')}</div>
       <div class="mc-text train-about" data-testid="train-about"></div>
-      <div class="hint mc-text pvp-hint">You both wear plain diamond armor, with a diamond sword, a diamond axe and a shield.<br>The bot never hits you. There are no rounds: if it falls, it is back at once.</div>
+      <div class="hint mc-text pvp-hint">${ABOUT_KIT[kind]}<br>${kind === 'immortal' ? 'It never hits you and never dies. What you use up comes back.' : kind === 'mace' ? 'Falling does not hurt you. Hit or miss, a moment later you are back at the top.' : 'The bot never hits you. There are no rounds: if it falls, it is back at once.'}</div>
       <div class="btn-row pvp-row"><button class="btn go" data-action="start">Start Training</button><button class="btn" data-action="back">Back</button></div>`, { dirt: true, id: 'pvp-train' });
     const draw = () => {
       for (const r of rows) {
@@ -174,7 +190,7 @@ export class PvpMenus {
         pic.className = `pic ${item === 'clock' ? 'clock' : ''}`;
         pic.innerHTML = item === 'clock' ? '<i></i>' : `<img src="${itemIcon(`blockbound:${item}`)}" alt="">`;
       }
-      el.querySelector('.train-about')!.textContent = this.drill.mode === 'always' ? 'The bot holds its shield up all the time. Knock it aside with your axe!' : 'The bot raises and lowers its shield. Hit it with your axe while it is up!';
+      el.querySelector('.train-about')!.textContent = !shield ? ABOUT[kind] : this.drill.mode === 'always' ? 'The bot holds its shield up all the time. Knock it aside with your axe!' : 'The bot raises and lowers its shield. Hit it with your axe while it is up!';
     };
     const cycle = (r: (typeof rows)[number], by: number) => {
       const n = r.values.length;

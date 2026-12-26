@@ -250,6 +250,7 @@ export function createServerPlayer(init: {
 
 /** One pearl in twenty lets an endermite out (vanilla ThrownEnderpearl.onHit). */
 const MITE_CHANCE = 0.05;
+const TOTEM = 'blockbound:totem_of_undying';
 const LURE = 'blockbound:warped_fungus_on_a_stick', PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
@@ -604,6 +605,7 @@ export class GameServer {
     this.entities.thrownHost = {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
+      winds: () => this.windsAloft(),
       hitBlock: (t, x, y, z, nx, ny, nz) => {
         this.redstone.struck(x, y, z, [t.x, t.y, t.z], false);
         if (t.fireball === 'small' && this.world.getBlock(x, y, z) === B.TNT && (typeof t.owner === 'string' || this.mobs.griefing)) { this.detonate(x, y, z, typeof t.owner === 'string' ? t.owner : null); return; }
@@ -716,6 +718,7 @@ export class GameServer {
   addPlayer(p: ServerPlayer): void {
     if (!p.entityId) p.entityId = this.entities.allocId();
     this.players.set(p.id, p);
+    p.stats.saves = () => this.saved(p);
     p.dimension = this.world.dimension.id;
     // Whoever comes from another dimension knows nothing of this one yet.
     p.tracked.clear(); p.others.clear(); p.sent.spawners.clear(); p.sent.blockData.clear();
@@ -1534,6 +1537,21 @@ export class GameServer {
     this.die(p);
   }
 
+  /** A blow that kills: is there a totem of undying in either hand (vanilla LivingEntity.checkTotemDeathProtection and DeathProtection)? */
+  private saved(p: ServerPlayer): boolean {
+    if (this.rules?.spares?.(p)) return true;
+    const inv = p.inventory, main = inv.slots[inv.selected]?.item === TOTEM;
+    if (!main && inv.offhand?.item !== TOTEM) return false;
+    if (main) inv.slots[inv.selected] = null; else inv.offhand = null;
+    this.markInv(p);
+    const st = p.stats;
+    st.removeEffect();
+    st.addEffect('regeneration', 900, 1); st.addEffect('absorption', 100, 1); st.addEffect('fire_resistance', 800, 0);
+    p.send({ t: 'playerEvent', id: p.entityId, event: 'totem' });
+    this.playerSync.event(p, 'totem');
+    return true;
+  }
+
   private die(p: ServerPlayer): void {
     this.waypoints.died(p);
     p.stats.rest = 0;
@@ -1699,7 +1717,7 @@ export class GameServer {
   // --- Matches ------------------------------------------------------------------------
 
   /** A player as good as new, somewhere else: health, hunger, effects, cooldowns and whatever they were doing. */
-  renew(p: ServerPlayer, x: number, y: number, z: number, yaw: number): void {
+  renew(p: ServerPlayer, x: number, y: number, z: number, yaw: number, pitch?: number): void {
     const dead = p.stats.dead;
     this.closeMenu(p, false);
     p.stats.reset();
@@ -1713,8 +1731,8 @@ export class GameServer {
     this.markInv(p);
     if (dead) this.playerSync.event(p, 'respawn');
     p.send({ t: 'renewed' });
-    this.teleport(p, x, y, z, yaw);
-    p.pitch = 0;
+    this.teleport(p, x, y, z, yaw, pitch);
+    p.pitch = pitch ?? 0;
   }
 
   /** Tell everyone to stand still, or that they may move. */
@@ -3040,6 +3058,8 @@ export class GameServer {
     for (const t of this.entities.thrown.values()) if (t.fireball === 'wind' && t.owner === p.id && !t.removed && Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) < 5) return t.id;
     return null;
   }
+
+  private *windsAloft(): Generator<Thrown> { for (const t of this.entities.thrown.values()) if (t.fireball === 'wind') yield t; }
 
   /** A charge of wind bursts (vanilla WindCharge and BreezeWindCharge.explode). */
   windBursts(t: Thrown): void {

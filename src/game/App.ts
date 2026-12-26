@@ -249,7 +249,7 @@ export class App {
     });
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
-      train: (drill, layout) => this.once(() => this.startMatch(drillSetup(drill), layout, drill)),
+      train: (drill, layout) => this.once(() => this.startMatch(drillSetup(drill, this.pvpMenus.setup), layout, drill)),
       laidOut: () => this.tellLayout(),
       click: () => this.ui.click(),
     });
@@ -640,6 +640,7 @@ export class App {
         onCommandBlock: (c) => this.onCommandBlock(c),
         onTravel: (to) => this.onTravel(to),
         onBoss: (bar) => this.hud.setBoss(bar),
+        onTotem: () => this.hud.showTotem(),
       }, savedKeys, this.sound, link);
       this.game = game;
       this.inventoryScreen.mapPicture = (id) => game.maps.picture(id);
@@ -720,7 +721,7 @@ export class App {
     const training = !!this.session?.drill;
     this.menus.pause(g.meta.name, this.session ? {
       restart: () => this.rematch(),
-      setup: () => void this.quitToTitle(false).then(() => (training ? this.pvpMenus.trainScreen() : this.pvpMenus.setupScreen())),
+      setup: () => void this.quitToTitle(false).then(() => (training ? this.pvpMenus.trainScreen(this.pvpMenus.drill.kind) : this.pvpMenus.setupScreen())),
       ...(training ? { what: 'Training' } : {}),
       leave: () => void this.quitToTitle(),
     } : undefined);
