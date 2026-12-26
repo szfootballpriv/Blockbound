@@ -74,7 +74,29 @@ Everything has its recipes, tools, drops, place in the creative inventory and th
 
 ## 4. and 5. Tests
 
-@@TESTS@@
+Three complete runs were made, each on one fixed commit. A run is: all tests of the rules, all tests with a real server and database, and all browser tests.
+
+| Complete run | Rules and server | Browser |
+| --- | --- | --- |
+| First | 2424 of 2426 passed | 225 passed, 3 failed, 1 skipped |
+| Second | 2428 of 2428 passed | 222 passed, 2 failed, 4 did not run after a failure, 1 skipped |
+| **Third and last** | **2428 of 2428 passed** (179 files, 421 s) | **227 passed, 1 failed**, 1 skipped (90 jobs: 65 desktop, 25 phone) |
+
+**So the last complete run did not pass in full: one browser test failed.** What it was, and what was done:
+
+- The phone test of the Nether's mobs: the player was meant to mount a strider, but died in lava. The cause was found and shown by forcing it: one ender pearl in twenty lets an endermite out, as in Java, and it bit the player and pushed them into the lava. The game did right; the test had not reckoned with it. While looking, a second piece of luck was found in the same test: the piglin may pay in ender pearls, and the test counted pearls. The test now removes the endermite and counts from what is there. It checks as much as before. It then passed four times of four, twice on the phone and twice on the desktop. These were separate runs.
+- Only that test file was changed after the last complete run, nothing in the game. The complete run was not made again.
+- The one skipped test is the controller test on the phone: a controller is tried on the desktop, where it passed.
+
+**What the failures of the first two runs were:**
+
+- Faults in the game, put right (section 9): the way home from the End into a portal, the sound of clips, the boat, and maps and Eyes of Ender when the website could not be reached for a moment.
+- Faults in tests, put right: the goat and the bear, the measuring of picking things up, the bookshelf in the lost-connection test.
+- One check of how fast land is made failed only because the computer was busy. It passed in the second and third run.
+
+**Passed in the last complete run, for this stage:** the End on desktop (with controller) and on the phone, two browsers in one End with a server restart in the fight, Mace Scenarios, Stun Slam, Immortal Bot, totems, clips with sound, and everything of the earlier stages.
+
+**Tried separately, not part of the complete runs:** the old worlds and old servers (section 7), the speed (section 8), and the server with the free host's settings.
 
 ## 6. Multiplayer and server
 
@@ -130,10 +152,11 @@ Nothing piles up in memory. The way into the End took 4.4 s until everything was
 
 ## 9. Known faults and limits
 
-**Found by the complete runs of this stage and put right** (the last two are in Update 10 as well):
+**Found by the complete runs of this stage and put right** (all but the first are in Update 10 as well):
 
 - Coming home from the End could put a player into an open End portal, if one stood where the world begins, and so straight back into the End.
 - Clips: on a busy computer the sound ran 0.4 to 0.7 s ahead of the picture. Now within 0.1 s in Chrome, Edge and new Safari. The older way, for Safari before version 26, was about 0.35 s late and is now about 0.2 s late, tried in Chromium, not in Safari.
+- Treasure maps and Eyes of Ender could fail if the website could not be reached at the moment they were first used. What they need is now loaded with the game.
 - Somebody who stepped off a boat into the water beside it was sometimes put back a step by a busy server.
 
 **Still so:**
@@ -147,5 +170,195 @@ Nothing piles up in memory. The way into the End took 4.4 s until everything was
 Branch `stage-11`, measured from Update 10 (`71b962e`). The commit is the one that holds this report; its number is in the message that came with it. Every file (A: new, M: changed):
 
 ```
-@@FILES@@
+M	README.md
+M	docs/ARCHITECTURE.md
+M	docs/AUDIO_CREDITS.md
+M	docs/MULTIPLAYER.md
+M	docs/ROADMAP.md
+A	docs/STAGE11_BRIEF.md
+A	docs/STAGE11_REPORT.md
+A	docs/STAGE12_BRIEF.md
+M	playwright.config.ts
+M	server/room.ts
+M	src/audio/MusicPlayer.ts
+M	src/audio/Soundscape.ts
+M	src/audio/UiSounds.ts
+A	src/audio/bank/end.mp3
+M	src/audio/bank/index.json
+M	src/audio/effects.ts
+M	src/audio/music.ts
+A	src/audio/music/far_shore.mp3
+A	src/audio/music/last_wing.mp3
+M	src/audio/names.ts
+M	src/audio/voices.ts
+M	src/bot/Brain.ts
+M	src/bot/ShieldDummy.ts
+M	src/clips/ClipRecorder.ts
+M	src/engine/AmbientFx.ts
+A	src/engine/EndLight.ts
+M	src/engine/HeldItem.ts
+M	src/engine/ItemEntities.ts
+M	src/engine/Particles.ts
+M	src/engine/PotionClouds.ts
+M	src/engine/Renderer.ts
+M	src/engine/TexturePainter.ts
+A	src/engine/endTiles.ts
+A	src/engine/fireworks.ts
+M	src/engine/materials.ts
+M	src/engine/mesher.ts
+M	src/engine/mobs/MobRenderer.ts
+A	src/engine/mobs/endBeings.ts
+M	src/engine/mobs/leads.ts
+M	src/engine/player/PlayerRenderer.ts
+M	src/engine/player/playerModel.ts
+A	src/engine/player/wings.ts
+M	src/engine/structureItemTiles.ts
+M	src/engine/tiles.ts
+M	src/engine/weaponTiles.ts
+M	src/game/App.ts
+M	src/game/Game.ts
+M	src/game/GameSounds.ts
+M	src/game/gamerules.ts
+M	src/game/protocol.ts
+M	src/interaction/InteractionController.ts
+M	src/interaction/breaking.ts
+M	src/inventory/Inventory.ts
+M	src/inventory/creativeTabs.ts
+M	src/inventory/enchantments.ts
+A	src/inventory/endItems.ts
+M	src/inventory/items.ts
+M	src/inventory/recipes.ts
+M	src/inventory/stations.ts
+M	src/inventory/structureItems.ts
+M	src/inventory/trims.ts
+M	src/mobs/defs.ts
+A	src/mobs/dragon.ts
+M	src/mobs/effects.ts
+M	src/mobs/trades.ts
+M	src/net/RemoteLink.ts
+M	src/net/bag.ts
+M	src/net/ghosts.ts
+M	src/net/pickup.ts
+M	src/net/shadow.ts
+M	src/net/validate.ts
+A	src/player/glide.ts
+M	src/player/physics.ts
+M	src/pvp/PvpSession.ts
+M	src/pvp/arena.ts
+M	src/pvp/kit.ts
+M	src/pvp/training.ts
+M	src/server/BlockUses.ts
+M	src/server/Dimensions.ts
+M	src/server/GameServer.ts
+M	src/server/PlayerStats.ts
+M	src/server/WorldSim.ts
+M	src/server/anvils.ts
+M	src/server/arrows.ts
+M	src/server/blockEntities.ts
+M	src/server/clouds.ts
+M	src/server/commands/args.ts
+M	src/server/commands/beings.ts
+M	src/server/commands/list/world.ts
+M	src/server/commands/locating.ts
+M	src/server/containers.ts
+A	src/server/dragonFight.ts
+M	src/server/enchantHits.ts
+A	src/server/end.ts
+A	src/server/endGates.ts
+A	src/server/endStrikes.ts
+M	src/server/entities.ts
+M	src/server/explosions.ts
+A	src/server/eyes.ts
+M	src/server/fire.ts
+A	src/server/fireworks.ts
+M	src/server/fishing.ts
+M	src/server/maps.ts
+M	src/server/menus.ts
+M	src/server/mobs/Mob.ts
+A	src/server/mobs/dragon.ts
+M	src/server/mobs/manager.ts
+A	src/server/mobs/shell.ts
+A	src/server/mobs/shulker.ts
+M	src/server/mobs/spawner.ts
+M	src/server/moveGuard.ts
+M	src/server/placement.ts
+M	src/server/playerSync.ts
+M	src/server/portals.ts
+M	src/server/pvp.ts
+M	src/server/redstone/dispensers.ts
+M	src/server/redstone/engine.ts
+M	src/server/redstone/host.ts
+M	src/server/spears.ts
+M	src/server/structureLoot.ts
+M	src/server/structureUses.ts
+M	src/server/thrown.ts
+M	src/server/trials.ts
+M	src/server/wind.ts
+M	src/styles.css
+M	src/ui/Hud.ts
+M	src/ui/MatchHud.ts
+M	src/ui/PlayerPreview.ts
+M	src/ui/PvpMenus.ts
+M	src/ui/effectIcons.ts
+M	src/ui/icons.ts
+M	src/ui/itemText.ts
+M	src/ui/playerDoll.ts
+M	src/version.ts
+M	src/world/biomes.ts
+M	src/world/blocks.ts
+A	src/world/boxLid.ts
+A	src/world/chorus.ts
+M	src/world/dimensions.ts
+A	src/world/endBlocks.ts
+M	src/world/gen/ArenaGenerator.ts
+A	src/world/gen/EndGenerator.ts
+M	src/world/gen/TerrainGenerator.ts
+A	src/world/gen/end/places.ts
+A	src/world/gen/end/shape.ts
+A	src/world/gen/structures/endCity.ts
+M	src/world/gen/structures/page.ts
+M	src/world/mapColors.ts
+M	src/world/moving.ts
+M	src/world/props.ts
+M	src/world/rules.ts
+M	src/world/shapes.ts
+M	src/world/structureBlocks.ts
+M	src/world/uses.ts
+M	tests/e2e/animals.spec.ts
+M	tests/e2e/clipSound.spec.ts
+A	tests/e2e/drills.mobile.spec.ts
+A	tests/e2e/drills.spec.ts
+M	tests/e2e/helpers.ts
+M	tests/e2e/netherMobs.spec.ts
+A	tests/e2e/onlineEnd.spec.ts
+M	tests/e2e/onlineFeel.spec.ts
+M	tests/e2e/onlineLine.spec.ts
+M	tests/e2e/pvp.spec.ts
+A	tests/e2e/theEnd.spec.ts
+M	tests/e2e/update.spec.ts
+A	tests/net/end.test.ts
+M	tests/net/friends.test.ts
+A	tests/unit/dragon-fight.test.ts
+A	tests/unit/drills.test.ts
+A	tests/unit/elytra.test.ts
+A	tests/unit/end-city.test.ts
+A	tests/unit/end-items.test.ts
+A	tests/unit/end-travel.test.ts
+A	tests/unit/ends.ts
+A	tests/unit/eyes.test.ts
+A	tests/unit/mace-rule.test.ts
+M	tests/unit/move-guard.test.ts
+M	tests/unit/nether-blocks.test.ts
+M	tests/unit/pvp-match.test.ts
+M	tests/unit/sound.test.ts
+M	tests/unit/stage7-world.test.ts
+M	tests/unit/stage85-wild.test.ts
+A	tests/unit/totems.test.ts
+M	tests/unit/villagers.test.ts
+A	tests/unit/wind-pearls.test.ts
+M	tools/sounds/build.py
+A	tools/sounds/compose.py
+M	tools/sounds/music.json
+M	tools/sounds/music.py
+A	tools/sounds/recipes/end.py
 ```
