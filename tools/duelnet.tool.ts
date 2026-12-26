@@ -25,9 +25,10 @@ it('duelnet', async () => {
   await a.join(s.id, { view: 3 }); await b.join(s.id, { view: 3 });
   const phase = () => a.notice('match').at(-1)?.view?.phase;
   const res = [a, b].map((me, i) => ({ me, foe: i ? a : b, put: [] as number[], seen: [] as number[], real: [] as number[], blow: [] as number[], hit: 0, cool: 0, last: null as null | number[], n: 0, foeHits: 0 }));
-  const sent: number[][] = [[], []];
+  const sent: number[][] = [[], []], sunk: number[] = []; let low = Infinity, shownSteps = 0;
   const drive = setInterval(() => {
     if (phase() !== 'fight') { for (const r of res) { r.me.input = {}; r.last = null; r.n = r.me.got.length; } return; }
+    low = Math.min(low, a.p.y, b.p.y);
     for (const [i, r] of res.entries()) {
       const { me } = r, o = me.sees(r.foe);
       me.p.flying = false;
@@ -35,6 +36,8 @@ it('duelnet', async () => {
       for (const m of me.got.slice(r.n)) if (m.t === 'knockback') { const at = sent[1 - i].shift(); sent[1 - i].length = 0; if (at) r.blow.push(performance.now() - at); }
       r.n = me.got.length;
       if (!o) continue;
+      if (o.y < low - 0.02) sunk.push(low - o.y);
+      shownSteps++;
       const dx = o.x - me.p.x, dz = o.z - me.p.z, d = Math.hypot(dx, dz);
       me.yaw = Math.atan2(-dx, -dz); me.pitch = 0;
       me.input = { forward: d > 1.5 ? 1 : -1, sprint: d > 2, strafe: Math.floor(performance.now() / 700 + i) % 2 ? 1 : -1, jump: Math.random() < 0.1 };
@@ -58,6 +61,7 @@ it('duelnet', async () => {
   console.log(`DUEL ${js} share ${share}, ${fight.toFixed(0)} s of fighting, blows ${res.map((r) => r.hit).join('+')}
   put back ${put.length} times (${put.map((v) => v.toFixed(1)).slice(0, 20).join(' ')})
   the other: still ${shareOf(seen, (v) => v < 0.01)} (really ${shareOf(real, (v) => v < 0.01)}), over 0.6 in a tick ${shareOf(seen, (v) => v > 0.6)} (really ${shareOf(real, (v) => v > 0.6)}), over 1 ${shareOf(seen, (v) => v > 1)}, most ${Math.max(...seen).toFixed(2)} (${Math.max(...real).toFixed(2)})
+  sunk into the floor ${sunk.length} times of ${shownSteps} (${Math.max(0, ...sunk).toFixed(2)})
   a blow is felt after ${avg(blow).toFixed(0)} ms, 9 in 10 within ${q(blow, 0.9).toFixed(0)}, shown ${res.map((r) => r.me.link!.playback.delay.toFixed(1)).join('/')} ticks back
   ticks ${JSON.stringify(st?.rooms?.[0]?.tick)} ${st?.rooms?.[0]?.ticks}`);
   const why = out.split('\n').filter((l) => l.startsWith('REFUSED')); if (why.length) console.log(why.slice(0, 40).join('\n'));
