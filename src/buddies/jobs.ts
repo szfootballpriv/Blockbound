@@ -24,8 +24,12 @@ type Tool = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword';
 /** A building several can work on at once: whoever comes takes the next few blocks. */
 export class Site {
   readonly left: Cell[];
+  /** What is to be there in the end, each place once. */
+  readonly all: Cell[];
   readonly taken = new Set<Cell>();
   readonly made: (Spot & { was: number })[] = [];
+  /** How often it was gone over at the end. */
+  checks = 0;
   /** It is being taken down. */
   undoing = false;
   /** Tried and not to be had. */
@@ -37,6 +41,7 @@ export class Site {
     // From the bottom up, what hangs on something last; what has to go, from the top down.
     const clear = cells.filter((c) => !c.item).sort((a, b) => b.y - a.y || a.z - b.z || a.x - b.x), build = cells.filter((c) => c.item).sort((a, b) => +!!a.late - +!!b.late || a.y - b.y || a.z - b.z || a.x - b.x);
     this.left = [...clear, ...build];
+    this.all = [...new Map(this.left.map((c) => [`${c.x},${c.y},${c.z}`, c])).values()];
     this.total = this.left.length;
   }
   get done(): number { return this.total - this.left.length; }
@@ -75,6 +80,8 @@ export class Worker {
     const { me } = this, w = me.world, c = o.near ?? me, cx = floor(c.x / CHUNK_SIZE), cz = floor(c.z / CHUNK_SIZE);
     const mark = new Uint8Array(B.BLOCK_COUNT);
     for (const id of ids) mark[id] = 1;
+    // Not the ground out from under somebody's feet.
+    const feet = [...me.server.players.values()].filter((p) => !p.helper);
     let best: Spot | null = null, least = o.r ?? Infinity;
     for (let ring = 0; ring <= chunks; ring++) {
       if (best && (ring - 1) * CHUNK_SIZE > least) break;
@@ -88,7 +95,7 @@ export class Worker {
           for (let i = 0; i < 4096; i++) {
             if (!mark[s[i]]) continue;
             const x = (cx + dx) * 16 + (i & 15), y = y0 + (i >> 8), z = (cz + dz) * 16 + ((i >> 4) & 15), d = hypot(x + 0.5 - c.x, (y - c.y) * 1.3, z + 0.5 - c.z);
-            if (d >= least || this.shunned(x, y, z) || (o.bare && !this.bare(x, y, z)) || (o.ok && !o.ok(x, y, z))) continue;
+            if (d >= least || this.shunned(x, y, z) || feet.some((p) => y < p.y && y > p.y - 4 && abs(x + 0.5 - p.x) < 2 && abs(z + 0.5 - p.z) < 2) || (o.bare && !this.bare(x, y, z)) || (o.ok && !o.ok(x, y, z))) continue;
             least = d; best = { x, y, z };
           }
         }
@@ -568,9 +575,10 @@ export class Worker {
   // --- Giving and keeping -------------------------------------------------------------------
 
   /** Take somebody so many of what it has. */
-  *give(to: ServerPlayer, mark: (s: ItemStack) => boolean, n = Infinity): Doing<number> {
-    const { me } = this;
-    if (!(yield* me.go(near(to.x, to.y, to.z, 2), { tries: 6, until: () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < 2.5 })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
+  *give(to: ServerPlayer, mark: (s: ItemStack) => boolean, n = Infinity, again = true): Doing<number> {
+    const { me } = this, close = again ? 2.5 : 0.6;
+    if (!(yield* me.go(near(to.x, to.y, to.z, again ? 2 : 0.7), { tries: 6, until: () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < close })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
+    if (!again) for (let i = 0; i < 20 && hypot(to.x - me.x, to.z - me.z) > 0.25; i++) { me.steer(to.x - me.x, to.z - me.z, min(1, hypot(to.x - me.x, to.z - me.z) * 2)); yield; }
     let given = 0;
     for (let i = 0; i < me.inv.slots.length && given < n; i++) {
       const s = me.inv.slots[i];
@@ -588,8 +596,20 @@ export class Worker {
       i = -1; // (what was in hand has changed places)
       if (given > 2000) break;
     }
-    // A step back, so as not to pick it up again itself.
+    // A step back, so as not to pick it up again itself; and a look whether it got there.
     if (given) yield* me.go(away(to.x, to.z, 4), { dig: 'none', tries: 1, most: 1500 });
+    if (given && again) {
+      const lies = () => [...me.server.entities.items.values()].filter((e) => mark(e.stack) && hypot(e.x - to.x, e.y - to.y, e.z - to.z) < 5);
+      for (let i = 0; i < 45 && lies().length; i++) yield;
+      const l = lies();
+      if (l.length && hypot(to.x - me.x, to.z - me.z) < 14 && to.inventory.roomFor(l[0].stack) > 0) {
+        const had = me.count((s) => mark({ item: s, count: 1 }));
+        yield* this.collect(9, (e) => mark(e.stack), 100);
+        const back = me.count((s) => mark({ item: s, count: 1 })) - had;
+        // (Closer this time: right at the feet.)
+        if (back > 0) yield* this.give(to, mark, back, false);
+      }
+    }
     return given;
   }
 
@@ -772,7 +792,10 @@ export class Worker {
       if (me.creative) me.physics.flying = true;
       // The next few that nobody else has taken: the nearest of those whose turn it is.
       const open = site.left.filter((c) => !site.taken.has(c));
-      if (!open.length) { if (!site.left.length) break; yield* this.wait(10); if (![...site.taken].length) break; continue; }
+      if (!open.length) { if (!site.left.length) { if (this.recheck(site)) { site.checks++; continue; } break; }
+        // Out of the way of whoever sets the last ones.
+        if (site.left.some((c) => c.item && hypot(c.x + 0.5 - me.x, c.y - me.y, c.z + 0.5 - me.z) < 2.6)) { if (me.creative) yield* me.flyTo(me.x + 2.5 * (me.x > site.at.x ? 1 : -1), me.y + 3.5, me.z + 1, 0.8); else yield* me.go(away(site.at.x, site.at.z, 9), { dig: 'none', tries: 1, most: 1500 }); }
+        yield* this.wait(10); if (![...site.taken].length) break; continue; }
       const c0 = open[0], far = (c: Cell, f: Spot) => hypot(c.x + 0.5 - f.x, (c.y - f.y) * 0.8, c.z + 0.5 - f.z) + (c.item ? (c.y - c0.y) * 1.2 : 0), batch: Cell[] = [], chosen = new Set<string>();
       // Who flies builds a few courses at once, each on what is there already.
       const lifts = me.creative && !c0.late ? 2 : 0;
@@ -801,6 +824,13 @@ export class Worker {
     }
     if (!me.creative) yield* this.sweep(24);
     return true;
+  }
+  /** Gone over once more at the end: what is still not as it should be, is done again. */
+  private recheck(site: Site): boolean {
+    const more = site.all.filter((c) => !this.built(c) && !(c.item && site.missing.has(c.item)) && (c.item || !B.getBlock(this.me.world.getBlock(c.x, c.y, c.z)).menu || site.undoing));
+    if (site.checks < 3) site.left.push(...more);
+    site.skipped = site.checks < 3 ? 0 : more.length;
+    return site.checks < 3 && more.length > 0;
   }
   private drop(site: Site, c: Cell): void { const i = site.left.indexOf(c); if (i >= 0) site.left.splice(i, 1); site.taken.delete(c); }
 

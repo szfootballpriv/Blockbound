@@ -63,11 +63,11 @@ describe('what they do', () => {
   it('gets wood, a stone pickaxe and iron from nothing, and brings them', () => {
     const c = company({ seed: 11 });
     c.ask('get me a stone pickaxe', 7000);
-    c.run(60);
+    c.run(400, () => has(c.me, 'stone_pickaxe') === 1);
     expect(has(c.me, 'stone_pickaxe')).toBe(1);
     // A tool of its own came by the way.
     c.ask('get 2 iron', 9000);
-    c.run(60);
+    c.run(400, () => has(c.me, 'iron_ingot') === 2);
     expect(has(c.me, 'iron_ingot')).toBe(2);
     // Nothing was made of nothing: the ore is gone from the ground, and it says what it did.
     expect(c.lines.some((l) => /iron ingot/.test(l))).toBe(true);

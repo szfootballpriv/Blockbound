@@ -236,4 +236,6 @@ export function hear(text: string, names: readonly string[]): Heard {
   return { to: all ? 'all' : to.length ? to : null, orders, lost: !orders.length && (parts.length > 0) };
 }
 
-export const any = <T>(l: readonly T[]): T => l[Math.floor(Math.random() * l.length)];
+let said = '';
+/** One of these ways to say it; not twice the same in a row. */
+export const any = (l: readonly string[]): string => { const p = l.length > 1 ? l.filter((t) => t !== said) : l; return (said = p[Math.floor(Math.random() * p.length)]); };

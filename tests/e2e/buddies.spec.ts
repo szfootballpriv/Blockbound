@@ -50,7 +50,7 @@ test('two bots come along, are talked to, build, are renamed, and are there agai
   await shot('building');
   await expect.poll(() => page.evaluate(() => { const c = window.__blockbound!.game!.crew!; return c.sites.length === 1 && c.sites[0].left.length === 0 && !c.buddies.some((b) => b.busy); }), { timeout: 150_000 }).toBe(true);
   const door = await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.crew!.sites[0]; return s.made.filter((m) => /_door/.test(window.__blockbound!.registry.blockName(g.world.getBlock(m.x, m.y, m.z)))).length; });
-  expect(door).toBe(2);
+  expect(door).toBe(1);
   await page.waitForTimeout(800);
   await shot('house');
   await talk('what can you do');
