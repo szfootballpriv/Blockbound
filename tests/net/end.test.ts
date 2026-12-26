@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import { END, OVERWORLD } from '../../src/world/dimensions';
-import type { ItemStack } from '../../src/inventory/items';
+import type { ItemStack } from '../../src/inventory/Inventory';
 import type { Mob } from '../../src/server/mobs/Mob';
 import { testApp } from './app';
 import { NetPlayer, until, wait } from './player';

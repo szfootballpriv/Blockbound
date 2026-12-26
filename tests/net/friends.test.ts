@@ -28,8 +28,11 @@ function watch(): { saw: number[][]; way: number[][]; stop(): void } {
 }
 
 it('someone who flies past goes evenly, and is seen little later than the line takes', { retry: 1, timeout: 20_000 }, async () => {
-  a.p.flying = true; a.input = { jump: true }; await wait(1500);
-  a.yaw = 0; a.input = { forward: 1 }; await wait(1000);
+  // (Over the trees: one stands in the way.)
+  a.p.flying = true; a.input = { jump: true }; await until(() => a.p.y > 84, 8000, 'being above the trees'); a.input = {}; await wait(300);
+  // Out and back, watched on the way back: server and both players share one process here, and unpacking new land would hold up all three.
+  a.yaw = 0; a.input = { forward: 1 }; await wait(3300); a.input = {}; await wait(800);
+  a.yaw = 3.1; a.input = { forward: 1 }; await wait(1000);
   const w = watch(); await wait(2300); w.stop(); a.input = {};
   const steps = w.saw.slice(1).map((s, i) => Math.hypot(s[1] - w.saw[i][1], s[3] - w.saw[i][3])), mean = steps.reduce((x, y) => x + y) / steps.length;
   expect(mean).toBeGreaterThan(0.3);
