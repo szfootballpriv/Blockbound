@@ -115,6 +115,12 @@ export const DEEP_ORE_FEATURES: BlobFeature[] = [
   deepOre('emerald', 'emerald', 3, 100, 0, triangle(-16, 480), 0, mountains),
   { name: 'infested', block: B.INFESTED_STONE, deep: B.INFESTED_DEEPSLATE, size: 9, count: 14, extraChance: 0, height: uniform(-64, 63), biomes: mountains, replace: STONE_OR_SLATE },
 ];
+/** The stone about the ores of ice caves, and what of other rock can lie in their ice. */
+const ICE_HOST = replaceSet(B.PACKED_ICE, B.CALCITE, B.STONE, B.GRANITE, B.DIORITE, B.ANDESITE, B.DEEPSLATE, B.TUFF);
+export const ICE_BED: BlobFeature = { ...blob('ice_bed', B.STONE, 20, 1, 0, uniform(-64, 320), replaceSet(B.PACKED_ICE, B.CALCITE)), deep: B.DEEPSLATE };
+export const BIG_COPPER: BlobFeature = deepOre('copper', 'copper_large', 20, 16, 0, triangle(-16, 112));
+const ICY = new Map(DEEP_ORE_FEATURES.filter((f) => /gravel|diorite|andesite/.test(f.name)).map((f) => [f, { ...f, replace: ICE_HOST }]));
+export const icy = (f: BlobFeature): BlobFeature => ICY.get(f) ?? f;
 /** How far from its middle a vein of some size can come. */
 export const blobReach = (size: number): number => (size <= 1 ? 0 : Math.ceil(size / 8 + (size / 8 + 1) / 2) + 1);
 

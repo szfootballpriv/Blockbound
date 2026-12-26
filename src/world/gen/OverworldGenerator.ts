@@ -1,4 +1,5 @@
 import { Geodes } from './features/geodes';
+import { Hollows } from './features/hollows';
 import { Seas } from './features/seas';
 import { needsWide, Plants, tree, TREE_SOIL, woodCount } from './features/plants';
 import { Ground, type Plot } from './java/ground';
@@ -150,6 +151,7 @@ export class OverworldGenerator implements ChunkGenerator {
   readonly land: JavaLand | null;
   private readonly soil: Ground | null;
   private readonly plants: Plants | null;
+  private readonly hollows: Hollows | null;
   private readonly column = new Float64Array(JavaLand.LEVELS);
 
   /** Amethyst geodes, in worlds that have them. */
@@ -171,6 +173,11 @@ export class OverworldGenerator implements ChunkGenerator {
       land: (x, z) => ruinLand(this.climateAt(x, z).biome), surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z),
       cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
     });
+    this.hollows = version < 6 ? null : new Hollows(seed, {
+      probe: (x, y, z) => { const s = this.surfaceAt(x, z); return y > s ? (y <= SEA_LEVEL ? B.WATER : B.AIR) : this.openAt(x, y, z, s); },
+      biome: (x, y, z) => this.land!.below(x, y, z), top: (x, z) => this.surfaceAt(x, z), layers: (x, z) => this.land!.layers(this.land!.near(x, z)),
+      soil: (x, z) => this.rootsOk(x, z, this.surfaceAt(x, z), false) && !this.structures?.covers(x, z) && !this.ruins?.covers(x, z),
+    });
     this.geodes = version < 6 ? null : new Geodes(seed, (x, y, z) => y < this.surfaceAt(x, z) && this.openAt(x, y, z, this.surfaceAt(x, z)) < 0 && !this.lakesNear(x, z, 0));
     this.seas = version < 6 ? null : new Seas(seed, { biome: (x, z) => this.climateAt(x, z).biome, floor: (x, z) => this.surfaceAt(x, z) });
     const known = readExplored(explored);
@@ -180,7 +187,7 @@ export class OverworldGenerator implements ChunkGenerator {
     }, known, (b) => this.ruins?.boxes(b) ?? []);
     this.climate = new Climate(seed);
     this.whole = version >= 4;
-    this.deep = new Deep(seed, { surface: (x, z) => this.surfaceAt(x, z), biome: (x, z) => this.climateAt(x, z).biome }, !this.whole);
+    this.deep = new Deep(seed, { surface: (x, z) => this.surfaceAt(x, z), biome: (x, z) => this.climateAt(x, z).biome, ...(this.land && { below: (x: number, y: number, z: number) => this.land!.below(x, y, z) }) }, !this.whole);
     if (!this.whole) this.under = (cx, cz) => this.deep.under(cx, cz);
     this.lattice = new NoiseLattice(seed);
     const rng = new Random(seed ^ 0x0f7e2a);
@@ -474,6 +481,7 @@ export class OverworldGenerator implements ChunkGenerator {
     breath.take?.();
     this.geodes?.draw(chunk);
     this.plants?.discs(chunk);
+    this.hollows?.early(chunk);
     // 7b. Structures, and ruined portals.
     const page = this.structures && new Page(chunk, finalTop, this.seed);
     if (page) { this.structures!.draw(page); page.done(); }
@@ -482,6 +490,8 @@ export class OverworldGenerator implements ChunkGenerator {
       cx, cz, get: (x, y, z) => chunk.getWorld(x, y, z), chest: (c) => chests.push(c),
       set: (x, y, z, id) => { chunk.set(x - ox, y, z - oz, id); if (id === B.LAVA) chunk.fluidTicks.push(y << 8 | (z - oz) << 4 | (x - ox)); },
     });
+    breath.take?.();
+    this.hollows?.draw(chunk);
     // 8. Trees and huge mushrooms.
     breath.take?.();
     this.placeTrees(chunk);

@@ -1,11 +1,11 @@
 import { breath } from './breath';
 import * as B from '../blocks';
-import { biomeById, type BiomeDef } from '../biomes';
+import { DRIPSTONE_CAVES, ICE_CAVES, biomeById, type BiomeDef } from '../biomes';
 import { columnOver, CURRENT } from '../bubbles';
 import { CHUNK_SIZE, LAND_TOP, MIN_Y, SEA_LEVEL } from '../constants';
 import type { GeneratedChunk } from './ChunkGenerator';
 import { Caves, type CaveColumn } from './caves';
-import { DEEP_ORE_FEATURES, blobReach, placeBlob } from './features/ores';
+import { BIG_COPPER, DEEP_ORE_FEATURES, ICE_BED, blobReach, icy, placeBlob } from './features/ores';
 import { ProtoChunk, hash4, hashF } from './proto';
 import { Random } from './random';
 
@@ -29,6 +29,8 @@ export interface Land {
   /** The top of the land at a column, caves aside. */
   surface(x: number, z: number): number;
   biome(x: number, z: number): number;
+  /** The biome down below, in worlds whose caves have their own (version 6). */
+  below?(x: number, y: number, z: number): number;
 }
 
 export class Deep {
@@ -128,12 +130,12 @@ export class Deep {
         if (!ok(cur)) return;
         // Java's discard_chance_on_air_exposure: some ores are seldom seen in the walls of caves.
         if (f.hidden && (f.hidden >= 1 || hashF(this.seed ^ 0xe905, x, y, z) < f.hidden) && bare(x, y, z)) return;
-        c.set(x - x0, y, z - z0, cur === B.DEEPSLATE || cur === B.TUFF ? f.deep ?? id : id);
+        c.set(x - x0, y, z - z0, cur === B.DEEPSLATE || cur === B.TUFF || (f === ICE_BED && y < 4) ? f.deep ?? id : id);
       },
     };
     DEEP_ORE_FEATURES.forEach((f, fi) => {
       target.feature = f;
-      const reach = blobReach(f.size);
+      const metal = f.replace !== undefined && f.deep !== undefined && f.name !== 'infested', below = this.land.below, reach = blobReach(below && metal ? 20 : f.size);
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (!f.biomes(biomes[(dz + 1) * 3 + dx + 1])) continue;
         const scx = c.cx + dx, scz = c.cz + dz, count = f.count + (hashF(this.seed, scx, scz, fi * 977 + 77013) < f.extraChance ? 1 : 0);
@@ -141,7 +143,13 @@ export class Deep {
           const h = hash4(this.seed ^ Math.imul(fi + 101, 0x3c6ef372), scx, scz, i), g = hash4(h, scx, scz, i);
           const x = scx * 16 + (h & 15), z = scz * 16 + ((h >>> 4) & 15), y = f.height((g & 0xffff) / 65536, (g >>> 16) / 65536);
           if (y <= MIN_Y || y - reach > top || x < x0 - reach || x > x0 + 15 + reach || z < z0 - reach || z > z0 + 15 + reach) continue;
-          placeBlob(target, f, x, y, z, hash4(this.seed, x, y, z ^ (fi + 101)), MIN_Y + 1, clip);
+          const seed = hash4(this.seed, x, y, z ^ (fi + 101)), cave = below ? below(x, y, z) : 0;
+          // Ore lies in ice caves in stone of its own, and dripstone caves have the greater veins of copper (vanilla ice_cave_ore_*, ore_copper_large).
+          if (cave === ICE_CAVES) {
+            if (metal) { target.feature = ICE_BED; placeBlob(target, ICE_BED, x, y, z, seed ^ 0x1ce, MIN_Y + 1, clip); }
+            placeBlob(target, target.feature = icy(f), x, y, z, seed, MIN_Y + 1, clip);
+            target.feature = f;
+          } else placeBlob(target, f.name === 'copper' && cave === DRIPSTONE_CAVES ? BIG_COPPER : f, x, y, z, seed, MIN_Y + 1, clip);
         }
       }
     });
