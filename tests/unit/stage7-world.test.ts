@@ -86,10 +86,10 @@ describe('villagers', () => {
     }
     expect(books).toBeGreaterThanOrEqual(3);
   });
-  it('the wandering trader has what brewing still lacks a source for', () => {
+  it('the wandering trader has its potion, and nothing brewing has a source of its own for', () => {
     const names = TRADER_STOCK.at(-2)!.wares.concat(TRADER_STOCK.at(-1)!.wares, TRADER_STOCK.flatMap((s) => s.wares)).map((w) => w.gives[0]);
-    expect(names).toContain('dragon_breath');
     expect(names).not.toContain('phantom_membrane'); // phantoms leave it (Stage 8.5)
+    expect(names).not.toContain('dragon_breath'); // the dragon breathes it (Stage 11)
     expect(names).toContain('long_invisibility_potion');
     const o = traderOffers(seeded(4));
     for (const x of o) { expect(getItem(x.a.item)).toBeTruthy(); expect(getItem(x.gives.item)).toBeTruthy(); }

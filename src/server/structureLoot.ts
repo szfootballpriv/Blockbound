@@ -57,7 +57,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ],
   end_city_treasure: [
     { rolls: [2, 6], lines: [
-      L('diamond', 5, [2, 7]), L('iron_ingot', 10, [4, 8]), L('gold_ingot', 15, [2, 7]), L('emerald', 2, [2, 6]), L('beetroot_seeds', 5, [1, 10]), L('saddle', 3),
+      L('diamond', 5, [2, 7]), L('iron_ingot', 10, [4, 8]), L('gold_ingot', 15, [2, 7]), L('emerald', 2, [2, 6]), none(5), L('saddle', 3), // (vanilla: beetroot seeds, which this game has not)
       L('copper_horse_armor'), L('iron_horse_armor'), L('golden_horse_armor'), L('diamond_horse_armor'),
       L('diamond_sword', 3, 1, { levels: [20, 39] }), L('diamond_spear', 3, 1, { levels: [20, 39] }), L('diamond_boots', 3, 1, { levels: [20, 39] }), L('diamond_chestplate', 3, 1, { levels: [20, 39] }),
       L('diamond_leggings', 3, 1, { levels: [20, 39] }), L('diamond_helmet', 3, 1, { levels: [20, 39] }), L('diamond_pickaxe', 3, 1, { levels: [20, 39] }), L('diamond_shovel', 3, 1, { levels: [20, 39] }),

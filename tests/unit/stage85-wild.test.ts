@@ -172,7 +172,7 @@ describe('endermites', () => {
 
 it('no stand-ins are left on the trader for what can be had honestly', () => {
   const sold = TRADER_STOCK.flatMap((l) => l.wares.map((w) => w.gives[0]));
-  expect(sold).not.toContain('phantom_membrane'); expect(sold).not.toContain('melon_slice'); expect(sold).toContain('dragon_breath');
+  expect(sold).not.toContain('phantom_membrane'); expect(sold).not.toContain('melon_slice'); expect(sold).not.toContain('dragon_breath');
   expect(CAT_GIFTS).toContain(bb('phantom_membrane'));
 });
 

@@ -130,7 +130,7 @@ describe('mobs', () => {
   it('every one of them has a voice of its own: idle, hurt and dying', () => {
     const own = new Map<string, MobType>();
     for (const type of MOB_TYPES) {
-      const s = speaker(type, 0, { wet: true, extra: { variant: familyOf(type) === 'slime' ? '2' : undefined } as never });
+      const s = speaker(type, 0, { wet: true, extra: { variant: familyOf(type) === 'slime' ? '2' : undefined, peek: type === 'shulker' ? 30 : undefined } as never });
       for (const ev of ['hurt', 'death'] as MobEvent[]) {
         const said = mobSays(s, ev);
         expect(said.length, `${type} ${ev}`).toBe(1);
