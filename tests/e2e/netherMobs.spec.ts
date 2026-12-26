@@ -82,12 +82,15 @@ test('bartering, a fireball sent back, a pearl, a strider, and all still there a
   // A pearl takes them where it lands.
   await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server, id = window.__blockbound!.registry.blockId; for (let x = 0; x < 17; x++) for (let z = 0; z < 17; z++) for (let y = 99; y < 105; y++) s.world.setBlock(x, y, z, y === 99 ? id('blockbound:obsidian') : 0); for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m); s.players.get(g.playerId)!.stats.health = 20; });
   await slot(1);
+  const pearls = (await state(page)).slots[1]!.count; // (two, and what the piglin may have given of them)
   await face(page, [8.5, 100, 14.5], 8.5, 100, 8.5);
   await click('right');
   await expect.poll(async () => (await state(page)).z, { timeout: 15_000 }).toBeLessThan(12);
-  expect((await state(page)).slots[1]!.count).toBe(1);
+  expect((await state(page)).slots[1]!.count).toBe(pearls - 1);
   expect((await state(page)).health).toBeLessThan(20);
   await shot('pearl');
+  // One pearl in twenty lets an endermite out, and that would push them into the lava to come.
+  await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server; for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m); });
 
   // A strider crosses lava with them, following the fungus.
   await face(page, [8.5, 100, 14.5], 8.5, 100, 8.5);
