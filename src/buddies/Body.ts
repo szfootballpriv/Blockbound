@@ -1,7 +1,7 @@
 import type { GameMode, ServerMessage } from '../game/protocol';
 import { breakTicks, canHarvest } from '../interaction/breaking';
 import { enchantLevel } from '../inventory/enchantments';
-import { HOTBAR_SIZE, INVENTORY_SIZE, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { getItem, type ItemDef } from '../inventory/items';
 import { PLAYER_WIDTH, bodyInsideBlock, createPhysicsState, eyeHeight, tickPhysics, type MoveInput, type PhysicsState } from '../player/physics';
 import type { Dimensions } from '../server/Dimensions';
@@ -132,8 +132,9 @@ export class Body {
   get free(): number { return this.inv.slots.filter((s) => !s).length; }
   /** Two stacks change places, as with the bag open. */
   swap(a: number, b: number): void {
-    const s = this.inv.at(a);
-    this.inv.put(a, this.inv.at(b)); this.inv.put(b, s);
+    const { inv } = this, worn = (i: number) => i >= ARMOR_SLOT_BASE && i < ARMOR_SLOT_BASE + inv.armor.length, at = (i: number) => (worn(i) ? inv.armor[i - ARMOR_SLOT_BASE] : inv.at(i)), put = (i: number, s: ItemStack | null) => { if (worn(i)) inv.armor[i - ARMOR_SLOT_BASE] = s; else inv.put(i, s); };
+    const s = at(a);
+    put(a, at(b)); put(b, s);
     this.server.markInv(this.player);
   }
   /** Take a slot in hand; what lies deeper in the bag is moved to the fingers first. */

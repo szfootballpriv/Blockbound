@@ -122,7 +122,7 @@ function read(text: string, question: boolean): Order | null {
   if (!t) return null;
   // Talk.
   if (is(/^(yes|yeah|yep|yup|ye|yea|sure|ok(ay)? (do|go|yes)|go ahead|do it|please do|ok|okay|alright|k|yh|absolutely|of course|definitely)( (please|pls|bro|do it|go ahead|thanks))*$/)) return { do: 'yes' };
-  if (is(/^(no|nope|nah|na|dont|no thanks|not now|never ?mind|nvm|cancel that|leave it)( (thanks|bro|thank you|need|dont))*$/)) return { do: 'no' };
+  if (is(/^(no|nope|nah|na|dont|no thanks|not now|never ?mind|nvm|leave it)( (thanks|bro|thank you|need|dont))*$/)) return { do: 'no' };
   if (is(/^(hi|hello|hey|yo|sup|hiya|howdy|good (morning|evening)|greetings)( (there|guys|bro|everyone|friend|friends|all|bots))*$/)) return { do: 'social', kind: 'hello' };
   if (is(/^(bye|goodbye|cya|see (you|ya)|good ?night|gtg)/)) return { do: 'social', kind: 'bye' };
   if (is(/\b(thanks|thank you|thx|ty|tysm|appreciate)\b/) && words.length < 8) return { do: 'social', kind: 'thanks' };

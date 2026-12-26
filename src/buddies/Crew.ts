@@ -6,6 +6,7 @@ import type { Dimensions } from '../server/Dimensions';
 import { createServerPlayer, type ServerPlayer, type SpawnPoint } from '../server/GameServer';
 import type { Rich } from '../commands/rich';
 import { getItem } from '../inventory/items';
+import type { ItemEntity } from '../server/entities';
 import { MOST_BUDDIES, USUAL_NAMES, tidyName } from './names';
 import { Buddy, type Stance } from './Buddy';
 import type { Site, Spot } from './jobs';
@@ -47,8 +48,9 @@ export class Crew {
   private question: { by: Buddy; until: number; yes(): void; no(): void } | null = null;
   private last: { buddy: Buddy; tick: number } | null = null;
   private readonly later: { tick: number; run(): void }[] = [];
-  private readonly thrown = new Map<number, number>();
+  private readonly thrown = new Map<number, { tick: number; item: string; count: number; e: ItemEntity }>();
   private readonly knew = new Set<number>();
+  private readonly taken = new Set<number>();
   private turn = 0;
   /** Somebody was added, renamed, or is gone. */
   onChange: (() => void) | null = null;
@@ -194,24 +196,29 @@ export class Crew {
   private presents(): void {
     const o = this.owner, r = this.dims.of(this.ownerId);
     if (!o || !r || !this.buddies.length) return;
-    if (this.knew.size > 300) this.knew.clear();
+    if (this.knew.size > 300) { this.knew.clear(); this.taken.clear(); }
     for (const e of r.server.entities.items.values()) {
       if (this.knew.has(e.id)) continue;
       this.knew.add(e.id);
       if (e.age > 3 || e.pickupDelay < 30 || o.stats.dead) continue;
       const d = (p: Spot) => Math.hypot(e.x - p.x, e.z - p.z);
-      if (d(o) < 1.6 && !this.buddies.some((b) => b.player.dimension === o.dimension && d(b.player) < d(o))) this.thrown.set(e.id, this.ticks);
+      if (d(o) < 1.6 && !this.buddies.some((b) => b.player.dimension === o.dimension && d(b.player) < d(o))) this.thrown.set(e.id, { tick: this.ticks, item: e.stack.item, count: e.stack.count, e });
     }
-    for (const [id, t] of this.thrown) if (this.ticks - t > 300 || !r.server.entities.items.has(id)) this.thrown.delete(id);
+    for (const [id, t] of this.thrown) {
+      if (r.server.entities.items.has(id)) { if (this.ticks - t.tick > 300) this.thrown.delete(id); continue; }
+      this.thrown.delete(id);
+      const b = [...this.buddies].sort((p, q) => Math.hypot(t.e.x - p.player.x, t.e.z - p.player.z) - Math.hypot(t.e.x - q.player.x, t.e.z - q.player.z))[0];
+      if (Math.hypot(t.e.x - b.player.x, t.e.z - b.player.z) < 2.6 && b.body.count(t.item)) b.thank(t.item, t.count);
+    }
   }
   /** Something that was thrown to this one: it lies nearer to it than to any other, and has come to rest. */
   gift(b: Buddy): number | null {
     for (const [id, t] of this.thrown) {
       const e = b.body.server.entities.items.get(id);
-      if (!e || this.ticks - t < 12) continue;
+      if (!e || this.ticks - t.tick < 12 || this.taken.has(id)) continue;
       const d = (x: Buddy) => Math.hypot(e.x - x.player.x, e.y - x.player.y, e.z - x.player.z);
       if (d(b) > 7 || this.buddies.some((o) => o !== b && !o.busy && d(o) < d(b))) continue;
-      this.thrown.delete(id);
+      this.taken.add(id);
       return id;
     }
     return null;
@@ -273,7 +280,7 @@ export class Crew {
     if (o.do === 'ask') { (to ?? (['where', 'health', 'doing', 'bag'].includes(o.about) && all.length > 1 && !this.last ? all : [one])).forEach((b, k) => reply(b, b.answer(o), k)); for (const b of to ?? [one]) this.last = { buddy: b, tick: this.ticks }; return; }
     if (o.do === 'rename') { const b = to?.[0] ?? one, name = this.rename(b.name, o.name.replace(/\b\p{L}/gu, (c) => c.toUpperCase())); if (name) reply(b, any([`i'm ${name} now`, `${name}, i like it`, `ok, call me ${name}`])); return; }
     if (o.do === 'sethome') { const p = this.owner!; this.home = { x: p.x, y: p.y, z: p.z, dimension: p.dimension }; reply(one, any(['got it, this is home', 'ok, home is here'])); return; }
-    if (o.do === 'stop') { (to ?? all).forEach((b, k) => { const was = b.busy; b.drop(); if (!was && b.stance.kind === 'follow') b.take({ do: 'stay' }); reply(b, was ? any(['ok, stopped', 'stopping']) : any(['ok, waiting here', 'staying here']), k); }); return; }
+    if (o.do === 'stop') { this.question = null; (to ?? all).forEach((b, k) => { const was = b.busy; b.drop(); if (!was && b.stance.kind === 'follow') b.take({ do: 'stay' }); reply(b, was ? any(['ok, stopped', 'stopping']) : any(['ok, waiting here', 'staying here']), k); }); return; }
     const move = ['follow', 'stay', 'come', 'home', 'guard', 'sleep', 'equip', 'eat', 'store', 'dropall', 'fight', 'gear', 'survive'].includes(o.do);
     let who = to ?? (move ? all : null);
     if (!who) {

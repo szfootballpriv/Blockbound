@@ -26,6 +26,8 @@ export class Site {
   readonly left: Cell[];
   readonly taken = new Set<Cell>();
   readonly made: (Spot & { was: number })[] = [];
+  /** It is being taken down. */
+  undoing = false;
   /** Tried and not to be had. */
   skipped = 0;
   readonly total: number;
@@ -44,6 +46,8 @@ export class Site {
 export class Worker {
   /** Spots that turned out not to be reachable, for a while. */
   private readonly bad = new Map<string, number>();
+  /** Until when it does not look for trees again. */
+  private treeless = 0;
   /** The tunnel it mines in. */
   private tunnel: { dx: number; dz: number; y: number } | null = null;
   private heading = Math.random() * PI * 2;
@@ -101,7 +105,18 @@ export class Worker {
 
   /** Walk on into the unknown, much in one direction. */
   *explore(far = 36): Doing {
-    const { me } = this;
+    const { me } = this, w = me.world;
+    // Not out to sea, nor to where nothing is yet: rather on as before, else wherever there is land.
+    if (w.dimension.natural && me.y > 55) {
+      let least = Infinity, to = this.heading;
+      for (let k = 0; k < 12; k++) {
+        const a = this.heading + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * PI / 6;
+        let bad = Math.ceil(k / 2) * 0.7;
+        for (const d of [12, 24, far]) { const x = floor(me.x - Math.sin(a) * d), z = floor(me.z - Math.cos(a) * d); if (!w.isLoadedAt(x, z)) bad += 4; else { const h = w.getHeight(x, z); if (B.FLUID_KIND[w.getBlock(x, h - 1, z)]) bad += 2; bad += abs(h - me.y) * 0.04; } }
+        if (bad < least) { least = bad; to = a; }
+      }
+      this.heading = to;
+    }
     for (let turn = 0; turn < 4; turn++) {
       const x0 = me.x, z0 = me.z, dx = -Math.sin(this.heading), dz = -Math.cos(this.heading), gone = (x: number, z: number) => (x - x0) * dx + (z - z0) * dz;
       const goal: Goal = { test: (x, _y, z) => gone(x, z) >= far, guess: (x, y, z) => max(0, far - gone(x, z)) + max(0, 58 - y) * 0.5 };
@@ -249,11 +264,14 @@ export class Worker {
   }
 
   /** Dig for something until there are `n` of it. */
-  *gather(d: Dig, item: string, n: number, end?: () => boolean): Doing {
-    const { me } = this, start = me.count(item);
+  *gather(d: Dig, item: string, n: number, end?: () => boolean, patience = typeof d.where === 'number' ? 12000 : 3600): Doing {
+    const { me } = this, start = me.count(item), began = me.ticks, trees = d.where === 'trees' && [...d.blocks].some((b) => TRUNKS.has(b));
+    // (Where no tree stands, none of another kind does either.)
+    if (trees && me.ticks < this.treeless) return false;
     let roams = 0, fails = 0;
     const deep = typeof d.where === 'number', enough = () => me.count(item) >= n || !!end?.();
     for (let turn = 0; turn < 1500 && !enough(); turn++) {
+      if (me.ticks - began > patience && me.count(item) === start) break;
       if (d.tool && !this.toolOf(d.tool, d.level) && !(yield* this.tool(d.tool, d.level))) return false;
       // Stone lasts twice as long as wood, and is faster.
       if (d.tool === 'pickaxe' && !me.creative && n - me.count(item) >= 6 && !this.toolOf('pickaxe', 1) && me.count('blockbound:cobblestone') >= 3) yield* this.obtain('blockbound:stone_pickaxe', 1, new Set([item === 'blockbound:cobblestone' ? '' : item]), false);
@@ -274,7 +292,10 @@ export class Worker {
       if (!deep || roams < 12) { if (++roams > 12) break; if (!(yield* this.explore())) fails += 5; }
       if (fails > 40) break;
     }
+    // Nobody leaves half a vein behind.
+    if (deep && !me.creative) for (let k = 0; k < 12; k++) { const s = yield* this.seek(d.blocks, 1, { r: 5.5, bare: true }); if (!s || !(yield* this.digAt(s))) break; }
     yield* this.collect(6);
+    if (trees && item && me.count(item) === start && !(yield* this.seek(TRUNKS, 5, { r: 90 }))) this.treeless = me.ticks + 2400;
     return me.count(item) >= n || (!!end?.() && me.count(item) > start);
   }
   private items(item: string, r: number): number { let n = 0; for (const e of this.me.server.entities.items.values()) if (e.stack.item === item && hypot(e.x - this.me.x, e.y - this.me.y, e.z - this.me.z) < r) n += e.stack.count; return n; }
@@ -427,7 +448,7 @@ export class Worker {
   // --- Coming by things ------------------------------------------------------------------
 
   /** Have so many of something in the bag, whatever that takes. */
-  *obtain(item: string, n: number, without: ReadonlySet<string> = new Set(), asked = true): Doing {
+  *obtain(item: string, n: number, without: ReadonlySet<string> = new Set(), asked = true, patience?: number): Doing {
     const { me } = this;
     if (me.creative) return me.hold(item);
     if (without.size > 14) return false;
@@ -438,7 +459,7 @@ export class Worker {
       for (const way of waysTo(item, this.have, inner).slice(0, 3)) {
         if (this.deep === 0) this.doing = `getting ${display(item, n)}`;
         this.deep++;
-        try { ok = yield* this.byWay(way, item, n, inner); } finally { this.deep--; }
+        try { ok = yield* this.byWay(way, item, n, inner, patience); } finally { this.deep--; }
         if (me.count(item) > before) { ok = true; break; }
         ok = false;
       }
@@ -449,29 +470,32 @@ export class Worker {
     }
     return me.count(item) >= n;
   }
-  private *byWay(way: Way, item: string, n: number, without: ReadonlySet<string>): Doing {
+  private *byWay(way: Way, item: string, n: number, without: ReadonlySet<string>, patience?: number): Doing {
     const { me } = this;
     switch (way.how) {
       case 'dig': {
         const here = me.world.dimension.id;
         if (way.dig.dimension ? !here.includes(way.dig.dimension === 'nether' ? 'nether' : 'end') : !me.world.dimension.natural) { this.why = way.dig.dimension ? `for ${display(item, 2)} we'd have to go to the ${way.dig.dimension === 'nether' ? 'Nether' : 'End'}` : 'there is none of that here'; return false; }
-        return yield* this.gather(way.dig, item, n);
+        return yield* this.gather(way.dig, item, n, undefined, patience);
       }
       case 'hunt': return yield* this.hunt(way.hunt.mobs, () => me.count(item) >= n);
       case 'craft': {
         const r = way.recipe, times = Math.ceil((n - me.count(item)) / r.result.count);
         // The table first: it takes of the same wood.
         if (needsTable(r) && !me.count('blockbound:crafting_table') && !(yield* this.around(/^crafting_table/)) && !(yield* this.obtain('blockbound:crafting_table', 1, without, false))) return false;
-        for (let turn = 0; turn < 5; turn++) {
+        // What was looked for in vain: then something else that does as well (charcoal for coal).
+        const vain = new Set(without);
+        for (let turn = 0; turn < 6; turn++) {
           let short = false;
           for (const [ing, k] of needs(r)) {
             const all = optionsFor(ing).reduce((m, o) => m + this.have(o), 0);
             if (all >= k * times && choose(ingredientsOf(r), this.stock(), 1)) continue;
-            const o = pick(ing, k * times, this.have, without);
+            const o = pick(ing, k * times, this.have, vain);
             if (!o) return false;
             if (this.have(o) >= k * times) continue;
             short = true;
-            if (!(yield* this.obtain(o, k * times, without, false)) && !choose(ingredientsOf(r), this.stock(), 1)) return false;
+            const other = pick(ing, k * times, this.have, new Set(vain).add(o));
+            if (!(yield* this.obtain(o, k * times, without, false, other && isFinite(troubleOf(other)) ? 1800 : patience)) && !choose(ingredientsOf(r), this.stock(), 1)) { if (!other) return false; vain.add(o); }
           }
           if (!short) break;
         }
@@ -546,15 +570,16 @@ export class Worker {
   /** Take somebody so many of what it has. */
   *give(to: ServerPlayer, mark: (s: ItemStack) => boolean, n = Infinity): Doing<number> {
     const { me } = this;
-    if (!(yield* me.go(near(to.x, to.y, to.z, 3), { tries: 6, until: () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < 3.4 })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
+    if (!(yield* me.go(near(to.x, to.y, to.z, 2), { tries: 6, until: () => hypot(to.x - me.x, to.y - me.y, to.z - me.z) < 2.5 })) && hypot(to.x - me.x, to.y - me.y, to.z - me.z) > 6) return 0;
     let given = 0;
     for (let i = 0; i < me.inv.slots.length && given < n; i++) {
       const s = me.inv.slots[i];
       if (!s || !mark(s)) continue;
       if (me.creative) { given += s.count; }
       me.take(i);
-      me.aim(to.x, to.y + 1.2, to.z);
+      me.aim(to.x, to.y - 0.6, to.z);
       yield* this.wait(3);
+      me.aim(to.x, to.y - 0.6, to.z);
       const held = me.inv.selectedStack();
       if (!held || !mark(held)) continue;
       me.player.yaw = me.yaw; me.player.pitch = me.pitch;
@@ -563,6 +588,8 @@ export class Worker {
       i = -1; // (what was in hand has changed places)
       if (given > 2000) break;
     }
+    // A step back, so as not to pick it up again itself.
+    if (given) yield* me.go(away(to.x, to.z, 4), { dig: 'none', tries: 1, most: 1500 });
     return given;
   }
 
@@ -684,7 +711,7 @@ export class Worker {
     if (this.built(c)) return true;
     if (!(yield* this.upTo(c))) return false;
     const note = () => { site.made.push({ x: c.x, y: c.y, z: c.z, was: id }); };
-    if (!c.item) { if (B.getBlock(id).menu || !(yield* me.dig(c.x, c.y, c.z))) return false; note(); return true; }
+    if (!c.item) { if ((B.getBlock(id).menu && !site.undoing) || !(yield* me.dig(c.x, c.y, c.z))) return false; note(); return true; }
     if (c.kind === 'water') {
       if (!me.hold(c.item)) return false;
       const f = me.against(c.x, c.y, c.z);
@@ -798,6 +825,7 @@ export class Worker {
     const { me } = this, cells: Cell[] = [...site.made].reverse().map((m) => { const it = B.getBlock(m.was).item; return { x: m.x, y: m.y, z: m.z, item: m.was === B.AIR || B.getBlock(m.was).replaceable ? null : it }; });
     site.made.length = 0;
     const s = new Site(site.name, cells, site.at);
+    s.undoing = true;
     if (!me.creative) for (const c of s.left) if (c.item && !me.count(c.item)) c.item = null;
     yield* this.build(s);
     return s.total - s.skipped;
@@ -875,6 +903,10 @@ export class Worker {
     if (meals < 5) return { say: 'getting food', how: () => this.meals(6) };
     if (c('torch') < 8) return get('torch', 16, 'making torches');
     const worn = (k: number) => me.inv.armor[k] !== null, iron = ['helmet', 'chestplate', 'leggings', 'boots'];
+    // Iron all at once, for what is still to be made of it.
+    const wants = (c('shield') < 1 && me.inv.offhand?.item !== 'blockbound:shield' ? 1 : 0) + (tool('pickaxe', 2) ? 0 : 3) + (tool('sword', 2) ? 0 : 2), suit = [5, 8, 7, 4].reduce((n, k, i) => n + (worn(i) ? 0 : k), 0), need = wants || (tool('pickaxe', 3) ? 0 : suit), ingots = c('iron_ingot');
+    if (need > 1 && ingots < need && c('raw_iron') + ingots < need) return { say: wants ? 'getting iron for tools' : 'getting iron for armor', how: () => this.obtain('blockbound:raw_iron', need - ingots) };
+    if (need > 1 && ingots < need) return { say: 'smelting iron', how: () => this.obtain('blockbound:iron_ingot', need) };
     if (c('shield') < 1 && me.inv.offhand?.item !== 'blockbound:shield') return get('shield', 1, 'getting iron for a shield');
     if (!tool('pickaxe', 2)) return get('iron_pickaxe', 1, 'getting iron for a pickaxe');
     if (!tool('sword', 2)) return get('iron_sword', 1, 'getting iron for a sword');

@@ -264,11 +264,12 @@ export class Buddy {
   private *accept(id: number): Doing {
     const e = this.body.server.entities.items.get(id);
     if (!e) return true;
-    const { item, count } = e.stack;
     yield* this.work.collect(9, (x) => x.id === id, 100);
-    if (e.removed) { this.battle.dress(); this.mention(`thanks${item}`, 200, any([`thanks for the ${display(item, count)}!`, `ty for the ${display(item, count)}`, `oh nice, ${count > 1 ? `${count} ${display(item, count)}` : display(item)}, thanks!`])); }
-    return true;
+    return e.removed;
   }
+
+  /** What was thrown to it is in its bag. */
+  thank(item: string, count: number): void { this.battle.dress(); this.mention(`thanks${item}`, 200, any([`thanks for the ${display(item, count)}!`, `ty for the ${display(item, count)}`, `oh nice, ${count > 1 ? `${count} ${display(item, count)}` : display(item)}, thanks!`])); }
 
   /** At its wits' end: ask the owner for it, and wait a little. */
   private *beg(item: string, n: number): Doing {
