@@ -42,6 +42,7 @@ export type GroveState =
 
 const FAMILIES: Family[] = [
   { base: 'bamboo_mosaic', display: 'Bamboo Mosaic', hardness: 2, tool: 'axe', side: 'bamboo_mosaic' },
+  ...'white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split(' ').map((c): Family => ({ base: `${c}_wool`, display: `${title(c)} Wool`, hardness: 0.8, tool: 'shears', side: `${c}_wool` })),
 ];
 const RESIN: Family[] = [{ base: 'resin_brick', display: 'Resin Brick', hardness: 1.5, tool: 'pickaxe', side: 'resin_bricks', wall: true }];
 

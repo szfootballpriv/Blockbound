@@ -66,6 +66,27 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     ] },
     { rolls: 1, lines: [none(14), L('spire_armor_trim_smithing_template')] },
   ],
+  abandoned_camp_barrel: [
+    { rolls: [4, 8], lines: [
+      L('arrow', 1, [1, 3]), L('bone', 1, [2, 4]), L('bowl', 1, [1, 2]), L('bread', 1, [1, 3]), L('coal', 1, [2, 4]), L('cobweb'), L('glass_bottle', 1, [1, 3]), L('leather', 1, [1, 3]), L('rabbit_hide', 1, [1, 4]), L('string', 1, [1, 2]),
+      L('wheat', 1, [1, 4]), L('candle', 1, [1, 3]),
+    ] },
+    { rolls: 1, lines: [L('wooden_axe'), L('fishing_rod')] },
+  ],
+  abandoned_camp_common_chest: [
+    { rolls: [4, 6], lines: [
+      L('arrow', 1, 4), L('map', 1), L('bone', 1, [2, 4]), L('cobweb'), L('compass'), L('map', 1, [1, 2]), L('gunpowder', 1, [2, 4]), L('fishing_rod'), L('flint_and_steel'), L('glass_bottle', 1, [1, 4]), L('lead', 1, [1, 3]),
+      L('leather', 1, [1, 4]), L('rabbit_hide', 1, [1, 4]), L('saddle'), L('candle', 1, [1, 3]),
+    ] },
+    { rolls: 2, lines: [L('bow'), L('bucket'), L('copper_axe'), L('copper_boots'), L('copper_chestplate'), L('copper_leggings'), L('copper_spear'), L('copper_sword'), L('shears')] },
+    { rolls: 1, lines: ['bamboo', 'birch', 'cherry', 'dappled', 'flower', 'pale', 'swamp', 'windswept'].map((c) => L('filled_map', 1, 1, { map: `${c}_camp` })) },
+  ],
+  abandoned_camp_secret_chest: [
+    { rolls: 2, lines: [L('diamond'), L('healing_potion'), L('leaping_potion'), L('night_vision_potion'), L('swiftness_potion')] },
+    { rolls: [4, 6], lines: [L('map'), L('copper_ingot', 1, [1, 2]), L('gold_ingot', 1, [1, 2]), L('iron_ingot')] },
+    { rolls: [0, 1], lines: [L('iron_axe'), L('iron_boots'), L('iron_leggings'), L('iron_spear')] },
+    { rolls: 1, lines: ['city', 'trial', 'mineshaft', 'pyramid', 'jungle', 'warm_ruins', 'mansion'].map((m) => L('filled_map', 1, 1, { map: m })) },
+  ],
   buried_treasure: [
     { rolls: 1, lines: [L('heart_of_the_sea')] },
     { rolls: [5, 8], lines: [L('iron_ingot', 20, [1, 4]), L('gold_ingot', 10, [1, 4]), L('tnt', 5, [1, 2])] },

@@ -231,9 +231,9 @@ function vault(s: Start): Plan | null {
 }
 
 export const DEPTHS: Kind[] = [
-  { name: 'trail_ruins', spacing: 34, separation: 8, salt: 83469867, biomes: /^(taiga|snowy_taiga|birch_forest|jungle)$/, reach: 56, lay: trailRuins },
+  { name: 'trail_ruins', spacing: 34, separation: 8, salt: 83469867, biomes: /^(taiga|snowy_taiga|birch_forest|jungle)$/, now: /^(jungle|old_growth_(birch_forest|pine_taiga|spruce_taiga)|(snowy_)?taiga)$/, reach: 56, lay: trailRuins },
   { name: 'old_vault', spacing: 14, separation: 5, salt: 5519337, reach: 24, lay: vault },
-  { name: 'fossil', spacing: 8, separation: 1, salt: 14357921, biomes: /^(desert|swamp)$/, reach: 20, lay: fossil },
+  { name: 'fossil', spacing: 8, separation: 1, salt: 14357921, biomes: /^(desert|swamp|mangrove_swamp)$/, reach: 20, lay: fossil },
   { name: 'mineshaft', spacing: 1, separation: 0, salt: 30084232, frequency: 0.004, reach: 112, lay: mineshaft },
   { name: 'dungeon', spacing: 1, separation: 0, salt: 20083231, frequency: 0.13, reach: 16, lay: dungeon },
 ];

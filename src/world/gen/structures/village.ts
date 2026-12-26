@@ -410,4 +410,4 @@ function village(s: Start): Plan | null {
   return { parts, heart: [cx, y0 + 1, cz], variant: dead ? `${style.name}_abandoned` : style.name, clear: [...feet.map((f) => ({ x0: f.x0 - 3, y0: 0, z0: f.z0 - 3, x1: f.x1 + 3, y1: 0, z1: f.z1 + 3 }))] };
 }
 
-export const VILLAGES: Kind[] = [{ name: 'village', spacing: 34, separation: 8, salt: 10387312, biomes: /^(desert|plains|sunflower_plains|meadow|savanna|snowy_plains|taiga)$/, reach: 96, lay: village }];
+export const VILLAGES: Kind[] = [{ name: 'village', spacing: 34, separation: 8, salt: 10387312, biomes: /^(desert|plains|sunflower_plains|meadow|savanna|snowy_plains|taiga)$/, now: /^(desert|plains|meadow|savanna|snowy_plains|taiga)$/, reach: 96, lay: village }];

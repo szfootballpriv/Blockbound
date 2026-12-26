@@ -10,6 +10,7 @@ import {
   AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, CACTUS, FIRE_AGE, FLUID_LAVA, IS_REPLACEABLE,
   blockByName, getBlock,
 } from '../world/blocks';
+import { MAP_KINDS, type MapKind } from '../game/maps';
 import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { givesWay } from '../world/fluids';
@@ -105,7 +106,7 @@ import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { ARROW_SCALE, POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
-import { FLOWER_FOREST, PLAINS } from '../world/biomes';
+import { FLOWER_FOREST, PLAINS, biomeById } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
 import { fertilizeNether } from './netherPlants';
 import { box, containerAt, Hoppers, type Container } from './containers';
@@ -700,7 +701,15 @@ export class GameServer {
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     this.blockEntities.boxed = (x, y, z, s) => this.dropBlock(x, y, z, s);
     this.blockEntities.humming = (x, y, z) => this.sound('block.beehive.work', x + 0.5, y, z + 0.5);
-    if (!opts.main) this.blockEntities.charts = (to, x, z) => (to === 'on_treasure_maps' ? this.maps.chart('treasure', x, z) : null);
+    if (!opts.main) this.blockEntities.charts = (to, x, z) => {
+      if (to === 'on_treasure_maps') return this.maps.chart('treasure', x, z);
+      if (!Object.hasOwn(MAP_KINDS, to)) return null;
+      // (A camp's map leads to a camp in another land than its own.)
+      const own = biomeById(this.world.getChunk(Math.floor(x) >> 4, Math.floor(z) >> 4)?.getBiome(Math.floor(x) & 15, Math.floor(z) & 15) ?? 0).name.slice('blockbound:'.length), kinds = Object.keys(MAP_KINDS) as MapKind[];
+      let k = to as MapKind;
+      if (MAP_KINDS[k].to === `abandoned_camp:${own}`) k = kinds[kinds.indexOf(k) + (k === 'windswept_camp' ? -1 : 1)];
+      return this.maps.chart(k, x, z);
+    };
     this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
     this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
     this.blockEntities.rand = rand;

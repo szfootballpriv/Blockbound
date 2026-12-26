@@ -28,6 +28,11 @@ const GLYPHS: Record<MarkKind, string[]> = {
   trial: ['kkkkkkkk', 'kOooooOk', 'kossssok', 'kosbbsok', 'kosbbsok', 'kossssok', 'kOooooOk', 'kkkkkkkk'],
   temple: ['...kk...', '..kssk..', '..kgSk..', '.kssssk.', '.ksGgsk.', 'kssSSssk', 'ksgkksGk', 'kkkkkkkk'],
   hut: ['...kk...', '..kvvk..', '.kvvvvk.', 'kvvvvvvk', '.knnynk.', '.knnnnk.', '.kNkkNk.', '.k....k.'],
+  camp: ['........', '...kk...', '..kwwk..', '..kwwk..', '.kwNNwk.', '.kwNNwk.', 'kwwNNwwk', 'kkkkkkkk'],
+  city: ['kkkkkkkk', 'kBccccBk', 'kckkkkck', 'kckBBkck', 'kckBBkck', 'kckBBkck', 'kBkBBkBk', 'kkkkkkkk'],
+  shaft: ['kkkkkkkk', 'knnnnnnk', 'kNkkkkNk', 'kNkkkkNk', 'kNksskNk', 'kNsSSsNk', 'kNskksNk', 'kkkkkkkk'],
+  pyramid: ['...kk...', '..kyyk..', '..kyTk..', '.kyyTTk.', '.kyNNTk.', 'kyyNNTTk', 'kyyyTTTk', 'kkkkkkkk'],
+  ruins: ['kk....kk', 'kykkkkyk', 'kyTTTTyk', 'kykkkkyk', 'kyk..kyk', 'kTk..kTk', 'kykkkkyk', 'kkkkkkkk'],
   village: ['...kk...', '..krrk..', '.krrrrk.', 'kRRRRRRk', '.kttttk.', '.ktNNtk.', '.ktNNtk.', '.kkkkkk.'],
 };
 const glyphs = new Map<MarkKind, HTMLCanvasElement>();

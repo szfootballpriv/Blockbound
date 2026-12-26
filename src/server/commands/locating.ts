@@ -1,9 +1,11 @@
-import { biomeById } from '../../world/biomes';
-import { CHUNK_SIZE } from '../../world/constants';
+import { DEEP_DARK, DRIPSTONE_CAVES, ICE_CAVES, LUSH_CAVES, SULFUR_CAVES, biomeById } from '../../world/biomes';
+import { CHUNK_SIZE, MIN_Y } from '../../world/constants';
 import { EndGenerator } from '../../world/gen/EndGenerator';
 import { NetherGenerator } from '../../world/gen/NetherGenerator';
 import { OverworldGenerator } from '../../world/gen/OverworldGenerator';
 import { createGenerator } from '../../world/gen/TerrainGenerator';
+
+export const CAVE_BIOMES: readonly number[] = [LUSH_CAVES, DRIPSTONE_CAVES, SULFUR_CAVES, ICE_CAVES, DEEP_DARK];
 
 /** What /locate looks through, step by step. */
 export type Spot = [x: number, y: number | null, z: number];
@@ -21,6 +23,12 @@ export function* searchBiome(dimension: string, { seed, version, explored }: Gro
   const g = createGenerator(dimension, seed, version, explored), at = g instanceof OverworldGenerator ? (x: number, z: number) => g.climateAt(x, z).biome : g instanceof NetherGenerator ? (x: number, z: number) => g.biomeAt(x, z) : null;
   if (!at) { const c = g.generate(Math.floor(x0 / CHUNK_SIZE), Math.floor(z0 / CHUNK_SIZE)); return c.biomes[(z0 & 15) << 4 | (x0 & 15)] === biome ? [x0, null, z0] : null; }
   let n = 0;
+  // Those of the caves lie at some depth: the whole of a place is looked through, from below.
+  if (g instanceof OverworldGenerator && CAVE_BIOMES.includes(biome)) {
+    if (!g.land) return null;
+    for (const [x, z] of rings(x0, z0, reach, step)) { const l = g.land.layers(g.land.near(x, z)), i = l ? l.indexOf(biome) : -1; if (i >= 0) return [x, MIN_Y + i * 4 + 2, z]; if (++n % 16 === 0) yield; }
+    return null;
+  }
   for (const [x, z] of rings(x0, z0, reach, step)) { if (at(x, z) === biome) return [x, null, z]; if (++n % 16 === 0) yield; }
   return null;
 }

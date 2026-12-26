@@ -18,6 +18,8 @@ export interface Land {
   /** The bare ground of a column: is there rock at y? */
   column(x: number, z: number): (y: number) => boolean;
   biome(x: number, z: number): number;
+  /** The biome down below, in worlds whose caves have their own. */
+  below?(x: number, y: number, z: number): number;
   /** Is it the floor of a sea or a river? */
   wet(x: number, z: number): boolean;
   /** A small lake within so many blocks? */
@@ -48,6 +50,12 @@ export interface Kind {
   rings?: { count: number; distance: number; spread: number };
   /** The biomes it begins in, by short name; none: anywhere. */
   biomes?: RegExp;
+  /** The same in worlds with Java's own land (generator version 6), where it differs. */
+  now?: RegExp;
+  /** How deep it begins, if the biome down there is what counts. */
+  deep?: number;
+  /** Only in worlds of this version of the generator and later. */
+  since?: 6;
   /** How far it reaches from where it begins, in blocks. */
   reach: number;
   /** Not within so many chunks of another kind. */
@@ -130,10 +138,11 @@ export class Structures {
     const k = this.kinds[rank], key = `${rank}|${rx},${rz}`, had = this.laid.get(key);
     if (had !== undefined) return had;
     let out: Placed | null = null;
-    const at = this.startOf(k, rx, rz);
+    const at = k.since && !this.land.below ? null : this.startOf(k, rx, rz);
     if (at) {
-      const x = at[0] * 16 + 8, z = at[1] * 16 + 8, biome = BIO.biomeById(this.land.biome(x, z)).name.slice('blockbound:'.length);
-      if ((!k.biomes || k.biomes.test(biome)) && !(k.shuns && this.shunned(k.shuns, at[0], at[1])) && !this.seen(x, z)) {
+      const x = at[0] * 16 + 8, z = at[1] * 16 + 8, biome = BIO.biomeById(this.land.biome(x, z)).name.slice('blockbound:'.length), { below } = this.land;
+      const right = below ? (k.now ?? k.biomes)?.test(k.deep === undefined ? biome : BIO.biomeById(below(x, k.deep, z)).name.slice('blockbound:'.length)) ?? true : k.biomes?.test(biome) ?? true;
+      if (right && !(k.shuns && this.shunned(k.shuns, at[0], at[1])) && !this.seen(x, z)) {
         const p = k.lay({ x, z, biome, seed: at[2], r: new Random(hashInts(at[2], 0x1a7)), land: this.land });
         if (p?.parts.length) out = { ...p, kind: k, name: k.name, box: boxAround(p.parts), key, rank };
       }

@@ -156,4 +156,4 @@ function chambers(s: Start): Plan | null {
   return null;
 }
 
-export const TRIALS: Kind[] = [{ name: 'trial_chambers', spacing: 34, separation: 12, salt: 94251327, reach: 96, lay: chambers }];
+export const TRIALS: Kind[] = [{ name: 'trial_chambers', spacing: 34, separation: 12, salt: 94251327, now: /^(?!deep_dark$)/, deep: -30, reach: 96, lay: chambers }];

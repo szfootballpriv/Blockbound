@@ -1,4 +1,5 @@
 import type { Kind } from './index';
+import { CAMPS } from './camps';
 import { TRIALS } from './trials';
 import { CITIES } from './city';
 import { DEPTHS } from './depths';
@@ -10,4 +11,4 @@ import { VILLAGES } from './village';
 import { TEMPLES } from './temples';
 
 /** All kinds, those that go first where two would meet at the top. */
-export const KINDS: Kind[] = [...STRONGHOLDS, ...CITIES, ...MONUMENTS, ...VILLAGES, ...RAIDERS, ...TEMPLES, ...SEAS, ...TRIALS, ...DEPTHS];
+export const KINDS: Kind[] = [...STRONGHOLDS, ...CITIES, ...MONUMENTS, ...VILLAGES, ...RAIDERS, ...TEMPLES, ...SEAS, ...TRIALS, ...DEPTHS, ...CAMPS];

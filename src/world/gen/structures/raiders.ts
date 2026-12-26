@@ -208,6 +208,6 @@ function mansion(s: Start): Plan | null {
 const st2 = (b: Brush, w: Horizontal): number => b.stairs('dark_oak', w);
 
 export const RAIDERS: Kind[] = [
-  { name: 'mansion', spacing: 80, separation: 20, salt: 10387319, triangular: true, biomes: /^dark_forest$/, reach: 64, lay: mansion },
-  { name: 'pillager_outpost', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, shuns: ['village', 10], biomes: /^(desert|plains|savanna|snowy_plains|taiga|meadow|windswept_hills|snowy_slopes|jagged_peaks|stony_peaks)$/, reach: 40, lay: outpost },
+  { name: 'mansion', spacing: 80, separation: 20, salt: 10387319, triangular: true, biomes: /^(dark_forest|pale_garden)$/, reach: 64, lay: mansion },
+  { name: 'pillager_outpost', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, shuns: ['village', 10], biomes: /^(desert|plains|savanna|snowy_plains|taiga|meadow|windswept_hills|snowy_slopes|jagged_peaks|stony_peaks)$/, now: /^(cherry_grove|desert|frozen_peaks|grove|jagged_peaks|meadow|plains|savanna|snowy_plains|snowy_slopes|stony_peaks|taiga)$/, reach: 40, lay: outpost },
 ];

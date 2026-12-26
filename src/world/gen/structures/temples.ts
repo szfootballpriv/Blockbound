@@ -8,7 +8,7 @@ import { block, Brush, Frame, type Box, type Page } from './page';
 const rs = B.rsBlock, id = block;
 const grow = (b: Box, n: number): Box => ({ ...b, x0: b.x0 - n, z0: b.z0 - n, x1: b.x1 + n, z1: b.z1 + n });
 /** A building that stands by itself: the ground is made even for it, then it is drawn. */
-function lone(s: Start, w: number, d: number, down: number, up: number, o: { range: number; /** All four corners lie in the same land. */ whole?: boolean; rim?: number; clear?: number; sink?: number; wet?: boolean }, draw: (b: Brush, page: Page) => void, variant?: string): Plan | null {
+export function lone(s: Start, w: number, d: number, down: number, up: number, o: { range: number; /** All four corners lie in the same land. */ whole?: boolean; rim?: number; clear?: number; sink?: number; wet?: boolean }, draw: (b: Brush, page: Page) => void, variant?: string): Plan | null {
   const front = turnAt(s.r.nextInt(4)), half = w >> 1, probe = new Frame(s.x, 0, s.z, front), foot = probe.box(-half, 0, 0, w - 1 - half, 0, d - 1), lie = lieOf(s.land, foot);
   if (lie.hi - lie.lo > o.range || (!o.wet && (lie.wet || lie.lake)) || lie.lo < 60) return null;
   if (o.whole && ([[foot.x0, foot.z0], [foot.x1, foot.z0], [foot.x0, foot.z1], [foot.x1, foot.z1]] as const).some(([x, z]) => BIO_NAME(s.land.biome(x, z)) !== s.biome)) return null;

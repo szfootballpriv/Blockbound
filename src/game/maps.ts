@@ -20,6 +20,19 @@ export const MAP_KINDS = {
   savanna_village: { name: 'Savanna Village Map', mark: 'village', to: 'village:savanna', scale: 2 },
   snowy_village: { name: 'Snowy Village Map', mark: 'village', to: 'village:snowy', scale: 2 },
   taiga_village: { name: 'Taiga Village Map', mark: 'village', to: 'village:taiga', scale: 2 },
+  // Found in abandoned camps.
+  bamboo_camp: { name: 'Bamboo Jungle Camp Map', mark: 'camp', to: 'abandoned_camp:bamboo_jungle', scale: 2 },
+  birch_camp: { name: 'Birch Forest Camp Map', mark: 'camp', to: 'abandoned_camp:birch_forest', scale: 2 },
+  cherry_camp: { name: 'Cherry Grove Camp Map', mark: 'camp', to: 'abandoned_camp:cherry_grove', scale: 2 },
+  dappled_camp: { name: 'Dappled Forest Camp Map', mark: 'camp', to: 'abandoned_camp:dappled_forest', scale: 2 },
+  flower_camp: { name: 'Flower Forest Camp Map', mark: 'camp', to: 'abandoned_camp:flower_forest', scale: 2 },
+  pale_camp: { name: 'Pale Garden Camp Map', mark: 'camp', to: 'abandoned_camp:pale_garden', scale: 2 },
+  swamp_camp: { name: 'Swamp Camp Map', mark: 'camp', to: 'abandoned_camp:swamp', scale: 2 },
+  windswept_camp: { name: 'Windswept Forest Camp Map', mark: 'camp', to: 'abandoned_camp:windswept_forest', scale: 2 },
+  city: { name: 'Ancient City Map', mark: 'city', to: 'ancient_city', scale: 2 },
+  mineshaft: { name: 'Mineshaft Map', mark: 'shaft', to: 'mineshaft', scale: 2 },
+  pyramid: { name: 'Desert Pyramid Map', mark: 'pyramid', to: 'desert_pyramid', scale: 2 },
+  warm_ruins: { name: 'Warm Ocean Ruins Map', mark: 'ruins', to: 'ocean_ruin:warm', scale: 2 },
 } as const;
 export type MapKind = keyof typeof MAP_KINDS;
 export type MarkKind = (typeof MAP_KINDS)[MapKind]['mark'] | 'you' | 'other' | 'far' | 'farther';

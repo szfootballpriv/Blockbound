@@ -100,7 +100,7 @@ const SEAGRASS: Record<string, [number, number]> = {
 function ruinLand(biome: number): RuinLand {
   const name = BIO.biomeById(biome).name.slice('blockbound:'.length);
   return /ocean/.test(name) ? 'ocean' : name === 'desert' ? 'desert' : /jungle/.test(name) ? 'jungle' : /swamp/.test(name) ? 'swamp'
-    : /badlands|windswept|plateau|peaks|slopes|stony|meadow|grove/.test(name) ? 'mountain' : 'plain';
+    : /badlands|windswept|plateau|peaks|slopes|stony|meadow|cherry_grove/.test(name) ? 'mountain' : 'plain';
 }
 
 // Replacement rules for tree placement.
@@ -182,7 +182,7 @@ export class OverworldGenerator implements ChunkGenerator {
     this.seas = version < 6 ? null : new Seas(seed, { biome: (x, z) => this.climateAt(x, z).biome, floor: (x, z) => this.surfaceAt(x, z) });
     const known = readExplored(explored);
     this.structures = version < 5 && !known ? null : new Structures(KINDS, {
-      seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome,
+      seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome, ...(this.land && { below: (x: number, y: number, z: number) => this.land!.below(x, y, z) }),
       wet: (x, z) => isWetHeight(this.climateAt(x, z).height), lake: (x, z, margin) => this.lakesNear(x, z, margin) !== null,
     }, known, (b) => this.ruins?.boxes(b) ?? []);
     this.climate = new Climate(seed);

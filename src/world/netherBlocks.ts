@@ -50,7 +50,7 @@ const six = (t: string): string[] => [t, t, t, t, t, t];
 const title = (s: string): string => s.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
 /** What a family of building blocks is cut from. */
-interface Material { base: string; display: string; hardness: number; tool: 'pickaxe' | 'axe'; side: string; top?: string; bottom?: string }
+interface Material { base: string; display: string; hardness: number; tool: 'pickaxe' | 'axe' | 'shears'; side: string; top?: string; bottom?: string }
 export type Family = Material & { wall?: true; slabHardness?: number };
 const FAMILIES: Family[] = [
   { base: 'nether_brick', display: 'Nether Brick', hardness: 2, tool: 'pickaxe', side: 'nether_bricks', wall: true },

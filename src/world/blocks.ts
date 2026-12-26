@@ -852,7 +852,7 @@ SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
   set(/_fence$/, 5, 20);
   set(/_log(_x|_z)?$/, 5, 5);
   set(/_leaves$/, 30, 60);
-  set(/_wool$/, 30, 60);
+  set(/_wool(_slab|_stairs)?(_|$)/, 30, 60);
   set(/_carpet$/, 60, 20);
   set(/:vine_/, 15, 100);
   set(/:(short_grass|fern|dead_bush|tall_grass|tall_grass_upper|large_fern|large_fern_upper)$/, 60, 100);

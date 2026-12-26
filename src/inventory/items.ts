@@ -582,6 +582,8 @@ export const TAGS: Record<string, string[]> = {
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
+  wool_slabs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_slab')),
+  wool_stairs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_stairs')),
   carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),
   metal_nuggets: ['blockbound:copper_nugget', 'blockbound:iron_nugget', 'blockbound:gold_nugget'],
 };

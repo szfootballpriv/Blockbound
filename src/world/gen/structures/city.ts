@@ -158,4 +158,4 @@ function city(s: Start): Plan | null {
   return { parts, heart: [s.x, FLOOR + 1, s.z] };
 }
 
-export const CITIES: Kind[] = [{ name: 'ancient_city', spacing: 24, separation: 8, salt: 20083232, biomes: /peaks|slopes|meadow|windswept|plateau|forest|taiga|plains/, reach: 80, lay: city }];
+export const CITIES: Kind[] = [{ name: 'ancient_city', spacing: 24, separation: 8, salt: 20083232, biomes: /peaks|slopes|meadow|windswept|plateau|forest|taiga|plains/, now: /^deep_dark$/, deep: -27, reach: 80, lay: city }];

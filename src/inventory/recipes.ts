@@ -288,6 +288,10 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
   shapeless(`dye_${c}_wool`, [`${c}_dye`, '#wool'], `${c}_wool`);
   shaped(`${c}_carpet`, ['##'], { '#': `${c}_wool` }, `${c}_carpet`, 3);
   shapeless(`dye_${c}_carpet`, [`${c}_dye`, '#carpets'], `${c}_carpet`);
+  shaped(`${c}_wool_slab`, ['###'], { '#': `${c}_wool` }, `${c}_wool_slab`, 6);
+  shaped(`${c}_wool_stairs`, ['#  ', '## ', '###'], { '#': `${c}_wool` }, `${c}_wool_stairs`, 4);
+  shapeless(`dye_${c}_wool_slab`, [`${c}_dye`, '#wool_slabs'], `${c}_wool_slab`);
+  shapeless(`dye_${c}_wool_stairs`, [`${c}_dye`, '#wool_stairs'], `${c}_wool_stairs`);
 }
 
 // Stage 8: what the Nether is built of. (Stage 8.5: and the same shapes of the overworld's woods and stones.)
