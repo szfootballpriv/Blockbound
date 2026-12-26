@@ -13,6 +13,7 @@ import {
 import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { givesWay } from '../world/fluids';
+import { BEET, growCropAt, TORCH } from '../world/crops';
 import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
@@ -60,7 +61,7 @@ import { Fishing, type Bobber } from './fishing';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
 import type { Thrown } from './thrown';
-import { BABY_START_AGE, Mob } from './mobs/Mob';
+import { BABY_START_AGE, bornAt, Mob } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
@@ -449,6 +450,11 @@ export class GameServer {
     };
     this.sim.onGhastling = (x, y, z, facing) => { this.mobs.hatchGhastling(x, y, z, B.TURN_OF[facing] * -Math.PI / 8 + Math.PI); this.fxAt('ghastling', x + 0.5, y + 0.5, z + 0.5); };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
+    this.sim.onSnifferEgg = (x, y, z, id, hatched) => {
+      this.breakFx(x, y, z, id);
+      this.sound(hatched ? 'block.sniffer_egg.hatch' : 'block.sniffer_egg.crack', x + 0.5, y + 0.5, z + 0.5, 0.7, 0.9 + Math.random() * 0.2);
+      if (hatched) this.mobs.spawn('sniffer', x + 0.5, y, z + 0.5, Math.random() * Math.PI * 2).setGrowAge(bornAt('sniffer'));
+    };
     this.sim.onHydration = (x, y, z) => this.sound('block.dried_ghast.transition', x + 0.5, y + 0.5, z + 0.5);
     this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); this.sound(hatched ? 'entity.turtle.egg_hatch' : 'entity.turtle.egg_crack', x + 0.5, y + 0.2, z + 0.5, 0.7, 0.9 + Math.random() * 0.2); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
     this.sim.onPortalTick = (x, y, z) => {
@@ -4451,10 +4457,11 @@ export class GameServer {
   fertilizeAt(x: number, y: number, z: number): boolean {
     const w = this.world, rng = this.rng, id = w.getBlock(x, y, z);
     let wide = false;
-    const age = B.CROP_AGE[id];
-    if (age >= 0) {
-      if (age >= 7) return false;
-      w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][Math.min(7, age + 2 + rng.nextInt(4))]);
+    const kind = B.CROP_KIND[id];
+    if (kind || B.stOf(id, 'pitcher')) {
+      // vanilla CropBlock.getBonemealAgeIncrease: two to five ages, a third of that for beetroots, one for what sniffers dig up.
+      const by = 2 + rng.nextInt(4);
+      if (!growCropAt(w, x, y, z, kind === BEET ? Math.floor(by / 3) : kind >= TORCH || !kind ? 1 : by)) return false;
     } else if (B.STEM_STATE[id]) {
       // vanilla StemBlock.performBonemeal: two to five stages; one that ripens tries for its fruit at once.
       const s = B.STEM_STATE[id]!, to = Math.min(7, s.age + 2 + rng.nextInt(4));

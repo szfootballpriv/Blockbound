@@ -1,5 +1,6 @@
 import { CAVE_TILES } from '../world/caveBlocks';
 import { COPPER_TILES } from '../world/copperBlocks';
+import { ANCIENT_TILES } from '../world/ancientPlants';
 import { HEAD_TILES } from '../world/headBlocks';
 import { CREATURE_TILES } from './creatureTileNames';
 import { GROVE_TILES } from '../world/groveBlocks';
@@ -160,7 +161,7 @@ export const TILE_NAMES = [
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
-  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES,
+  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

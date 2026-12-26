@@ -170,6 +170,12 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
     if (B.CROP_KIND[blockId] === 3 && rand() < 0.02) out.push({ item: 'blockbound:poisonous_potato', count: 1 });
     return out;
   }
+  if (B.CROP_KIND[blockId] === 4) {
+    // vanilla beetroots: a beetroot when ripe, and seeds: one, and up to three more of the ripe.
+    return B.CROP_AGE[blockId] < 3 ? one('blockbound:beetroot_seeds') : [{ item: 'blockbound:beetroot', count: 1 }, { item: 'blockbound:beetroot_seeds', count: 1 + crop() }];
+  }
+  if (B.CROP_KIND[blockId] === 5) return one('blockbound:torchflower_seeds');
+  if (B.CROP_KIND[blockId] === 6) return one(B.CROP_AGE[blockId] === 4 ? 'blockbound:pitcher_plant' : 'blockbound:pitcher_pod');
   if (B.BERRY_AGE[blockId] >= 0) {
     // vanilla sweet berry bush loot: 2-3 berries when ripe (age 3), 1-2 at age 2, none younger.
     const age = B.BERRY_AGE[blockId];

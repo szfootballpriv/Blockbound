@@ -5,6 +5,7 @@ import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '.
 import { biomeById, isColdAt } from '../world/biomes';
 import { RANDOM_TICKING } from '../world/restless';
 import { SAME } from '../world/signals';
+import { BEET, growCropAt, isRipe, TORCH } from '../world/crops';
 import { canSurvive, vineFamily } from '../world/rules';
 import { growFlower } from '../world/chorus';
 import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
@@ -28,6 +29,9 @@ for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, ...B.CHORUS_FLOWERS.slice(0, 5), B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.BEETROOTS.slice(0, 3), ...B.TORCHFLOWER_CROP, ...B.PITCHER.slice(0, 4)]) RANDOM_TICKING[id] = 1;
+/** vanilla #maintains_farmland: under these it stays, however dry. */
+const keepsFarmland = (id: number): boolean => B.CROP_KIND[id] > 0 || B.STEM_STATE[id] !== undefined || id === B.TORCHFLOWER;
 for (const id of B.COPPER_NEXT.keys()) RANDOM_TICKING[id] = 1;
 /** Buttons and pressure plates that are down. */
 const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
@@ -93,6 +97,8 @@ export class WorldSim {
   onExplosive: ((x: number, y: number, z: number) => void) | null = null;
   /** A button or plate that is down, in a world from before there was redstone. */
   onSwitch: ((x: number, y: number, z: number) => void) | null = null;
+  /** A sniffer's egg cracked, or its snifflet is out. */
+  onSnifferEgg: ((x: number, y: number, z: number, id: number, hatched: boolean) => void) | null = null;
   /** A nest that grew with its tree gets its bees. */
   /** Copper is out in the weather. */
   /** A chorus flower grew, or was too old to. */
@@ -154,6 +160,8 @@ export class WorldSim {
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.
     if (ch.id === B.FROGSPAWN && ch.prev !== B.FROGSPAWN) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(3600, 11999));
+    // vanilla SnifferEggBlock.onPlace: a crack every 400 seconds, on moss twice as fast.
+    if (B.stOf(ch.id, 'sniffer_egg')) this.world.ticks.schedule(ch.x, ch.y, ch.z, (this.world.getBlock(ch.x, ch.y - 1, ch.z) === B.MOSS_BLOCK ? 4000 : 8000) + this.rng.nextInt(300));
     // vanilla DriedGhastBlock: in water it gets livelier every 5000 ticks, out of it it dries up as slowly.
     const ghast = B.GHAST_STATE[ch.id];
     if (ghast && (ghast.wet || ghast.hydration > 0) && !this.world.ticks.isScheduled(ch.x, ch.y, ch.z)) this.world.ticks.schedule(ch.x, ch.y, ch.z, HYDRATION_TICKS);
@@ -297,6 +305,10 @@ export class WorldSim {
         this.world.setBlock(x, y, z, B.COMPOSTERS[8]);
       } else if (B.GHAST_STATE[id]) {
         this.tickDriedGhast(x, y, z, id);
+      } else if (B.stOf(id, 'sniffer_egg')) {
+        const { hatch } = B.stOf(id, 'sniffer_egg')!;
+        this.world.setBlock(x, y, z, hatch < 2 ? B.SNIFFER_EGG[hatch + 1] : B.AIR);
+        this.onSnifferEgg?.(x, y, z, id, hatch === 2);
       } else if (id === B.FROGSPAWN) {
         const ok = canSurvive(this.reader, x, y, z, id);
         this.world.setBlock(x, y, z, B.AIR);
@@ -504,7 +516,7 @@ export class WorldSim {
       // vanilla FarmBlock.randomTick: wet by water nearby or rain, else dry out, then revert when bare.
       if (this.nearWater(x, y, z) || this.isRainingAt(x, y + 1, z)) { if (moisture < 7) w.setBlock(x, y, z, B.FARMLAND[7]); }
       else if (moisture > 0) w.setBlock(x, y, z, B.FARMLAND[moisture - 1]);
-      else if (B.CROP_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
+      else if (!keepsFarmland(w.getBlock(x, y + 1, z))) this.turnToDirt(x, y, z);
       return;
     }
     // vanilla GrowingPlantHeadBlock.randomTick: one time in ten it grows a block, until it has its length (some 13 blocks in the middle).
@@ -522,10 +534,12 @@ export class WorldSim {
     if (B.UNLIT_ORE[id]) { w.setBlock(x, y, z, B.UNLIT_ORE[id]); return; }
     // vanilla NetherWartBlock.randomTick: one time in ten, whatever the light.
     if (B.WART_AGE[id] >= 0) { if (this.rng.nextInt(10) === 0) w.setBlock(x, y, z, B.NETHER_WART[B.WART_AGE[id] + 1]); return; }
-    const age = B.CROP_AGE[id];
-    if (age >= 0 && age < 7 && this.localLight(x, y, z) >= 9) {
+    const kind = B.CROP_KIND[id];
+    if (kind && !isRipe(id) && this.localLight(x, y, z) >= 9) {
+      // vanilla BeetrootBlock and TorchflowerCropBlock: one time in three nothing comes of it.
+      if ((kind === BEET || kind === TORCH) && this.rng.nextInt(3) === 0) return;
       // vanilla CropBlock.randomTick: 1 in (25 / speed + 1).
-      if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][age + 1]);
+      if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) growCropAt(w, x, y, z, 1);
       return;
     }
     if (B.STEM_STATE[id]) { this.growStem(x, y, z); return; }

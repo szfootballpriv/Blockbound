@@ -1,12 +1,13 @@
 import type { ItemStack } from '../../inventory/Inventory';
 import { feared } from './village';
 import { getItem } from '../../inventory/items';
-import { AIR, BLOCKS, COMPOST_LEVEL, CROPS, CROP_AGE, CROP_KIND, DOOR_STATE, FARMLAND_MOISTURE } from '../../world/blocks';
+import { AIR, BLOCKS, COMPOST_LEVEL, CROPS, CROP_KIND, DOOR_STATE, FARMLAND_MOISTURE } from '../../world/blocks';
 import { FACES, JOBS, LEVEL_XP, MAX_LEVEL, jobAt, learnt, levelFor, soldOut, villagerLook, type Job, type Offer } from '../../mobs/trades';
 import {
   AvoidEntityGoal, FloatGoal, Goal, JUMP, LOOK, LookAtPlayerGoal, MOVE, PanicGoal, RandomLookAroundGoal, setMobGoals, type MobEnv, type MobPlayer,
 } from './goals';
 import { randomWalkTarget } from './pathfinding';
+import { isHarvest } from '../../world/crops';
 import type { Place } from './places';
 import type { Mob } from './Mob';
 
@@ -145,8 +146,8 @@ const hour = (m: Mob, env: MobEnv): Hour => hourOf(env.dayTime(), m.baby);
 
 export const POCKETS = 8;
 /** vanilla Villager.FOOD_POINTS. */
-export const FOOD_POINTS: Record<string, number> = { 'blockbound:bread': 4, 'blockbound:potato': 1, 'blockbound:carrot': 1 };
-const CROP_OF: Record<string, number> = { 'blockbound:wheat_seeds': 1, 'blockbound:carrot': 2, 'blockbound:potato': 3 };
+export const FOOD_POINTS: Record<string, number> = { 'blockbound:bread': 4, 'blockbound:potato': 1, 'blockbound:carrot': 1, 'blockbound:beetroot': 1 };
+const CROP_OF: Record<string, number> = { 'blockbound:wheat_seeds': 1, 'blockbound:carrot': 2, 'blockbound:potato': 3, 'blockbound:beetroot_seeds': 4, 'blockbound:torchflower_seeds': 5, 'blockbound:pitcher_pod': 6 };
 const has = (t: TraderData, item: string) => t.pockets.reduce((n, s) => n + (s.item === item ? s.count : 0), 0);
 const foodPoints = (t: TraderData) => t.pockets.reduce((n, s) => n + (FOOD_POINTS[s.item] ?? 0) * s.count, 0);
 /** Full enough for a child, wanting more, and with some to give away (vanilla canBreed, wantsMoreFood, hasExcessFood). */
@@ -464,9 +465,9 @@ class FarmGoal extends Goal {
   private chore(x: number, y: number, z: number): 'reap' | 'sow' | 'feed' | null {
     const w = this.env.world, t = this.m.trader!, id = w.getBlockOr(x, y, z, -1);
     if (id < 0 || FARMLAND_MOISTURE[w.getBlockOr(x, y - 1, z, 0)] < 0) return null;
-    if (CROP_AGE[id] >= 7) return 'reap';
+    if (isHarvest(id)) return 'reap';
     if (id === AIR) return t.pockets.some((s) => CROP_OF[s.item]) ? 'sow' : null;
-    return CROP_AGE[id] >= 0 && has(t, 'blockbound:bone_meal') > 0 ? 'feed' : null;
+    return CROP_KIND[id] > 0 && CROP_KIND[id] < 6 && has(t, 'blockbound:bone_meal') > 0 ? 'feed' : null;
   }
   private find(): Place | null {
     const m = this.m, x = Math.floor(m.x), y = Math.floor(m.y + 0.1), z = Math.floor(m.z);

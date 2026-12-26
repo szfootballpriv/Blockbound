@@ -28,6 +28,8 @@ for (const b of BLOCKS) {
   SUPPORT[b.id] = set;
 }
 const PARTNER = new Int32Array(B.BLOCK_COUNT).fill(-1);
+/** Two halves of a pitcher crop, one of which is a step ahead of the other while it grows. */
+const twins = (a: number, b: number): boolean => { const p = B.stOf(a, 'pitcher'), q = p && B.stOf(b, 'pitcher'); return !!p && !!q && p.upper !== q.upper; };
 for (const b of BLOCKS) if (b.partner) PARTNER[b.id] = B.blockIdByName(b.partner);
 
 /** Offsets of the block a vine hangs on, per vine block. */
@@ -133,9 +135,9 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     case 'dead_bush':
       return supportOk(id, w.getBlock(x, y - 1, z));
     case 'double_lower':
-      return supportOk(id, w.getBlock(x, y - 1, z)) && w.getBlock(x, y + 1, z) === PARTNER[id];
+      return supportOk(id, w.getBlock(x, y - 1, z)) && (w.getBlock(x, y + 1, z) === PARTNER[id] || twins(id, w.getBlock(x, y + 1, z)));
     case 'double_upper':
-      return w.getBlock(x, y - 1, z) === PARTNER[id];
+      return w.getBlock(x, y - 1, z) === PARTNER[id] || twins(id, w.getBlock(x, y - 1, z));
     case 'vine': {
       const [dx, dz] = VINE_SUPPORT[id];
       return sturdy(w.getBlock(x + dx, y, z + dz)) || w.getBlock(x, y + 1, z) === id;
@@ -143,7 +145,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     case 'farmland': {
       // vanilla FarmBlock.canSurvive: nothing solid on top.
       const above = w.getBlock(x, y + 1, z);
-      return !B.IS_SOLID[above];
+      return !B.IS_SOLID[above] || B.CROP_KIND[above] > 0; // (the bulb of a pitcher crop is hard, but small)
     }
     case 'hanging': {
       const above = w.getBlock(x, y + 1, z);

@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
+import { BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, BEETROOTS, TORCHFLOWER_CROP, PITCHER, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { COPPER_AGES } from '../world/copperBlocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
@@ -229,6 +229,12 @@ export const isAmmo = (item: string | null | undefined): boolean => item === 'bl
 // Stage 5: carrots and potatoes plant themselves on farmland and are eaten raw (vanilla Foods).
 add({ id: 'blockbound:carrot', displayName: 'Carrot', block: CARROTS[0], food: { nutrition: 3, saturationModifier: 0.6 } });
 add({ id: 'blockbound:potato', displayName: 'Potato', block: POTATOES[0], food: { nutrition: 1, saturationModifier: 0.3 } });
+add({ id: 'blockbound:beetroot', displayName: 'Beetroot', food: { nutrition: 1, saturationModifier: 0.6 } });
+add({ id: 'blockbound:beetroot_seeds', displayName: 'Beetroot Seeds', block: BEETROOTS[0], icon: 'beetroot_seeds' });
+add({ id: 'blockbound:beetroot_soup', displayName: 'Beetroot Soup', maxStack: 1, food: { nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl' } });
+// Stage 12: what sniffers dig up.
+add({ id: 'blockbound:torchflower_seeds', displayName: 'Torchflower Seeds', block: TORCHFLOWER_CROP[0], icon: 'torchflower_seeds' });
+add({ id: 'blockbound:pitcher_pod', displayName: 'Pitcher Pod', block: PITCHER[0], icon: 'pitcher_pod' });
 add({ id: 'blockbound:baked_potato', displayName: 'Baked Potato', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:poisonous_potato', displayName: 'Poisonous Potato', food: { nutrition: 2, saturationModifier: 0.3, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 0.6 }] } });
 // Stage 5 H: food and drops of the new animals (vanilla Foods). Sweet berries plant a bush where used on soil.
@@ -460,6 +466,7 @@ ITEMS.get('blockbound:mace')!.tool = { kind: 'mace', tier: null, attackDamage: 6
 ITEMS.get('blockbound:skeleton_skull')!.hat = true;
 Object.assign(ITEMS.get('blockbound:heavy_core')!, { rarity: 'epic' });
 ITEMS.get('blockbound:conduit')!.rarity = 'uncommon';
+Object.assign(ITEMS.get('blockbound:sniffer_egg')!, { rarity: 'uncommon', icon: 'sniffer_egg' });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg', 'model', 'wire', 'string', 'pane']);

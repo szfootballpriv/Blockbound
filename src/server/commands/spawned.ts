@@ -8,7 +8,7 @@ import { EFFECT_IDS } from '../../mobs/effects';
 import { AIR, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import { blockWith, defaultBlock } from '../../world/props';
 import type { GameServer } from '../GameServer';
-import { BABY_START_AGE, type Mob, type SavedMob } from '../mobs/Mob';
+import { bornAt, type Mob, type SavedMob } from '../mobs/Mob';
 import { makeItem, plainText } from './args';
 import { Being, type SpawnedThing } from './beings';
 import { ourPitch, ourYaw } from './source';
@@ -57,7 +57,7 @@ const MOB_DATA: Record<string, Put> = {
   CanPickUpLoot: (s, v) => { s.canPickUpLoot = flag(v); },
   Tags: (s, v) => { if (!Array.isArray(v)) throw new CommandError('Tags takes a list'); s.tags = v.map(String); },
   Age: (s, v, k) => { s.growAge = num(k, v, -1e6, 1e6); s.baby = s.growAge < 0; },
-  IsBaby: (s, v) => { s.baby = flag(v); if (s.baby && MOBS[s.mob].category === 'creature') s.growAge = BABY_START_AGE; },
+  IsBaby: (s, v) => { s.baby = flag(v); if (s.baby && MOBS[s.mob].category === 'creature') s.growAge = bornAt(s.mob); },
   InLove: (s, v, k) => { s.inLove = num(k, v, 0, 1e6); },
   Color: (s, v) => { s.colour = colour(v); },
   Sheared: (s, v) => { s.sheared = flag(v); },

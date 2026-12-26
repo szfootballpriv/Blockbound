@@ -93,6 +93,8 @@ export interface MobEnv {
   breed(a: Mob, b: Mob): void;
   /** Mobs as target views, near a point. */
   view(o: Mob): MobPlayer;
+  /** Something comes to light at a place. */
+  yields?(x: number, y: number, z: number, item: string): void;
   /** Drop one of an item in front of a mob. */
   drop(m: Mob, item: string): void;
   /** A frog lays its spawn on the water below cell (x, y, z). */

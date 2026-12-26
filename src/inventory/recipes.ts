@@ -83,6 +83,7 @@ shaped('wolf_armor', ['X  ', 'XXX', 'X X'], { X: 'armadillo_scute' }, 'wolf_armo
 shaped('arrow', ['X', '#', 'Y'], { X: 'flint', '#': 'stick', Y: 'feather' }, 'arrow', 4);
 shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
 shapeless('bone_meal', ['bone'], 'bone_meal', 3);
+shapeless('beetroot_soup', ['bowl', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot'], 'beetroot_soup');
 shapeless('mushroom_stew', ['bowl', 'brown_mushroom', 'red_mushroom'], 'mushroom_stew');
 shaped('clay', ['##', '##'], { '#': 'clay_ball' }, 'clay');
 shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');
@@ -110,9 +111,9 @@ for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', ..
   shaped(`${wood}_door`, ['##', '##', '##'], { '#': `${wood}_planks` }, `${wood}_door`, 3);
   shaped(`${wood}_fence`, ['#/#', '#/#'], { '#': `${wood}_planks`, '/': 'stick' }, `${wood}_fence`, 3);
 }
-// Dyes from flowers and materials, and mixed dyes (vanilla dye recipes; beetroot and the Nether's wither rose are not in the game).
+// Dyes from flowers and materials, and mixed dyes (vanilla dye recipes).
 const DYE_SOURCES: [string, string, number][] = [
-  ['black', 'wither_rose', 1], ['orange', 'torchflower', 1], ['orange', 'open_eyeblossom', 1], ['gray', 'closed_eyeblossom', 1], ['pink', 'pink_petals', 1], ['pink', 'cactus_flower', 1], ['yellow', 'wildflowers', 1], ['yellow', 'sunflower', 2], ['yellow', 'golden_dandelion', 1],
+  ['black', 'wither_rose', 1], ['orange', 'torchflower', 1], ['cyan', 'pitcher_plant', 2], ['red', 'beetroot', 1], ['orange', 'open_eyeblossom', 1], ['gray', 'closed_eyeblossom', 1], ['pink', 'pink_petals', 1], ['pink', 'cactus_flower', 1], ['yellow', 'wildflowers', 1], ['yellow', 'sunflower', 2], ['yellow', 'golden_dandelion', 1],
   ['black', 'ink_sac', 1], ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],
   ['orange', 'orange_tulip', 1],
   ['magenta', 'allium', 1], ['magenta', 'lilac', 2],

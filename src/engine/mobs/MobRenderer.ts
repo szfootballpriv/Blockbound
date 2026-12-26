@@ -48,6 +48,7 @@ import { cartOf, type CartDef } from '../../mobs/carts';
 import { alongTrack, onTrack } from '../../world/rails';
 import { STRIKE_TICKS, beginSpecial, rollOf, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
 import { HealthPlates } from './healthPlates';
+import { poseSniffer, SNIFFER } from './sniffer';
 import { ALLAY, copperGolemModel, poseAllay, poseCopperGolem } from './keepers';
 import { captainBanner, illagerModel, poseIllager, poseVex, vexModel, type Outlaw } from './illagers';
 import { ironGolemModel, poseIronGolem } from './ironGolem';
@@ -89,7 +90,7 @@ const SHADOW_RADIUS: Record<MobType, number> = {
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   camel_husk: 0.7, zombie_horse: 0.7, illusioner: 0.5, giant: 3,
   iron_golem: 0.7, pillager: 0.5, vindicator: 0.5, evoker: 0.5, vex: 0.3, guardian: 0.5, elder_guardian: 0.51, warden: 0.9, breeze: 0.5,
-  creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6, wither: 0.5, copper_golem: 0.35, allay: 0.4,
+  creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6, wither: 0.5, copper_golem: 0.35, allay: 0.4, sniffer: 1.1,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
@@ -414,7 +415,7 @@ const MODELS: Record<MobType, ModelDef> = {
   llama: llamaModel(), trader_llama: llamaModel(), camel: camelModel(),
   slime: SLIME, silverfish: SILVERFISH, bogged: BOGGED, witch: WITCH, villager: villagerModel('none:0:1'), zombie_villager: villagerModel('none:0:1', true), wandering_trader: WANDERING_TRADER,
   iron_golem: ironGolemModel(0), pillager: illagerModel('pillager'), vindicator: illagerModel('vindicator'), evoker: illagerModel('evoker'), vex: vexModel(false), guardian: guardianModel(false), elder_guardian: guardianModel(true), warden: WARDEN, breeze: BREEZE,
-  creeper: CREEPER, mooshroom: mooshroomModel(false), parched: PARCHED, frostbite: FROSTBITE, snow_golem: SNOW_GOLEM, ravager: RAVAGER, creaking: creakingModel(false), copper_golem: copperGolemModel(0), allay: ALLAY, wither: WITHER,
+  creeper: CREEPER, mooshroom: mooshroomModel(false), parched: PARCHED, frostbite: FROSTBITE, snow_golem: SNOW_GOLEM, ravager: RAVAGER, creaking: creakingModel(false), copper_golem: copperGolemModel(0), allay: ALLAY, sniffer: SNIFFER, wither: WITHER,
   cod: COD, salmon: SALMON, tropical_fish: tropicalFishModel(''), pufferfish: PUFFERFISH, squid: squidModel(false), glow_squid: squidModel(true), dolphin: DOLPHIN, turtle: TURTLE, axolotl: axolotlModel('lucy'), bee: beeModel(false, false, false),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
@@ -1283,7 +1284,7 @@ export class MobRenderer {
       }
       if (r.type === 'blaze') { r.oCrouch = r.crouch; r.crouch += ((r.flags & MOB_ON_FIRE ? 1 : 0) - r.crouch) * 0.15; }
       if (r.type === 'creeper') { r.oCrouch = r.crouch; r.crouch = Math.max(0, Math.min(30, r.crouch + ((r.extra?.stage ?? 0) & 1 ? 1 : -1))); }
-      if (r.type === 'copper_golem') { const doing = (r.extra?.stage ?? 0) >> 2 & 7; r.oCrouch = r.crouch; if (doing !== r.beg) { r.beg = doing; r.crouch = r.oCrouch = 0; } else if (doing) r.crouch = Math.min(60, r.crouch + 1); }
+      if (r.type === 'copper_golem' || r.type === 'sniffer') { const doing = r.type === 'sniffer' ? r.extra?.stage ?? 0 : (r.extra?.stage ?? 0) >> 2 & 7; r.oCrouch = r.crouch; if (doing !== r.beg) { r.beg = doing; r.crouch = r.oCrouch = 0; } else if (doing) r.crouch = Math.min(600, r.crouch + 1); }
       if (r.type === 'creaking') { r.oCrouch = r.crouch; r.crouch = (r.extra?.stage ?? 0) & 4 ? Math.min(45, r.crouch + 1) : 0; }
       if (r.type === 'ghast') { r.oCrouch = r.crouch; r.crouch = Math.max(0, Math.min(1, r.crouch + (r.flags & MOB_DRAWING ? 0.1 : -0.2))); }
       if (familyOf(r.type) === 'piglin') { r.oCrouch = r.crouch; r.crouch = r.flags & MOB_DRAWING ? Math.min(25, r.crouch + 1) : 0; }
@@ -2180,6 +2181,7 @@ export class MobRenderer {
       case 'wither': poseWither(p, { age: r.age + a + r.id * 7, headYaw, pitch: -pitch, body: lerpAngle(r.pyaw, r.yaw, a), look: r.wither!, a }); break;
       case 'creeper': poseCreeper(p, pos, amt); break;
       case 'copper_golem': poseCopperGolem(p, { age: r.age + a + r.id * 5, pos, amt, headYaw, pitch: -pitch, doing: r.beg, t: r.oCrouch + (r.crouch - r.oCrouch) * a, held: !!r.held, flower: ((r.extra?.stage ?? 0) & 32) !== 0 }); break;
+      case 'sniffer': poseSniffer(p, { pos, amt, age: r.age + a + r.id * 9, headYaw, pitch: -pitch, does: r.beg, t: r.oCrouch + (r.crouch - r.oCrouch) * a, baby: (r.flags & MOB_BABY) !== 0 }); break;
       case 'allay': poseAllay(p, { age: r.age + a + r.id * 7, speed: Math.min(1, Math.hypot(r.x - r.px, r.z - r.pz) * 4), headYaw, pitch: -pitch, held: !!r.held, dancing: r.extra?.stage === 1 }); break;
       case 'snow_golem': poseSnowGolem(p, r.age + a, headYaw, r.attack > 0 ? Math.sin((r.attack - a) / SWING_TICKS * Math.PI) : 0); break;
       case 'ravager': poseRavager(p, { age: r.age + a, pos, amt, headYaw, pitch, bite: r.attack > 0 ? (r.attack - a) / TUSK_TICKS : 0, stunned: r.extra?.stage === 1, roar: r.extra?.stage === 2 }); break;

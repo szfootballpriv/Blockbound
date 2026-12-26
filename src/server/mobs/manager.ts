@@ -13,7 +13,7 @@ import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS, MAGMA_BLOCK, CAMPFIRE_STATE, SOUL_FIRE } from '../../world/blocks';
 import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../world/blocks';
@@ -42,7 +42,7 @@ import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potion
 import { getItem, type EffectId } from '../../inventory/items';
 import { isCaptain, finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
-import { COLD_HURTS, COLD_PROOF, BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
+import { COLD_HURTS, COLD_PROOF, BABY_START_AGE, bornAt, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
 import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
@@ -80,6 +80,8 @@ import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
 import './breeze';
 import { agePause, newCopper, tickCopperGolem, type GolemWork } from './copperGolem';
+import { DIG_REST, newSniffer, PLACES } from './sniffer';
+import { growCropAt } from '../../world/crops';
 import { allayRoom, hearsNote, newAllay, tickAllay, TWIN_TICKS } from './allay';
 import './warden';
 import { busy } from './wardenMind';
@@ -588,6 +590,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'creaking') m.creaking = newCreaking();
     if (m.type === 'copper_golem') m.copper = newCopper(() => this.rand());
     if (m.type === 'allay') { m.allay = newAllay(); m.canPickUpLoot = true; m.persistent = true; }
+    if (m.type === 'sniffer') m.sniffer = newSniffer();
     if (m.type === 'wither') { m.wither = newWither(); m.persistent = true; }
     if (m.type === 'ender_dragon') m.dragon = newDragon(Math.floor(m.x), Math.floor(m.z), null);
   }
@@ -756,8 +759,8 @@ export class MobManager implements MobEnv {
     if (this.host.enterHive(m)) this.remove(m);
   }
   growCrop(x: number, y: number, z: number): boolean {
-    const id = this.world.getBlockOr(x, y, z, AIR), age = CROP_AGE[id], berry = BERRY_AGE[id];
-    if (age >= 0 && age < 7) this.world.setBlock(x, y, z, CROPS[CROP_KIND[id]][age + 1]);
+    const id = this.world.getBlockOr(x, y, z, AIR), berry = BERRY_AGE[id];
+    if (growCropAt(this.world, x, y, z, 1)) { /* (it did) */ }
     else if (berry >= 0 && berry < 3) this.world.setBlock(x, y, z, SWEET_BERRY_BUSH[berry + 1]);
     else return false;
     this.host.grew(x, y, z);
@@ -890,6 +893,7 @@ export class MobManager implements MobEnv {
     return m;
   }
   get golemWork(): GolemWork | undefined { return this.host.golemWork; }
+  yields(x: number, y: number, z: number, item: string): void { this.host.spawnItem(x, y, z, { item, count: 1 }, [0, 0.1, 0], 10); }
   /** A note block sounded: allays about hear it. */
   heardNote(x: number, y: number, z: number): void { for (const m of this.mobsNear(x + 0.5, y + 0.5, z + 0.5, 16, 16, 16)) if (m.allay) hearsNote(m, x, y, z); }
   /**
@@ -1691,6 +1695,7 @@ export class MobManager implements MobEnv {
       case 'snow_golem': if (tickSnowGolem(m, this, m.age % 20 === 0 && !!this.host.melts?.(m.x, m.y, m.z))) { this.hurt(m, 1, { cause: 'onFire' }); if (m.dead) return; } break;
       case 'wither': if (this.host.witherWorks) tickWither(m, this, this.host.witherWorks); break;
       case 'copper_golem': tickCopperGolem(m, this); if (m.removed) return; break;
+      case 'sniffer': if (m.sniffer!.rest > 0) m.sniffer!.rest--; break;
       case 'allay': tickAllay(m, (x, y, z, r) => !!this.host.music?.(x, y, z, r), (x, y, z) => !!this.host.noteBlock?.(x, y, z)); break;
       case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
       case 'creaking':
@@ -2806,6 +2811,16 @@ export class MobManager implements MobEnv {
       this.event(a, 'love');
       return null;
     }
+    if (a.type === 'sniffer') {
+      // vanilla Sniffer.spawnChildFromBreeding: an egg, which has to be put down and left alone.
+      this.host.spawnItem(...this.nosed(a), { item: 'blockbound:sniffer_egg', count: 1 }, [0, 0.1, 0], 10);
+      this.sound(a, 'block.sniffer_egg.plop', 1, 0.9 + Math.random() * 0.2);
+      a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
+      a.inLove = b.inLove = 0;
+      a.loveCause = b.loveCause = null;
+      this.event(a, 'love');
+      return null;
+    }
     const child = this.offspring(a, b);
     if (a.def.wild) for (let n = litter(a.type, () => this.rand()); n > 1; n--) this.offspring(a, b);
     if (a.type === 'fox') { clearFoxStates(a); clearFoxStates(b); }
@@ -2816,11 +2831,12 @@ export class MobManager implements MobEnv {
     return child;
   }
 
+  private nosed(m: Mob): [number, number, number] { return [m.x, m.y + m.height / 2, m.z]; }
   /** A baby of `a`'s kind at `a` (sheep colour from both parents). */
   private offspring(a: Mob, b: Mob): Mob {
     // A horse and a donkey have a mule (vanilla Horse and Donkey getBreedOffspring).
     const child = this.spawn(a.type !== b.type ? 'mule' : a.type, a.x, a.y, a.z, a.yaw);
-    child.setGrowAge(BABY_START_AGE);
+    child.setGrowAge(bornAt(child.type));
     if (child.steed) inheritHorse(child, a, b, () => this.rand());
     if (a.def.wild) { child.variant = wildYoungOf(a, b, () => this.rand()); bond(child, a, b); }
     // vanilla Goat.getBreedOffspring: it takes after one parent, or screams anyway 1 time in 50.
@@ -3209,7 +3225,7 @@ export class MobManager implements MobEnv {
     if (MOBS[b.type as MobType].category === 'monster' && this.host.difficulty() === 'peaceful' && !PEACEABLE.has(b.type as MobType)) return;
     const m = this.spawnFinalized(b.type as MobType, b.x, b.y, b.z, b.yaw, 'structure');
     m.persistent = true;
-    if (b.note === 'baby') { if (m.isAnimal) m.setGrowAge(BABY_START_AGE); else m.baby = true; }
+    if (b.note === 'baby') { if (m.isAnimal) m.setGrowAge(bornAt(m.type)); else m.baby = true; }
     if (b.note === 'captain') m.setEquip('head', { item: 'blockbound:white_banner', count: 1 });
   }
 
@@ -3437,9 +3453,13 @@ export class MobManager implements MobEnv {
       m.sheared = !!s.sheared;
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';
     }
+    if (m.sniffer) {
+      m.sniffer.rest = Math.max(0, Math.min(DIG_REST, Math.round(num(s.sniffer?.rest, 0))));
+      m.sniffer.been = (Array.isArray(s.sniffer?.been) ? s.sniffer.been : []).filter((p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isInteger(v))).slice(0, PLACES);
+    }
     if (m.type === 'chicken') m.eggTime = Math.max(1, Math.round(num(s.eggTime, 6000)));
     if (m.isAnimal) {
-      m.setGrowAge(Math.round(Math.max(BABY_START_AGE, Math.min(BREED_COOLDOWN, num(s.growAge, 0)))));
+      m.setGrowAge(Math.round(Math.max(bornAt(m.type), Math.min(BREED_COOLDOWN, num(s.growAge, 0)))));
       if (m.def.wild) m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
       m.inLove = m.growAge === 0 ? Math.max(0, Math.min(LOVE_TICKS, Math.round(num(s.inLove, 0)))) : 0;
     }

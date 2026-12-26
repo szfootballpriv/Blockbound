@@ -97,6 +97,7 @@ function lookOf(id: number): BlockLook {
     case 'brittle': return { name: item, props: { age: String(st.age) } };
     case 'calibrated': return { name: item, props: str({ facing: st.facing, power: Math.max(0, st.power), sculk_sensor_phase: st.power > 0 ? 'active' : st.power < 0 ? 'cooldown' : 'inactive' }) };
     case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_${/_head$/.test(item) ? 'head' : 'skull'}`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
+    case 'pitcher': return { name: 'pitcher_crop', props: { age: String(st.age), half: st.upper ? 'upper' : 'lower' } };
     default: { const { kind, ...props } = st as { kind: string }; void kind; return { name: item, props: str(props) }; }
   }
   const sh = SHAPE_STATE[id];

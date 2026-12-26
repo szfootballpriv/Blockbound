@@ -107,7 +107,7 @@ V('sniffer', 'drop_seed', 1, lambda i: mix(growl(170, .4, 645, 22, 1.4, 1100) * 
 V('sniffer', 'happy', 3, lambda i: growl(150 + 14 * i, .8, 651 + i, 16, 1.5, 1300), d=.9, f=.25, L=-16)
 V('sniffer', 'eat', 3, 'og:rabbit-eating/RabbitEating #1 r=.6 @2-8 d=.45 lp=3500', d=.45, L=-16)
 V('sniffer', 'step', 4, 'oc:FEETHmn_ShoeDirtRun_OS_0* g=-1 r=.7 rj=.06 d=.22 lp=2600', 'og:dog-o-sfx/thump g=-2 r=.75 rj=.08', d=.26, f=.1, L=-15)
-V('sniffer_egg', 'plop', 2, 'md:mud_1[0-4] r=.9', 'og:bubble-sound-effects/bubbles-single[12] g=-4 r=.7', d=.4, f=.12, L=-16)
+E('block.sniffer_egg.plop', 2, 'md:mud_1[0-4] r=.9', 'og:bubble-sound-effects/bubbles-single[12] g=-4 r=.7', d=.4, f=.12, L=-16)
 E('block.sniffer_egg.crack', 3, 'mt:default_dig_cracky.* r=1.5 rj=.1 d=.2 lp=7000', 'vl:mcl_throwing_egg_impact g=-8 r=.8', d=.3, f=.1, L=-16)
 E('block.sniffer_egg.hatch', 1, 'vl:mcl_throwing_egg_impact r=.7', 'mt:default_dig_cracky.* g=-2 r=1.2', lambda i: at(growl(260, .5, 661, 20, 1.3, 1500) * .5, .2), d=.9, f=.3, L=-15)
 

@@ -197,7 +197,7 @@ export function registerGroves(reg: GroveRegistrar) {
   const RED_SHRUB = plant('red_shrub', { selectionBox: cell([1, 0, 1, 15, 13, 15]) });
   const flower = { selectionBox: cell([5, 0, 5, 11, 10, 11]) };
   const CLOSED_EYEBLOSSOM = plant('closed_eyeblossom', flower), OPEN_EYEBLOSSOM = plant('open_eyeblossom', flower), GOLDEN_DANDELION = plant('golden_dandelion', flower);
-  const WITHER_ROSE = plant('wither_rose', { ...flower, supportedBy: [...reg.soil, B('netherrack'), B('soul_sand'), B('soul_soil')] }), TORCHFLOWER = plant('torchflower', flower);
+  const WITHER_ROSE = plant('wither_rose', { ...flower, supportedBy: [...reg.soil, B('netherrack'), B('soul_sand'), B('soul_soil')] }), TORCHFLOWER = plant('torchflower', { ...flower, supportedBy: [...reg.soil, ...[0, 1, 2, 3, 4, 5, 6, 7].map((m) => B(m ? `farmland_${m}` : 'farmland'))] });
   const tall = { ...flower, displayName: 'Sunflower', item: B('sunflower') };
   const SUNFLOWER = plant('sunflower', { ...tall, survive: 'double_lower', partner: B('sunflower_upper'), textures: { all: 'sunflower_bottom' }, selectionBox: [0, 0, 0, 1, 1, 1] });
   const SUNFLOWER_UPPER = model({ name: B('sunflower_upper'), ...tall, hardness: 0, creative: false, drops: null, survive: 'double_upper', partner: B('sunflower'), textures: { all: 'sunflower_top' }, selectionBox: [0, 0, 0, 1, 1, 1], igniteOdds: 60, burnOdds: 100 }, [

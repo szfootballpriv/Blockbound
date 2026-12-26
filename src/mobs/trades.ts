@@ -76,7 +76,7 @@ const chart = (map: MapKind, price: number, xp: number): Ware => ({ a: ['emerald
 /** By job and level (index 0 is novice). A villager learns two of a level's lines when it gets there. */
 export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
   farmer: [
-    [buy('wheat', 20, 16, 2), buy('potato', 26, 16, 2), buy('carrot', 22, 16, 2), sell('bread', 1, 6, 16, 1)],
+    [buy('wheat', 20, 16, 2), buy('potato', 26, 16, 2), buy('carrot', 22, 16, 2), buy('beetroot', 15, 16, 2), sell('bread', 1, 6, 16, 1)],
     [sell('pumpkin_pie', 1, 4, 12, 5), sell('apple', 1, 4, 16, 5), buy('pumpkin', 6, 12, 10)],
     [buy('melon', 4, 12, 20), sell('cookie', 3, 18, 12, 10)],
     [sell('suspicious_stew', 1, 1, 12, 15)],

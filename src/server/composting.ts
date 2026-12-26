@@ -19,7 +19,9 @@ add(0.85, 'flowering_azalea');
 add(0.3, 'mangrove_leaves orange_poplar_leaves red_poplar_leaves yellow_poplar_leaves poplar_sapling mangrove_propagule kelp dried_kelp pink_petals wildflowers leaf_litter pale_moss_carpet pale_hanging_moss bush firefly_bush short_dry_grass tall_dry_grass cactus_flower red_shrub mangrove_roots');
 add(0.5, 'dried_kelp_block');
 add(0.65, 'sea_pickle shelf_mushroom pale_moss_block closed_eyeblossom open_eyeblossom golden_dandelion wither_rose sunflower');
-add(0.85, 'torchflower');
+add(0.85, 'torchflower pitcher_plant');
+add(0.3, 'beetroot_seeds torchflower_seeds pitcher_pod');
+add(0.65, 'beetroot');
 
 export const compostChance = (item: string): number => CHANCE.get(item) ?? 0;
 

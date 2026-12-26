@@ -28,6 +28,7 @@ import type { CreakingData } from './creaking';
 import { armoured, type WitherData } from './wither';
 import { copperStage, type CopperMind } from './copperGolem';
 import type { AllayMind } from './allay';
+import type { SnifferMind } from './sniffer';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, treeBy, type PathNode } from './pathfinding';
 
@@ -73,6 +74,7 @@ export interface SavedMob {
   /** Creepers: struck by lightning, how far they are, set off by hand. */
   copper?: { age: number; waxed?: boolean; left: number; flower?: boolean };
   allay?: { liked: string | null; twin: number };
+  sniffer?: { rest: number; been: [number, number, number][] };
   charged?: boolean; charge?: number; swell?: number; lit?: boolean;
   /** Mooshrooms: the flower they ate. */
   flower?: string;
@@ -214,6 +216,8 @@ export interface RideInput { forward: number; strafe: number; yaw: number; pitch
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
 export const BABY_START_AGE = -24000;
+/** ... and of this kind (a snifflet takes two days of the world). */
+export const bornAt = (type: MobType): number => (type === 'sniffer' ? 2 * BABY_START_AGE : BABY_START_AGE);
 /** Breeding cooldown after having young (vanilla Animal: setAge(6000)). */
 export const BREED_COOLDOWN = 6000;
 /** Love mode length after being fed (vanilla Animal.setInLove: 600). */
@@ -256,6 +260,7 @@ export class Mob implements MovingBody {
   wither: WitherData | null = null;
   copper: CopperMind | null = null;
   allay: AllayMind | null = null;
+  sniffer: SnifferMind | null = null;
   /** Mooshrooms: what the last flower put into it (a flower's item id). */
   flower: string | null = null;
   inWater = false;
@@ -925,7 +930,7 @@ export class Mob implements MovingBody {
     const how = this.creeper ? (this.creeper.dir > 0 ? 1 : 0) | (this.creeper.charged ? 2 : 0) : this.ravager ? (this.ravager.stun > 0 ? 1 : this.ravager.roar > 0 ? 2 : 0)
       : this.creaking ? (this.creaking.awake ? 1 : 0) | (this.creaking.still ? 2 : 0) | (this.creaking.tearing ? 4 : 0) | (this.creaking.shudder ? 8 : 0) : this.wither ? (this.wither.charge > 0 ? 1 : armoured(this) ? 2 : 0) : 0;
     if (this.wither) { const { charge, side } = this.wither; if (charge > 0) { e.peek = charge; any = true; } if (side[0] || side[1]) { e.heads = [side[0] ?? '', side[1] ?? '']; any = true; } }
-    const own = this.copper ? copperStage(this.copper) : this.allay?.dancing ? 1 : 0;
+    const own = this.copper ? copperStage(this.copper) : this.allay?.dancing ? 1 : this.sniffer?.does ?? 0;
     if (own) { e.stage = own; any = true; }
     if (stage || how) { e.stage = stage || how; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
@@ -966,6 +971,7 @@ export class Mob implements MovingBody {
     if (this.flower) s.flower = this.flower;
     if (this.copper) { const c = this.copper; s.copper = { age: c.age, left: c.left, ...(c.waxed ? { waxed: true } : {}), ...(c.flower ? { flower: true } : {}) }; }
     if (this.allay) s.allay = { liked: this.allay.liked, twin: this.allay.twin };
+    if (this.sniffer) s.sniffer = { rest: this.sniffer.rest, been: this.sniffer.been.map((p) => [...p]) };
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
     if (this.isAnimal) {

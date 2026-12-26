@@ -685,12 +685,12 @@ export class Worker {
 
   /** Bring in what is ripe around here, and sow again. */
   *harvest(): Doing<number> {
-    const { me } = this, w = me.world, ripe = new Set(B.BLOCKS.filter((b) => (B.CROP_KIND[b.id] && B.CROP_AGE[b.id] === 7) || B.WHEAT_AGE[b.id] === 7 || B.WART_AGE[b.id] === 3).map((b) => b.id));
+    const { me } = this, w = me.world, ripe = new Set(B.BLOCKS.filter((b) => (B.CROP_KIND[b.id] === 4 && B.CROP_AGE[b.id] === 3) || (B.CROP_KIND[b.id] && B.CROP_AGE[b.id] === 7) || B.WHEAT_AGE[b.id] === 7 || B.WART_AGE[b.id] === 3).map((b) => b.id));
     let n = 0;
     for (; n < 300;) {
       const s = yield* this.seek(ripe, 2, { r: 40 });
       if (!s) break;
-      const id = w.getBlock(s.x, s.y, s.z), seed = B.WHEAT_AGE[id] >= 0 ? 'wheat_seeds' : B.CROP_KIND[id] === 2 ? 'carrot' : B.CROP_KIND[id] === 3 ? 'potato' : B.WART_AGE[id] >= 0 ? 'nether_wart' : '';
+      const id = w.getBlock(s.x, s.y, s.z), seed = B.WHEAT_AGE[id] >= 0 ? 'wheat_seeds' : B.CROP_KIND[id] === 2 ? 'carrot' : B.CROP_KIND[id] === 3 ? 'potato' : B.CROP_KIND[id] === 4 ? 'beetroot_seeds' : B.WART_AGE[id] >= 0 ? 'nether_wart' : '';
       if (!(yield* this.digAt(s, false))) { this.avoid(s.x, s.y, s.z); continue; }
       n++;
       if (seed) { if (!me.count(`blockbound:${seed}`)) yield* this.collect(4, undefined, 40); if (me.count(`blockbound:${seed}`) || me.creative) { me.put(s.x, s.y, s.z, `blockbound:${seed}`, { on: { x: s.x, y: s.y - 1, z: s.z, face: 2 } }); yield; } }

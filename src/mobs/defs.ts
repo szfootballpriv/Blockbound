@@ -18,7 +18,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking' | 'wither'
-  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay'
+  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -34,7 +34,7 @@ export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion:
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
   'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
-  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay'];
+  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer'];
 /** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
 export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
@@ -265,7 +265,7 @@ export function catVariantFor(fullMoon: boolean, rand: () => number): CatVariant
 }
 
 /** vanilla ItemTags.PARROT_FOOD, the seeds this game has. */
-export const PARROT_FOOD: readonly string[] = ['blockbound:wheat_seeds'];
+export const PARROT_FOOD: readonly string[] = ['wheat_seeds', 'melon_seeds', 'pumpkin_seeds', 'beetroot_seeds', 'torchflower_seeds', 'pitcher_pod'].map((n) => `blockbound:${n}`);
 /** Parrot plumages, each as likely (vanilla Parrot.Variant). */
 export const PARROT_VARIANTS = ['red_blue', 'blue', 'green', 'yellow_blue', 'gray'] as const;
 export type ParrotVariant = (typeof PARROT_VARIANTS)[number];
@@ -434,10 +434,10 @@ const GRASSY = ['grass_block', 'dirt'].map(bb);
 const LEAVES = ['jungle_leaves', 'acacia_leaves', 'oak_leaves'].map(bb);
 const DEFS_COW: Parameters<typeof def>[0] = { type: 'cow' as MobType, eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature' as MobCategory, maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 };
 export const MOBS: Record<MobType, MobDef> = {
-  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato'], food: ['blockbound:carrot', 'blockbound:potato'], temptSpeed: 1.2 }),
+  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], food: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], temptSpeed: 1.2 }),
   cow: def(DEFS_COW),
   sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),
-  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
+  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: PARROT_FOOD, food: PARROT_FOOD, temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
   skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 15, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
@@ -675,6 +675,11 @@ export const MOBS: Record<MobType, MobDef> = {
   // Copper golem and allay (server/mobs/copperGolem.ts, allay.ts).
   copper_golem: def({ type: 'copper_golem', eggColours: [0xc06b50, 0xe8a07c], displayName: 'Copper Golem', category: 'misc', maxHealth: 12, width: 0.49, height: 0.98, eyeHeight: 0.8125, speed: 0.2, stepHeight: 1, noFallDamage: true, leashable: true }),
   allay: def({ type: 'allay', eggColours: [0x00daff, 0x00adff], displayName: 'Allay', category: 'creature', maxHealth: 20, width: 0.35, height: 0.6, eyeHeight: 0.36, speed: 0.1, flySpeed: 0.1, hovers: true, attack: 2, noFallDamage: true }),
+  // vanilla Sniffer: finds the seeds of plants long gone (see server/mobs/sniffer.ts).
+  sniffer: def({
+    type: 'sniffer', eggColours: [0x871e09, 0x537077], displayName: 'Sniffer', category: 'creature', maxHealth: 14, width: 1.9, height: 1.75, eyeHeight: 1.05, speed: 0.1, panicSpeed: 2, stepHeight: 1,
+    food: ['blockbound:torchflower_seeds'], tempt: ['blockbound:torchflower_seeds'], temptSpeed: 1.25, ambientInterval: 120, leashable: true,
+  }),
   camel_husk: def({
     type: 'camel_husk', eggColours: [0xa07f52, 0x5c6b45], displayName: 'Camel Husk', category: 'creature', maxHealth: 32, width: 1.7, height: 2.375, eyeHeight: 2.275,
     speed: 0.09, panicSpeed: 4, food: ['blockbound:rabbit_foot'], tempt: ['blockbound:rabbit_foot'], temptSpeed: 2.5, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1.5, ambientInterval: 400,

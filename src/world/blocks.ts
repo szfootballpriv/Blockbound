@@ -19,6 +19,7 @@
 import { registerNether, SHAPE_STATE as SHAPES, type NetherWood } from './netherBlocks';
 import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
+import { registerAncient } from './ancientPlants';
 import { registerCopper } from './copperBlocks';
 import { MODEL_QUADS, registerRedstone } from './redstoneBlocks';
 import { putShape } from './netherBlocks';
@@ -686,10 +687,10 @@ for (const [list, kind, display] of [[CARROTS, 'carrots', 'Carrots'], [POTATOES,
     }).id);
   }
 }
-/** Crops: kind (1 wheat, 2 carrots, 3 potatoes; 0 = not a crop) and age 0-7 of every crop block. */
+/** Crops: kind (1 wheat, 2 carrots, 3 potatoes, 4 beetroots, 5 torchflowers, 6 pitcher plants; 0 = not a crop) and age of every crop block. */
 export const CROP_KIND = new Uint8Array(ROOM);
 export const CROP_AGE = new Int8Array(ROOM).fill(-1);
-/** Crop block ids by kind, ages 0-7. */
+/** Crop block ids by kind, by age: the last one is what they come to. */
 export const CROPS: Record<number, number[]> = { 1: WHEAT, 2: CARROTS, 3: POTATOES };
 for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CROP_KIND[id] = Number(kind); CROP_AGE[id] = age; });
 
@@ -1385,6 +1386,7 @@ const GROVES = registerGroves({ ...CAVE_REGISTRAR, isLog: IS_LOG, stripped: STRI
 for (const b of BLOCKS) if (/^blockbound:kelp/.test(b.name)) KELP.add(b.id);
 registerHeads({ boxed, put: putSt, turns: BLOCK_TURN });
 registerCopper(CAVE_REGISTRAR, { chestState: CHEST_STATE, chestIds, chestBox, next: COPPER_NEXT, before: COPPER_BEFORE, waxed: WAXED, unwaxed: UNWAXED });
+export const { BEETROOTS, TORCHFLOWER_CROP, PITCHER, PITCHER_UPPER, PITCHER_PLANT, PITCHER_PLANT_UPPER, SNIFFER_EGG } = registerAncient({ ...CAVE_REGISTRAR, soil: SOIL });
 poweredTwins(BEFORE_CAVES);
 export const {
   CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,
@@ -1397,6 +1399,11 @@ for (const kind of NEW_TREES) {
   PERSISTENT_LEAVES[kind] = PLACED_LEAVES.get(NATURAL_LEAVES[kind])!;
 }
 for (const id of [...SAPLINGS.mangrove]) SAPLING_KIND[WET_OF.get(id)!] = SAPLING_KIND[id];
+
+// Beetroots have four ages, a torchflower crop two before it is a flower, a pitcher crop five (from the fourth of them it is two blocks high).
+CROPS[4] = BEETROOTS; CROPS[5] = [...TORCHFLOWER_CROP, TORCHFLOWER]; CROPS[6] = PITCHER;
+for (const [kind, list] of [[4, BEETROOTS], [5, TORCHFLOWER_CROP], [6, PITCHER]] as const) list.forEach((id, age) => { CROP_KIND[id] = kind; CROP_AGE[id] = age; });
+for (const id of [TORCHFLOWER, PITCHER_PLANT, PITCHER_PLANT_UPPER]) IS_FLOWER[id] = 1;
 
 export const BLOCK_COUNT = BLOCKS.length;
 
