@@ -85,6 +85,18 @@ describe('the statue of a copper golem', () => {
 });
 
 describe('the copper golem', () => {
+  it('keeps its name through being a statue', () => {
+    const s = setup(), g = s.server.mobs.spawn('copper_golem', 2.5, 64, 3.5);
+    g.customName = 'Rusty'; g.noAi = true;
+    s.server.mobs.golemWork!.statue(g);
+    expect(B.stOf(s.world.getBlock(2, 64, 3), 'statue')).toBeTruthy();
+    s.put(2, 64, 3); // (it strikes another pose and is still the same one)
+    const st = B.stOf(s.world.getBlock(2, 64, 3), 'statue')!;
+    s.world.setBlock(2, 64, 3, B.stBlock({ ...st, age: 0 }));
+    s.hold('iron_axe');
+    s.put(2, 64, 3);
+    expect(s.all('copper_golem').map((m) => m.customName)).toEqual(['Rusty']);
+  });
   it('is made of a pumpkin on copper of any age, which becomes a chest', () => {
     for (const [block, age, chest] of [['copper_block', 0, 'copper_chest'], ['weathered_copper', 2, 'weathered_copper_chest'], ['waxed_oxidized_copper', 3, 'oxidized_copper_chest']] as const) {
       const s = setup();

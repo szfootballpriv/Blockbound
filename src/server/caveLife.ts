@@ -158,6 +158,7 @@ export class CaveLife {
     const end = B.stOf(this.at(x, tip, z), 'spike');
     if (!end || end.part !== 'tip' || end.wet) return;
     // vanilla PointedDripstoneBlock.maybeTransferFluid: a drop at a time it fills a cauldron.
+    if (over === B.MUD && !w.dimension.ultraWarm) { if (roll < 0.17578125) this.put(x, y + 2, z, B.CLAY); return; } // (the water runs out of it)
     const drips = wetSource(over) && !w.dimension.ultraWarm ? 'water' : FLUID_KIND[over] === FLUID_LAVA || w.dimension.ultraWarm ? 'lava' : null;
     if (drips && roll < (drips === 'water' ? 0.17578125 : 0.05859375)) {
       for (let cy = tip - 1; cy >= tip - LONGEST && cy > w.minY; cy--) {

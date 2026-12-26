@@ -1,5 +1,5 @@
 import { copyStack, type ItemStack } from '../../inventory/Inventory';
-import { ARMOR_SLOTS, getItem } from '../../inventory/items';
+import { ARMOR_SLOTS, getItem, wornOn } from '../../inventory/items';
 import { potionItem } from '../../inventory/potions';
 import { CRAFTS } from '../../mobs/crafts';
 import { MOB_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
@@ -227,13 +227,13 @@ function* inCell(s: GameServer, { tx, ty, tz }: Mouth): Iterable<Mob> { yield* s
 const dress: Behaviour = {
   elseDrops: true,
   act: (s, at, st) => {
-    const { tx, ty, tz } = at, armor = getItem(st.item)!.armor, one = copyStack(st, 1), shield = st.item === 'blockbound:shield';
-    if (armor || shield) for (const p of s.players.values()) {
+    const { tx, ty, tz } = at, slotOf = wornOn(st.item), one = copyStack(st, 1), shield = st.item === 'blockbound:shield';
+    if (slotOf || shield) for (const p of s.players.values()) {
       if (p.stats.dead || p.gameMode === 'spectator') continue;
       const h = PLAYER_WIDTH / 2;
       if (p.x + h <= tx || p.x - h >= tx + 1 || p.z + h <= tz || p.z - h >= tz + 1 || p.y >= ty + 1 || p.y + poseHeight(p.sneaking, p.prone) <= ty) continue;
-      if (armor) {
-        const i = ARMOR_SLOTS.indexOf(armor.slot);
+      if (slotOf) {
+        const i = ARMOR_SLOTS.indexOf(slotOf);
         if (p.inventory.armor[i]) continue;
         p.inventory.armor[i] = one;
         s.equipFx(p, st.item);
@@ -253,8 +253,8 @@ const dress: Behaviour = {
         gearChanged(m);
         return less(st);
       }
-      if (!m.canPickUpLoot || !armor) continue;
-      const slot = armor.slot as EquipSlot;
+      if (!m.canPickUpLoot || !slotOf) continue;
+      const slot = slotOf as EquipSlot;
       if (m.equipment[slot]) continue;
       m.setEquip(slot, one);
       m.dropChances[slot] = 2;
@@ -333,7 +333,7 @@ function behaviour(st: ItemStack): Behaviour | null {
   if (own) return own;
   if (item.block !== null && IS_SHULKER_BOX[item.block]) return stand;
   if (item.splash) return bottle;
-  if (item.armor || item.horseArmor || item.nautilusArmor || /_(harness|carpet)$/.test(st.item)) return dress;
+  if (item.armor || item.hat || item.horseArmor || item.nautilusArmor || /_(harness|carpet)$/.test(st.item)) return dress;
   if (item.use === 'bucket') return pour;
   if (item.use === 'craft') return launch;
   if (item.use === 'cart') return setOff;

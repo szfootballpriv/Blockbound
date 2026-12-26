@@ -68,6 +68,8 @@ export function golemWork(s: GameServer): GolemWork {
       if (m.equipment.mainhand) s.dropBlock(x, y, z, m.equipment.mainhand);
       if (m.copper!.flower) s.dropBlock(x, y, z, { item: 'blockbound:poppy', count: 1 });
       w.setBlock(x, y, z, B.stBlock({ kind: 'statue', pose: STATUE_POSES[Math.floor(s.rand() * 4)], facing: facingOf(m.yaw), age: 3, waxed: false, wet: false }));
+      const kept = m.customName ? s.blockEntities.keptAt(x, y, z) : undefined;
+      if (kept?.data.kind === 'statue') { kept.data.name = m.customName!; s.blockEntities.changed(kept); }
       s.sound('entity.copper_golem.become_statue', x + 0.5, y + 0.5, z + 0.5);
       s.mobs.remove(m);
     },
@@ -85,9 +87,11 @@ export function useStatue(s: GameServer, p: ServerPlayer, x: number, y: number, 
   const held = p.inventory.selectedStack()?.item ?? '';
   if (held.endsWith('_axe')) {
     if (st.age !== 0 || st.waxed) return null;
+    const kept = s.blockEntities.keptAt(x, y, z)?.data, name = kept?.kind === 'statue' ? kept.name : undefined;
     s.world.setBlock(x, y, z, st.wet ? B.WATER : B.AIR);
     const m = s.mobs.spawn('copper_golem', x + 0.5, y, z + 0.5, yawOf[st.facing]);
     m.persistent = true;
+    if (name) m.customName = name;
     s.sound('entity.copper_golem.spawn', x + 0.5, y + 0.5, z + 0.5);
     s.damageHeldItem(p, 1);
     return true;

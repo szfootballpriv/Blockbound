@@ -190,6 +190,10 @@ describe('dispensers and droppers', () => {
     pulse(5, 65, 6);
     expect(p.inventory.armor[0]?.item).toBe('blockbound:iron_helmet');
     expect(p.inventory.slots.some((it) => it?.item === 'blockbound:diamond_helmet')).toBe(true); // thrown out, and picked up at once
+    p.inventory.armor[0] = null;
+    c.items[0] = item('creeper_head');
+    pulse(5, 65, 6);
+    expect((p.inventory.armor[0] as ItemStack | null)?.item).toBe('blockbound:creeper_head');
     c.items[0] = item('shield');
     pulse(5, 65, 6);
     expect(p.inventory.offhand?.item).toBe('blockbound:shield');

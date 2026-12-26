@@ -6,6 +6,7 @@ import { arrowItem } from './potions';
 import { copyStack, fitsInBox, type ItemStack } from './Inventory';
 import { FIREWORK_INK, type Burst } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
+import { STEW_FLOWERS } from './stew';
 import { MEAT_ANIMALS } from './wildMeat';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
@@ -86,6 +87,8 @@ shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
 shapeless('bone_meal', ['bone'], 'bone_meal', 3);
 shapeless('beetroot_soup', ['bowl', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot'], 'beetroot_soup');
 shapeless('mushroom_stew', ['bowl', 'brown_mushroom', 'red_mushroom'], 'mushroom_stew');
+// A small flower in it too, and it is a suspicious one; which flower it was, only the eater finds out.
+Object.keys(STEW_FLOWERS).forEach((f, i) => { shapeless(`suspicious_stew_from_${f.slice(11)}`, ['bowl', 'brown_mushroom', 'red_mushroom', f], 'suspicious_stew'); CRAFTING[CRAFTING.length - 1].result.data = i + 1; });
 shaped('clay', ['##', '##'], { '#': 'clay_ball' }, 'clay');
 shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');
 shaped('sandstone', ['##', '##'], { '#': 'sand' }, 'sandstone');

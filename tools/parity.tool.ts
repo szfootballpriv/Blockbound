@@ -51,9 +51,8 @@ const BY_HAND: Record<string, string> = {
 const PARTLY = [
   'The 21 biomes listed as missing have their blocks, trees and creatures, but no land yet: the world does not make them.',
   'Lids of chests do not open to the eye.', 'Maps show water and land in their own colours, not in all of Java’s shades.',
-  'Dispensers put on armor, but not heads or pumpkins.', 'A copper golem that became a statue forgets its name.', 'Allays do not sit in the cages of mansions.',
-  'Suspicious stew cannot be crafted from flowers (villagers and mooshrooms give it).', 'Only some plants can be set on farmland; Java allows them all.',
-  'Mud over dripstone does not dry to clay.', 'A conduit is there, but gives no power yet.',
+  'Allays do not sit in the cages of mansions.',
+  'A conduit is there, but gives no power yet.',
 ];
 
 const has: Record<string, Set<string>> = {

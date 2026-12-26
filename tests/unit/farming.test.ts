@@ -3,7 +3,9 @@ import { GameServer, createServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
 import { FACE_UP } from '../../src/engine/tiles';
 import { lootFor } from '../../src/interaction/breaking';
-import { findCraftingRecipe } from '../../src/inventory/recipes';
+import { STEW_FLOWERS } from '../../src/inventory/stew';
+import { canSurvive } from '../../src/world/rules';
+import { craftingResult, findCraftingRecipe } from '../../src/inventory/recipes';
 import { getItem } from '../../src/inventory/items';
 import { Random } from '../../src/world/gen/random';
 import type { ClientMessage } from '../../src/game/protocol';
@@ -132,5 +134,21 @@ describe('farming', () => {
     const W = { item: 'blockbound:wheat', count: 1 };
     expect(findCraftingRecipe([W, W, W, null, null, null, null, null, null], 3)?.result).toEqual({ item: 'blockbound:bread', count: 1 });
     expect(getItem('blockbound:bread')?.food).toEqual({ nutrition: 5, saturationModifier: 0.6 });
+  });
+
+  it('farmland carries flowers, saplings, grass and tall plants, but no sugar cane, cactus or bamboo', () => {
+    const w = flatWorld(1, 64), id = (n: string) => B.blockByName(`blockbound:${n}`)!.id;
+    w.setBlock(1, 63, 1, B.FARMLAND[7]);
+    for (const n of ['poppy', 'torchflower', 'oak_sapling', 'cherry_sapling', 'short_grass', 'bush', 'dead_bush', 'pink_petals', 'azalea', 'wheat_0']) if (B.blockByName(`blockbound:${n}`)) expect(canSurvive(w, 1, 64, 1, id(n)), n).toBe(true);
+    for (const n of ['sugar_cane', 'cactus', 'bamboo']) if (B.blockByName(`blockbound:${n}`)) expect(canSurvive(w, 1, 64, 1, id(n)), n).toBe(false);
+  });
+
+  it('a small flower turns mushroom stew into a suspicious one with the effect of that flower', () => {
+    const S = (n: string) => ({ item: `blockbound:${n}`, count: 1 });
+    Object.keys(STEW_FLOWERS).forEach((f, i) => {
+      const grid = [S('red_mushroom'), { item: f, count: 1 }, S('bowl'), S('brown_mushroom')];
+      expect(craftingResult(grid, 2), f).toEqual({ ...S('suspicious_stew'), data: i + 1 });
+    });
+    expect(craftingResult([S('red_mushroom'), S('bowl'), S('brown_mushroom'), null], 2)).toEqual(S('mushroom_stew'));
   });
 });

@@ -14,6 +14,8 @@ export type BlockData =
   | { kind: 'campfire'; items: (ItemStack | null)[]; /** Ticks each has been over the fire. */ time: number[] }
   | { kind: 'banner'; patterns: BannerPatterns; name?: string }
   | { kind: 'jukebox'; disc: ItemStack | null }
+  /** What a copper golem was called before it became a statue. */
+  | { kind: 'statue'; name?: string }
   /** A decorated pot: what is in it, or what will be found in one of a structure (kept from clients), and the sherds it was made of. */
   | { kind: 'pot'; item: ItemStack | null; loot?: string; seed?: number; sherds?: string[] }
   /** Suspicious sand and gravel: what the brush will bring out (kept from clients). */
@@ -36,7 +38,7 @@ export type DataKind = BlockData['kind'];
 
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
-  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : /^(sensor|calibrated|shrieker|catalyst)$/.test(ST_STATE[id]?.kind ?? '') ? 'sculk' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : ST_STATE[id]?.kind === 'statue' ? 'statue' : /^(sensor|calibrated|shrieker|catalyst)$/.test(ST_STATE[id]?.kind ?? '') ? 'sculk' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
 }
 export function freshData(kind: DataKind): BlockData {
   switch (kind) {
@@ -45,6 +47,7 @@ export function freshData(kind: DataKind): BlockData {
     case 'campfire': return { kind, items: [null, null, null, null], time: [0, 0, 0, 0] };
     case 'banner': return { kind, patterns: [] };
     case 'jukebox': return { kind, disc: null };
+    case 'statue': return { kind };
     case 'pot': return { kind, item: null };
     case 'buried': return { kind, loot: '', seed: 0 };
     case 'trial': return { kind, mob: '', players: [], spawned: 0, next: 0, until: 0, table: '' };
@@ -80,6 +83,7 @@ export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => Item
     case 'campfire': return { kind, items: items(4), time: [0, 1, 2, 3].map((i) => { const t = (d.time as unknown[] | undefined)?.[i]; return Number.isFinite(t) ? Math.max(0, Math.min(600, Math.floor(t as number))) : 0; }) };
     case 'banner': return { kind, patterns: cleanPatterns(d.patterns), ...(typeof d.name === 'string' && d.name ? { name: d.name.slice(0, 50) } : {}) };
     case 'jukebox': return { kind, disc: stack(d.disc) };
+    case 'statue': return { kind, ...(typeof d.name === 'string' && d.name ? { name: d.name.slice(0, 50) } : {}) };
     case 'pot': return { kind, item: stack(d.item), ...(typeof d.loot === 'string' && d.loot ? { loot: d.loot.slice(0, 80), seed: Number(d.seed) | 0 } : {}), ...(cleanSherds(d.sherds) ? { sherds: cleanSherds(d.sherds)! } : {}) };
     case 'trial': return { kind, mob: typeof d.mob === 'string' && /^[a-z_]{0,40}$/.test(d.mob) ? d.mob : '', players: ids(d.players), spawned: whole(d.spawned), next: whole(d.next), until: whole(d.until), table: typeof d.table === 'string' ? d.table.slice(0, 80) : '' };
     case 'sculk': return { kind, until: whole(d.until), heard: Math.min(15, whole(d.heard)), level: Math.min(4, whole(d.level)) };

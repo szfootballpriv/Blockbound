@@ -109,6 +109,16 @@ describe('blocks of caves', () => {
     expect(B.CAULDRON_LEVEL[r.get(8, 66, 8)]).toBe(3);
   });
 
+  it('mud over a block that a spike hangs from dries to clay', () => {
+    const r = rig();
+    r.set(8, 74, 8, 'dripstone_block'); r.set(8, 75, 8, 'mud');
+    r.set(8, 73, 8, spike('pointed_dripstone', 'down'));
+    always(r, 0);
+    r.server.sim.caves.randomTick(8, 73, 8, r.get(8, 73, 8));
+    expect(r.get(8, 75, 8)).toBe(B.CLAY);
+    expect(st(r, 'spike', 8, 73, 8).part).toBe('tip');
+  });
+
   it('budding amethyst grows buds in four steps up to a cluster, which gives shards', () => {
     const r = rig();
     r.set(8, 66, 8, 'budding_amethyst');

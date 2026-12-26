@@ -25,6 +25,8 @@ for (const b of BLOCKS) {
     const s = B.blockByName(n);
     if (s) set[s.id] = 1;
   }
+  // vanilla #supports_vegetation: whatever grows on any soil may be set on farmland too.
+  if (/^(soil|dead_bush|double_lower)$/.test(b.survive) && set[B.GRASS_BLOCK] && set[B.PODZOL]) for (const f of B.FARMLAND) set[f] = 1;
   SUPPORT[b.id] = set;
 }
 const PARTNER = new Int32Array(B.BLOCK_COUNT).fill(-1);
