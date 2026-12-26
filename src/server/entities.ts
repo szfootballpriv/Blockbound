@@ -1,5 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
+import type { SavedEffect } from '../mobs/effects';
 import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName, remnant, stOf } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
@@ -325,6 +326,12 @@ export class EntityManager {
   spawnCloud(item: string, x: number, y: number, z: number, owner: string | null): Cloud {
     const c = new Cloud(this.nextId++, item, x, y, z);
     c.owner = owner;
+    this.clouds.set(c.id, c);
+    return c;
+  }
+  /** What was in force on a creeper that went off. */
+  spawnLeft(mix: SavedEffect[], x: number, y: number, z: number): Cloud {
+    const c = Cloud.left(this.nextId++, mix, x, y, z);
     this.clouds.set(c.id, c);
     return c;
   }

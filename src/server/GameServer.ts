@@ -100,7 +100,7 @@ import { lastBreath, stirs } from './lastEffects';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
 import { lidFree } from '../world/boxLid';
-import { EFFECTS, FIRE_CAUSES, attackBonus, fallBy, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
+import { EFFECTS, FIRE_CAUSES, attackBonus, fallBy, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE, type SavedEffect } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { ARROW_SCALE, POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
@@ -641,8 +641,15 @@ export class GameServer {
     this.entities.cloudHost = {
       breathers: (...box) => this.breathers(...box),
       breathe: (c, who) => {
-        if (!c.potion) { inhale(this, c, who.id); return; }
         const o = typeof who.id === 'number' ? this.mobs.mobs.get(who.id) : this.players.get(who.id);
+        if (c.mix) {
+          for (const e of c.mix) {
+            const ticks = e.duration < 0 ? -1 : Math.floor(e.duration * CLOUD_STRENGTH[1]);
+            if (o && ticks) ('inventory' in o ? o.stats : o).addEffect(e.id, ticks, e.amplifier);
+          }
+          return;
+        }
+        if (!c.potion) { inhale(this, c, who.id); return; }
         if (o) this.feel(o, c.potion, CLOUD_STRENGTH[0], this.thrower(c.owner), CLOUD_STRENGTH[1] / CLOUD_STRENGTH[0]);
       },
     };
@@ -2227,10 +2234,10 @@ export class GameServer {
   }
 
   /** Who a cloud can take hold of: the undead shrug off what does nothing to them. */
-  private *breathers(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, potion: PotionId | null): Generator<Breather> {
+  private *breathers(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, potion: PotionId | null, mix: SavedEffect[] | null): Generator<Breather> {
     for (const o of this.bodies(minX, minY, minZ, maxX, maxY, maxZ)) {
       if (!('inventory' in o) && o.dragon) continue;
-      if (!('inventory' in o) && potion && o.def.undead && POTIONS[potion].effects.every((e) => UNDEAD_IMMUNE.has(e.id as EffectId))) continue;
+      if (!('inventory' in o) && (potion || mix) && o.def.undead && (mix ?? POTIONS[potion!].effects).every((e) => UNDEAD_IMMUNE.has(e.id as EffectId))) continue;
       yield { id: o.id, x: o.x, y: o.y, z: o.z, halfWidth: 'inventory' in o ? PLAYER_WIDTH / 2 : o.width / 2, height: 'inventory' in o ? poseHeight(o.sneaking, o.prone) : o.height };
     }
   }

@@ -1,4 +1,5 @@
 import './mobs/manager'; // (first: the creatures' goals need one another in that order)
+import { saveEffects } from '../mobs/effects';
 import type { GameServer } from './GameServer';
 import type { MobHost } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
@@ -22,7 +23,11 @@ export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'he
       t.owner = m.id;
       t.shoot(dx, p.eyeY - 1.1 - t.y + Math.hypot(dx, dz) * 0.2, dz, speed, spread, () => s.rand());
     },
-    burst: (m, power) => s.explode({ x: m.x, y: m.y, z: m.z, power, breaks: s.mobs.griefing, cause: 'explosion', by: m }),
+    burst: (m, power) => {
+      s.explode({ x: m.x, y: m.y, z: m.z, power, breaks: s.mobs.griefing, cause: 'explosion', by: m });
+      // What was in force on it hangs in the air where it stood (vanilla Creeper.spawnLingeringCloud).
+      if (m.effects.size) s.entities.spawnLeft(saveEffects(m.effects), m.x, m.y, m.z);
+    },
     heartStruck: (m) => bleed(s, m),
     witherWorks: {
       skull: (m, x, y, z, dx, dy, dz, blue) => {

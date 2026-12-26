@@ -191,3 +191,34 @@ describe('the newest potions', () => {
     expect(blaze.maxHealth - blaze.health).toBe(5 * (cow.maxHealth - cow.health));
   });
 });
+
+describe('a creeper with something in it', () => {
+  it('leaves a cloud of it, two and a half blocks wide and gone in fifteen seconds, that others feel for a quarter of the time', () => {
+    const s = setup(), c = s.mob('creeper', 8.5, 0.5), sheep = s.mob('sheep', 8.5, 14.5);
+    s.server.gamerules.set('mob_griefing', false); // (no hole for the sheep to fall into)
+    c.addEffect('strength', 800, 1); c.addEffect('speed', 400);
+    c.noAi = false; c.creeper!.lit = true;
+    s.run(40, () => !c.alive || !s.server.mobs.mobs.has(c.id));
+    const clouds = [...s.server.entities.clouds.values()];
+    expect(clouds).toHaveLength(1);
+    expect(clouds[0].radius).toBeCloseTo(2.5, 1);
+    expect(clouds[0].mix!.map((e) => e.id).sort()).toEqual(['speed', 'strength']);
+    expect(clouds[0].state().colour).not.toBe(0xc83cff);
+    // As it was after being saved.
+    const again = JSON.parse(JSON.stringify(clouds[0].save()));
+    expect(again.mix).toHaveLength(2);
+    sheep.x = clouds[0].x; sheep.z = clouds[0].z; sheep.y = clouds[0].y;
+    s.run(20);
+    expect(sheep.effects.get('strength')?.amplifier).toBe(1);
+    expect(sheep.effects.get('strength')!.duration).toBeGreaterThan(150); expect(sheep.effects.get('strength')!.duration).toBeLessThanOrEqual(200);
+    s.run(300);
+    expect(s.server.entities.clouds.size).toBe(0);
+  });
+  it('one with nothing in it leaves none', () => {
+    const s = setup(), c = s.mob('creeper', 8.5, 0.5);
+    c.noAi = false; c.creeper!.lit = true;
+    s.run(40);
+    expect(c.alive && s.server.mobs.mobs.has(c.id)).toBe(false);
+    expect(s.server.entities.clouds.size).toBe(0);
+  });
+});

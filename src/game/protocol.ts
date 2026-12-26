@@ -231,6 +231,8 @@ export interface EntityState {
   waits?: number;
   /** A dragon's breath: how much wider it is each tick. */
   grows?: number;
+  /** Of what a creeper left behind: how much it shrinks each tick. */
+  shrinks?: number;
   /** TNT that is lit (a falling block): ticks left when this was sent. */
   fuse?: number;
 }
