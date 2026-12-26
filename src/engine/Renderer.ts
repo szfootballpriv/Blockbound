@@ -12,6 +12,7 @@ const SKY_HORIZON = new THREE.Color().setRGB(0xbc / 255, 0xd6 / 255, 1, THREE.Li
 const LAVA_FOG = new THREE.Color().setRGB(0.6, 0.1, 0, THREE.LinearSRGBColorSpace);
 const SNOW_FOG = new THREE.Color().setRGB(0.623, 0.734, 0.785, THREE.LinearSRGBColorSpace);
 /** Vanilla overworld fog colour. */
+const NO_HAZE = [0, 0, 0];
 const FOG_BASE = 0xc0d8ff;
 
 export interface Environment {
@@ -31,6 +32,8 @@ export interface Environment {
   nightVision: number;
   /** How deep in the dark of a cave the eyes are, 0 to 1: no daylight hangs in its air. */
   cavern?: number;
+  /** The haze of the caves about, where they have one of their own (0xRRGGBB). */
+  cavernHaze?: number;
   /** How dark a wither makes the sky, 0 to 1. */
   dread?: number;
   /** Under water behind the glass of a submarine. */
@@ -280,6 +283,7 @@ export class Renderer {
    * thunder; daylight reduced by weather (skyDarken); thick fog when the eye
    * is inside water (biome water fog colour) or lava.
    */
+  private readonly haze = [0, 0, 0];
   setEnvironment(env: Environment): void {
     const rain = env.rain, thunder = env.thunder;
     const angle = timeOfDay(env.dayTime);
@@ -313,7 +317,9 @@ export class Renderer {
     if (enclosed) { const h = rgb(enclosed.haze); for (let i = 0; i < 3; i++) sky[i] = fog[i] = h[i]; }
     if (env.dread) for (let i = 0; i < 3; i++) { const k = 1 - env.dread * [0.45, 0.6, 0.52][i]; sky[i] *= k; fog[i] *= k; }
     const gloom = enclosed ? 0 : (env.cavern ?? 0);
-    if (gloom > 0) for (let i = 0; i < 3; i++) { const c = [0.014, 0.016, 0.022][i]; sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
+    // (It comes and goes over a second or two.)
+    { const to = env.cavernHaze === undefined ? NO_HAZE : rgb(env.cavernHaze); for (let i = 0; i < 3; i++) this.haze[i] += (to[i] * 0.12 - this.haze[i]) * 0.04; }
+    if (gloom > 0) for (let i = 0; i < 3; i++) { const c = Math.max([0.014, 0.016, 0.022][i], this.haze[i]); sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
     // The sky dome and chunk shaders write their result without an output
     // colour-space conversion, so their uniforms take sRGB values as they are.
     const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);

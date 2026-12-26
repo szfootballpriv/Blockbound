@@ -29,7 +29,7 @@ export const START_PEACE = 40;
 export const risky = (type: MobType): boolean => !!MOBS[type].wild && type !== 'giraffe';
 export const AMBIENT_CAP = 15;
 /** Squid, dolphins and sharks (twice vanilla's 5), fish, and glow squid (vanilla WATER_CREATURE, WATER_AMBIENT and UNDERGROUND_WATER_CREATURE). */
-export const WATER_CAPS = [['water_creature', 10], ['water_ambient', 20], ['underground_water', 5]] as const;
+export const WATER_CAPS = [['water_creature', 10], ['water_ambient', 20], ['underground_water', 5], ['axolotls', 5]] as const;
 /**
  * In caves monsters keep their distance (not vanilla: this game's caves are
  * wide, and whole gangs came at whoever went down): they come in twos at
@@ -74,19 +74,29 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 const MOUNTED: SpawnEntry[] = [['spider', 100], ['zombie', 90], ['zombie_horse', 5, 1, 1], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ['enderman', 10, 1, 4], ...OTHERS];
+const ICY_SEA: SpawnEntry[] = [...OCEAN, ['frostbite', 25], ['stray', 95]];
+const SWAMP: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ['enderman', 10, 1, 4], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]];
 const END_MONSTERS: SpawnEntry[] = [['enderman', 10, 4, 4]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
   // vanilla plainsSpawns: a zombie horse with its rider now and then.
   plains: MOUNTED, sunflower_plains: MOUNTED, savanna: MOUNTED, savanna_plateau: MOUNTED, windswept_savanna: MOUNTED,
   desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 50], ['husk', 80], ['parched', 50], ['enderman', 10, 1, 4], ...OTHERS],
   snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['frostbite', 10], ['enderman', 10, 1, 4], ...OTHERS],
-  swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ['enderman', 10, 1, 4], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
+  swamp: SWAMP, mangrove_swamp: SWAMP,
   bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,
-  frozen_river: [...COMMON, ['drowned', 1, 1]],
+  // vanilla 26.4: frostbites in the cold, more where there is nothing but ice.
+  ice_spikes: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['frostbite', 25], ['enderman', 10, 1, 4], ...OTHERS],
+  jagged_peaks: [...COMMON, ['stray', 95], ['frostbite', 10]], snowy_slopes: [...COMMON, ['stray', 95], ['frostbite', 10]], frozen_peaks: [...COMMON, ['stray', 95], ['frostbite', 25]],
+  old_growth_pine_taiga: [['spider', 100], ['zombie', 100], ['zombie_villager', 25, 1, 1], ['skeleton', 100], ['enderman', 10, 1, 4], ...OTHERS],
+  mushroom_fields: [], deep_dark: [],
+  dripstone_caves: [...COMMON, ['drowned', 95]],
+  ice_caves: [['creeper', 100], ['skeleton', 90], ['stray', 10], ['frostbite', 50], ['slime', 100], ['spider', 100], ['zombie', 50], ['enderman', 10, 1, 4], ['witch', 5, 1, 1], ['zombie_villager', 5, 1, 1]],
+  sulfur_caves: [['sulfur_cube', 100, 2, 4], ['creeper', 50, 2], ['skeleton', 50, 2], ['slime', 25, 1], ['cave_spider', 20, 1], ['zombie', 50, 2], ['enderman', 10, 1], ['witch', 1, 1], ['zombie_villager', 5, 1]],
+  frozen_river: [...COMMON, ['drowned', 1, 1], ['frostbite', 25], ['stray', 95]],
   ocean: OCEAN, deep_ocean: OCEAN, warm_ocean: OCEAN, lukewarm_ocean: OCEAN, deep_lukewarm_ocean: OCEAN,
-  cold_ocean: OCEAN, deep_cold_ocean: OCEAN, frozen_ocean: OCEAN, deep_frozen_ocean: OCEAN,
+  cold_ocean: OCEAN, deep_cold_ocean: OCEAN, frozen_ocean: ICY_SEA, deep_frozen_ocean: ICY_SEA,
   // vanilla NetherBiomes.
   nether_wastes: [['ghast', 50], ['zombified_piglin', 100], ['magma_cube', 2], ['enderman', 1], ['piglin', 15]],
   soul_sand_valley: [['skeleton', 20, 5], ['ghast', 50], ['enderman', 1]],
@@ -120,7 +130,9 @@ export function monstersOf(biome: string): SpawnEntry[] {
 }
 
 /** Every Overworld biome has bats, 8 at a time (vanilla BiomeDefaultFeatures.caveSpawns). */
-const BATS: SpawnEntry[] = [['bat', 10, 8]];
+const BATS: SpawnEntry[] = [['bat', 10, 8]], AXOLOTLS: SpawnEntry[] = [['axolotl', 10, 4, 6]];
+/** Nobody at all comes up in the deep dark, but the warden. */
+const EMPTY = new Set(['deep_dark']);
 
 /** Squid and dolphins by biome (vanilla OverworldBiomes and BiomeDefaultFeatures ocean spawns). */
 const COLD: SpawnEntry[] = [['squid', 3, 1, 4], ['shark', 1, 1, 1], ['orca', 1, 3, 5]], COLD_DEEP: SpawnEntry[] = [...COLD, ['blue_whale', 1, 1, 2]], ICY: SpawnEntry[] = [['squid', 1, 1, 4], ['orca', 1, 3, 5]];
@@ -145,13 +157,16 @@ const BIOME_FISH: Record<string, SpawnEntry[]> = {
   river: SALMON, frozen_river: SALMON, frozen_ocean: SALMON, deep_frozen_ocean: SALMON,
   ocean: [['cod', 10, 3, 6]], deep_ocean: [['cod', 10, 3, 6]], cold_ocean: COLD_FISH, deep_cold_ocean: COLD_FISH,
   warm_ocean: [['pufferfish', 15, 1, 3], ['tropical_fish', 25, 8, 8]],
+  lush_caves: [['tropical_fish', 25, 8, 8]], mangrove_swamp: [['tropical_fish', 25, 8, 8]],
   lukewarm_ocean: [['cod', 15, 3, 6], ['pufferfish', 5, 1, 3], ['tropical_fish', 25, 8, 8]], deep_lukewarm_ocean: [['cod', 8, 3, 6], ['pufferfish', 5, 1, 3], ['tropical_fish', 25, 8, 8]],
 };
 /** Glow squid live in dark water deep down, whatever is above (vanilla commonSpawns). */
-const GLOW: SpawnEntry[] = [['glow_squid', 10, 4, 6]];
+const GLOW: SpawnEntry[] = [['glow_squid', 10, 4, 6]], FEW_GLOW: SpawnEntry[] = [['glow_squid', 10, 2, 4]];
 /** What spawns in a category in a biome's water. */
 export function waterLife(category: MobCategory, biome: string): SpawnEntry[] | null {
-  return category === 'underground_water' ? GLOW : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
+  if (EMPTY.has(biome)) return null;
+  if (category === 'axolotls') return biome === 'lush_caves' ? AXOLOTLS : null;
+  return category === 'underground_water' ? (biome === 'ice_caves' ? FEW_GLOW : biome === 'sulfur_caves' ? null : GLOW) : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
 }
 /** The most that spawn at once (vanilla getMaxSpawnClusterSize): 4, and a whole school of fish. */
 const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'bison' || type === 'hyena' || type === 'gorilla' ? 6 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
@@ -173,7 +188,8 @@ export interface SpawnerHost {
   /** Animals that may spawn on grass in the column's biome, or none. */
   animalsAt(x: number, z: number): SpawnEntry[] | null;
   /** The column's biome name, without the namespace. */
-  biomeAt(x: number, z: number): string | null;
+  /** The biome of a column, or with `y` of that very block (caves have their own in newer worlds). */
+  biomeAt(x: number, z: number, y?: number): string | null;
   /** Living mobs of a category that count towards its cap. */
   count(category: MobCategory): number;
   /** How many times as many animals as usual. */
@@ -317,8 +333,8 @@ export class NaturalSpawner {
   }
 
   private pick(category: MobCategory, x: number, y: number, z: number, wild: boolean): SpawnEntry | null {
-    const biome = this.host.biomeAt(x, z), hold = category === 'monster' ? this.host.fortress(x, y, z) : null;
-    let table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    const biome = this.host.biomeAt(x, z, y), hold = category === 'monster' ? this.host.fortress(x, y, z) : null;
+    let table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight && !EMPTY.has(biome ?? '') ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     const own = this.host.haunt?.(category, x, y, z);
     if (own) table = own;
     if (wild) table = table && table.filter(([t]) => MOBS[t].wild);
@@ -376,7 +392,7 @@ export class NaturalSpawner {
     const above = w.getBlockOr(x, y + 1, z, AIR);
     if (IS_SOLID[above] && IS_OPAQUE[above]) return false;
     if (!this.darkEnough(x, y, z)) return false;
-    const biome = this.host.biomeAt(x, z) ?? '';
+    const biome = this.host.biomeAt(x, z, y) ?? '';
     if (biome === 'river' || biome === 'frozen_river') return Math.floor(this.host.rand() * 15) === 0;
     return Math.floor(this.host.rand() * 40) === 0 && y < w.seaLevel - 5;
   }
@@ -400,8 +416,10 @@ export class NaturalSpawner {
    * checkSurfaceWaterAnimalSpawnRules and checkGlowSquidSpawnRules).
    */
   private swimmerSpawn(type: MobType, x: number, y: number, z: number): boolean {
-    const w = this.host.world, wet = (dy: number) => FLUID_KIND[w.getBlockOr(x, y + dy, z, AIR)] === FLUID_WATER;
+    const h = this.host, w = h.world, wet = (dy: number) => FLUID_KIND[w.getBlockOr(x, y + dy, z, AIR)] === FLUID_WATER;
     if (!wet(0)) return false;
+    // vanilla Axolotl.checkAxolotlSpawnRules: in water over clay.
+    if (type === 'axolotl') return spawnsOn(type, w.getBlockOr(x, y - 1, z, AIR));
     if (type === 'glow_squid') {
       const above = w.getBlockOr(x, y + 1, z, AIR);
       return y <= w.seaLevel - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
@@ -413,6 +431,8 @@ export class NaturalSpawner {
       if (type === 'blue_whale' && y + 4 > w.seaLevel) return false;
       for (let dz = -r; dz <= r; dz += step) for (let dx = -r; dx <= r; dx += step) for (let dy = -deep; dy <= high; dy += 2) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] !== FLUID_WATER) return false;
     }
+    // vanilla TropicalFish.checkTropicalFishSpawnRules: in the pools of lush caves at any height.
+    if (type === 'tropical_fish' && h.biomeAt(x, z, y) === 'lush_caves') return true;
     return y >= w.seaLevel - 13 && y <= w.seaLevel && wet(-1) && wet(1);
   }
 
@@ -422,7 +442,7 @@ export class NaturalSpawner {
    */
   private slimeSpawn(x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world, r = () => h.rand();
-    if (h.biomeAt(x, z) === 'swamp' && y > 50 && y < 70 && r() < 0.5 && r() < h.moon()
+    if (/^(mangrove_)?swamp$/.test(h.biomeAt(x, z, y) ?? '') && y > 50 && y < 70 && r() < 0.5 && r() < h.moon()
       && Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(r() * 8)) return true;
     return y < 40 && Math.floor(r() * 10) === 0 && isSlimeChunk(h.seed, Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
   }
@@ -446,7 +466,7 @@ export class NaturalSpawner {
     }
     if (type === 'guardian' || type === 'elder_guardian') return this.guardianSpawn(x, y, z);
     if (def.swims) return this.drownedSpawn(x, y, z);
-    if (def.swimmer === 'fish') return this.swimmerSpawn(type, x, y, z);
+    if (def.swimmer === 'fish' || type === 'axolotl') return this.swimmerSpawn(type, x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
     // vanilla Blocks.ocelotOrParrot: those two may stand on leaves, which others may not.
     if (!validFloor(below) && !spawnsOnLeaves(type, below)) return false;
@@ -471,7 +491,8 @@ export class NaturalSpawner {
       if (type === 'pillager') return w.getBlockLight(x, y, z) <= 8;
       if (!this.darkEnough(x, y, z)) return false;
       // vanilla Husk/Stray spawn rules: only under the open sky.
-      if (type === 'husk' || type === 'stray' || type === 'parched') return w.getSkyLight(x, y, z) >= 15;
+      // (Strays are at home in ice caves too, by their list of creatures; how vanilla lets them there is not known, so here they simply may.)
+      if (type === 'husk' || type === 'stray' || type === 'parched') return w.getSkyLight(x, y, z) >= 15 || type === 'stray' && h.biomeAt(x, z, y) === 'ice_caves';
       return true;
     }
     if (type === 'bat') {

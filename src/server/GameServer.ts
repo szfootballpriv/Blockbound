@@ -105,7 +105,8 @@ import { EFFECTS, FIRE_CAUSES, attackBonus, fallBy, instantAmount, PAST_RESISTAN
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { ARROW_SCALE, POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
-import { CHUNK_SIZE } from '../world/constants';
+import { CHUNK_SIZE, LAND_TOP } from '../world/constants';
+import { JavaLand } from '../world/gen/java/land';
 import { FLOWER_FOREST, PLAINS, biomeById } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
 import { fertilizeNether } from './netherPlants';
@@ -204,6 +205,8 @@ export interface ServerPlayer {
   /** The block it last stepped onto. */
   lastCell: string;
   /** The structure one was last told to be in; undefined: told nothing yet. */
+  /** The biome of the caves they were last told of (0: none). */
+  cave?: number;
   place?: string | null;
   /** Tick a level-up last rang. */
   levelRang: number;
@@ -349,6 +352,19 @@ export class GameServer {
   readonly blockEntities: BlockEntityManager;
   /** What its land was made from, and by which version of the makers; none for one that was not made by them. */
   readonly land: { seed: number; version?: number; explored?: string };
+  /** Works out the biomes of the caves, in worlds that have them (generator version 6 and later); made when first asked for. */
+  private caves: JavaLand | null | undefined;
+  /** The biome of the caves at a block, where it is not that of the land above; 0: none. */
+  below(x: number, y: number, z: number): number {
+    if (this.caves === undefined) this.caves = this.world.dimension.id === OVERWORLD.id && (this.land.version ?? 0) >= 6 ? new JavaLand(this.land.seed, 6000) : null;
+    if (!this.caves || y < MIN_Y || y >= LAND_TOP) return 0;
+    return this.caves.layers(this.caves.near(Math.floor(x), Math.floor(z)))?.[(Math.floor(y) - MIN_Y) >> 2] ?? 0;
+  }
+  /** The biome of a block: the caves' own down there, else that of the land; -1 where there is no land yet. */
+  biomeAt(x: number, y: number, z: number): number {
+    const c = this.world.getChunk(Math.floor(x) >> 4, Math.floor(z) >> 4);
+    return c ? this.below(x, y, z) || c.getBiome(Math.floor(x) & 15, Math.floor(z) & 15) : -1;
+  }
   /** World spawn: new and respawning players appear here. */
   spawn: { x: number; y: number; z: number };
   /**
@@ -493,7 +509,7 @@ export class GameServer {
     this.heedRules();
     const seed = opts.seed ?? 1;
     this.mobs = new MobManager({
-      world, rand, seed, terrain: opts.terrain ?? seed,
+      world, rand, seed, terrain: opts.terrain ?? seed, below: (x, y, z) => this.below(x, y, z),
       players: () => this.mobPlayers(),
       player: (id) => { const p = this.players.get(id); return p ? this.mobPlayer(p) : null; },
       isDay: () => this.isDayNow(),
@@ -787,7 +803,7 @@ export class GameServer {
     // Whoever comes from another dimension knows nothing of this one yet.
     p.tracked.clear(); p.others.clear(); p.sent.spawners.clear(); p.sent.blockData.clear();
     p.sent.stats = null;
-    p.lastCell = ''; p.tickX = p.tickZ = NaN; p.place = undefined;
+    p.lastCell = ''; p.tickX = p.tickZ = NaN; p.place = undefined; p.cave = 0;
     p.breaking = null; p.late.length = 0;
     p.portal = { time: 0, wait: p.portal.wait };
     this.end?.fight.forget(p.id);
@@ -2138,6 +2154,8 @@ export class GameServer {
    */
   /** Tells everybody when they come into a structure or leave it. */
   private tellPlaces(): void {
+    // The biome about the head, where it is a cave's own: fog, water and what is heard follow it.
+    for (const p of this.players.values()) { const b = this.below(p.x, p.y + 1.6, p.z); if (b !== (p.cave ?? 0)) p.send({ t: 'cave', biome: p.cave = b }); }
     if (this.mobs.haunts) for (const p of this.players.values()) {
       const at = this.mobs.haunts.where(p.x, p.y + 0.5, p.z);
       if (at !== undefined && at !== p.place) p.send({ t: 'place', name: p.place = at });

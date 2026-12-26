@@ -123,6 +123,8 @@ export interface MobHost {
   seed: number;
   /** The seed the land was made from: where its structures stand follows from it. */
   terrain: number;
+  /** The biome of the caves at a block, where it is not that of the land above; 0: none. */
+  below?(x: number, y: number, z: number): number;
   players(): Iterable<MobPlayer>;
   player(id: string): MobPlayer | null;
   isDay(): boolean;
@@ -349,6 +351,8 @@ function timePasses(m: Mob): void {
 }
 
 const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3], ['rhino', 5, 1, 3], ['eagle', 1, 1, 2]];
+const OLD_TAIGA: SpawnEntry[] = [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]];
+const WINDSWEPT: SpawnEntry[] = [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]];
 export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
@@ -356,13 +360,19 @@ export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]],
   snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3], ['eagle', 2, 1, 2]], jagged_peaks: [['goat', 5, 1, 3], ['eagle', 2, 1, 2]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
-  desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
+  desert: [['rabbit', 12, 2, 3], ['camel', 1, 1, 1]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
   jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3], ['jaguar', 16, 1, 3], ['anaconda', 9, 1, 2]],
   bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 50, 1, 4], ['jaguar', 12, 1, 3]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 16, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3], ['jaguar', 8, 1, 3], ['anaconda', 4, 1, 2]], swamp: [...FARM_ANIMALS, ['anaconda', 8, 1, 2], ['jaguar', 2, 1, 2], ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
-  badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2], ['wolf', 2, 4, 8]],
+  badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], wooded_badlands: [...FARM_ANIMALS, ['armadillo', 6, 1, 2], ['eagle', 2, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['bison', 1, 3, 5], ['eagle', 1, 1, 2], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
+  // The newer lands (vanilla's lists; the big wild ones as in the land most like each).
+  old_growth_pine_taiga: OLD_TAIGA, old_growth_spruce_taiga: OLD_TAIGA, old_growth_birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], sunflower_plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]],
+  dappled_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 4], ['fox', 4, 2, 4], ['bear', 4, 1, 3]], cherry_grove: [['pig', 1, 1, 2], ['rabbit', 2, 2, 6], ['sheep', 2, 2, 4], ['eagle', 1, 1, 2]], grove: [['wolf', 1, 1, 1], ['rabbit', 8, 2, 3], ['fox', 4, 2, 4], ['eagle', 2, 1, 2]],
+  ice_spikes: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], frozen_peaks: [['goat', 5, 1, 3], ['eagle', 2, 1, 2]], mushroom_fields: [['mooshroom', 8, 4, 8]],
+  mangrove_swamp: [['frog', 10, 2, 5], ['crocodile', 6, 1, 3], ['anaconda', 5, 1, 2], ['jaguar', 2, 1, 2]], windswept_savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE],
+  windswept_forest: WINDSWEPT, windswept_gravelly_hills: WINDSWEPT,
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
 };
 /** Chance per attempt that a chunk gets another animal group: four times as many groups as with vanilla's 0.1. */
@@ -448,9 +458,7 @@ export class MobManager implements MobEnv {
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
         return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
       },
-      biomeAt: (x, z) => {
-        return this.biomeAt(x, z);
-      },
+      biomeAt: (x, z, y) => this.biomeAt(x, z, y),
       fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
       haunt: (c, x, y, z) => this.haunts?.at(c, x, y, z) ?? null,
       living: () => this.mobs.values(),
@@ -707,8 +715,9 @@ export class MobManager implements MobEnv {
     }
     return this.host.player(id);
   }
-  private biomeAt(x: number, z: number): string | null {
+  private biomeAt(x: number, z: number, y?: number): string | null {
     x = Math.floor(x); z = Math.floor(z);
+    if (y !== undefined) { const b = this.host.below?.(x, Math.floor(y), z); if (b) return biomeById(b).name.replace('blockbound:', ''); }
     const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     return c ? biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '') : null;
   }

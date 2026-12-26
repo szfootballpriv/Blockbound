@@ -64,7 +64,7 @@ function questions(end: (n: N, look: Look, count: boolean) => N): N[] {
     w('score').add(a('target', A.holders(false)).add(a('targetObjective', A.objective).add(
       ...Object.keys(COMPARE).map((k) => w(k).add(a('source', A.holders(false)).add(end(a('sourceObjective', A.objective), yes((c) => { const p = score('target')(c), q = score('source')(c); return p !== undefined && q !== undefined && COMPARE[k](p, q); }), false)))),
       w('matches').add(end(a('range', A.span(true)), yes((c) => { const p = score('target')(c); return p !== undefined && within(c.get<Span>('range'), p); }), false))))),
-    w('biome').add(a('pos', A.blockPos).add(end(a('biome', A.biome), yes((c) => { const p = c.get<A.CellAt>('pos').at(c.source), k = c.source.server.world.getChunk(p.x >> 4, p.z >> 4)!; return bare(biomeById(k.getBiome(p.x & 15, p.z & 15)).name) === c.get('biome'); }), false))),
+    w('biome').add(a('pos', A.blockPos).add(end(a('biome', A.biome), yes((c) => { const p = c.get<A.CellAt>('pos').at(c.source); return bare(biomeById(c.source.server.biomeAt(p.x, p.y, p.z)).name) === c.get('biome'); }), false))),
     w('dimension').add(end(a('dimension', A.dimension), yes((c) => dimensionOf(c, 'dimension') === c.source.server), false)),
     w('loaded').add(end(a('pos', A.blockPos), yes((c) => { const p = c.get<A.CellAt>('pos').loose(c.source); return c.source.server.world.isLoadedAt(p.x, p.z); }), false)),
     w('items').add(w('entity').add(a('entities', A.entities()).add(a('slots', A.one(['*', 'hotbar.*', 'inventory.*', 'armor.*', 'weapon', 'weapon.*', 'weapon.mainhand', 'weapon.offhand'], (s) => `Unknown slot '${s}'`)).add(end(a('item', A.itemTest), (c) => {

@@ -7,9 +7,10 @@ import {
   RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, RT_CHORUS, RT_STARS, RT_WET_MODEL, CHORUS_FLOWERS, CHORUS_PLANT, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
+import { CINNABAR, PACKED_ICE, SULFUR } from '../world/blocks';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape, chorusBoxes, chorusMask } from '../world/shapes';
 import type { CrossedPlanes } from '../world/buildingBlocks';
-import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
+import { BIRCH_FOLIAGE, ICE_CAVES, SPRUCE_FOLIAGE, SULFUR_CAVES, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
 
 /**
@@ -261,11 +262,26 @@ const cornerSky = [0, 0, 0, 0];
 const cornerBlk = [0, 0, 0, 0];
 const cornerShade = [0, 0, 0, 0];
 
+/** The biome that colours the water of the section in hand, where that is not the one above: -1 not looked at yet, 0 none. */
+let caveWater = -1;
+/**
+ * Biomes are kept by column, so the water of sulfur and ice caves is told by
+ * the rock about it: it is what those caves are made of. Not near the surface,
+ * where icebergs and somebody's walls might be of the same.
+ */
+function waterOfCave({ blocks, sectionY }: MeshInput): number {
+  if (sectionY * SECTION_SIZE >= 48) return 0;
+  let sulfur = 0, ice = 0;
+  for (const id of blocks) if (id === SULFUR || id === CINNABAR) sulfur++; else if (id === PACKED_ICE) ice++;
+  return Math.max(sulfur, ice) < 60 ? 0 : sulfur >= ice ? SULFUR_CAVES : ICE_CAVES;
+}
+
 export function meshSection(input: MeshInput): MeshResult {
   opaqueBuilder ??= new Builder(4096);
   waterBuilder ??= new Builder(1024);
   const ob = opaqueBuilder, wb = waterBuilder;
   ob.reset(); wb.reset();
+  caveWater = -1;
   const { blocks, light, biomes, fancyLeaves, smoothLighting, around: near = blocks } = input;
 
   for (let y = 0; y < SECTION_SIZE; y++) {
@@ -1070,7 +1086,10 @@ function emitLiquid(b: Builder, id: number, x: number, y: number, z: number, i: 
   const { blocks, light, biomes } = input;
   const kind = FLUID_KIND[id];
   const lava = kind === FLUID_LAVA;
-  if (lava) { tint[0] = tint[1] = tint[2] = 255; } else tintFor(5, biomes, x, z, tint);
+  if (lava) { tint[0] = tint[1] = tint[2] = 255; } else {
+    if (caveWater < 0) caveWater = waterOfCave(input);
+    if (caveWater) { const c = biomeById(caveWater).waterColor; tint[0] = c >> 16; tint[1] = c >> 8 & 255; tint[2] = c & 255; } else tintFor(5, biomes, x, z, tint);
+  }
   // Lava is animated: the tint alpha carries its frame count (water's flags its own shading).
   const ta = lava ? LAYER_ANIM[FACE_TILES[id * 6 + 2]] : 255;
   b.reserve(6);

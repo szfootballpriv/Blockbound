@@ -47,7 +47,7 @@ export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...
 export type MobFamily = 'camel' | 'nautilus' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
-export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
+export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water' | 'axolotls';
 
 /** An animal players ride (vanilla AbstractHorse and its kin). */
 export interface MountDef {
@@ -541,7 +541,7 @@ export const MOBS: Record<MobType, MobDef> = {
     speed: 0.3, flySpeed: 0.6, hovers: true, attack: 2, tempt: FLOWERS, food: FLOWERS, temptSpeed: 1.25, noFallDamage: true, bushProof: true,
   }),
   axolotl: def({
-    type: 'axolotl', eggColours: [0xfbc1e3, 0xa62d74], displayName: 'Axolotl', category: 'creature', maxHealth: 14, width: 0.75, height: 0.42, eyeHeight: 0.2751, speed: 0.15, attack: 2,
+    type: 'axolotl', eggColours: [0xfbc1e3, 0xa62d74], displayName: 'Axolotl', category: 'axolotls', maxHealth: 14, width: 0.75, height: 0.42, eyeHeight: 0.2751, speed: 0.15, attack: 2,
     tempt: ['blockbound:tropical_fish_bucket'], food: ['blockbound:tropical_fish_bucket'], stepHeight: 1, swimmer: 'amphibious', young: true, ambientInterval: 120, spawnOn: ['blockbound:clay'],
   }),
   // vanilla Bat: 6 health, spawning on the common stones of caves.

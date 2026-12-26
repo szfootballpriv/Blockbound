@@ -541,6 +541,8 @@ export type ServerMessage =
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
   /** In which structure of the land you are now, for how the air sounds there; null: in none. */
   | { t: 'place'; name: string | null }
+  /** The biome of the caves somebody is in now; 0: that of the land above. */
+  | { t: 'cave'; biome: number }
   /** The bar over the fight: who it is and how much of them is left (0 to 1); null: no fight here. */
   /** The bar of a boss; `id` tells them apart when there are more (none: the dragon's). */
   | { t: 'boss'; bar: BossBar | null; id?: string }

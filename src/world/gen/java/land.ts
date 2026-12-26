@@ -24,7 +24,7 @@ export interface Spot extends Climate {
   /** The biomes of its caves, once asked for (see `layers`). */
   under?: Uint8Array | null;
 }
-const LY = 8, LEVELS = (LAND_TOP - MIN_Y) / LY + 1, KEPT = 30000, DEEPS = (LAND_TOP - MIN_Y) / 4;
+const LY = 8, LEVELS = (LAND_TOP - MIN_Y) / LY + 1, DEEPS = (LAND_TOP - MIN_Y) / 4;
 /** As much as the blended noise ever adds or takes away (measured: 0.9). */
 const MOST = 1.3;
 
@@ -35,7 +35,8 @@ export class JavaLand {
   private readonly tops = new Map<number, Int16Array>();
   private readonly by = [0, 0, 0, 0];
 
-  constructor(readonly seed: number) {
+  /** `kept`: how many places are remembered. */
+  constructor(readonly seed: number, private readonly kept = 30000) {
     const all = Xoro.of(seed).fork();
     this.shift = named(all, 'offset', -3, [1, 1, 1, 0]);
     this.cont = named(all, 'continentalness', -9, [1, 1, 2, 2, 2, 1, 1, 1, 1]);
@@ -58,7 +59,7 @@ export class JavaLand {
     by[0] = c; by[1] = e; by[2] = pv; by[3] = w;
     s = { t: this.temp.at(X, 0, Z), h: this.humid.at(X, 0, Z), c, e, w, pv, offset: follow(OFFSET, by) - 0.50375, factor: follow(FACTOR, by), jag: follow(JAGGEDNESS, by), biome: 0, levels: null, sure: 0 };
     s.biome = biomeOnTop(s);
-    if (this.spots.size >= KEPT) trim(this.spots, KEPT);
+    if (this.spots.size >= this.kept) trim(this.spots, this.kept);
     this.spots.set(k, s);
     return s;
   }
@@ -110,7 +111,7 @@ export class JavaLand {
         while (y > MIN_Y && JavaLand.solid(this.one, y) <= 0) y--;
         t[j << 2 | i] = y;
       }
-      if (this.tops.size >= KEPT) trim(this.tops, KEPT);
+      if (this.tops.size >= this.kept) trim(this.tops, this.kept);
       this.tops.set(k, t);
     }
     return t[(z - qz * 4) << 2 | (x - qx * 4)];

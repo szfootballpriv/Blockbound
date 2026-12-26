@@ -254,6 +254,8 @@ export class Game {
   private fangs!: FangsRenderer;
   private curse = new CurseFace();
   private cavern = 0;
+  /** The biome of the caves about the player (0: that of the land above). */
+  private cave = 0;
   private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0, darkness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
   private partialTick = 0;
@@ -515,6 +517,7 @@ export class Game {
         break;
       }
       case 'dimension':
+        this.cave = 0;
         this.depart(msg.id, msg.x, msg.y, msg.z);
         break;
       case 'hold':
@@ -587,6 +590,10 @@ export class Game {
         break;
       case 'message':
         this.hooks.toast(msg.text);
+        break;
+      case 'cave':
+        this.cave = msg.biome;
+        this.envRefresh = 0;
         break;
       case 'place':
         this.ear.place = msg.name;
@@ -1561,6 +1568,8 @@ export class Game {
     const dark = !this.world.dimension.hasSkyLight || this.spectating || eye.y > this.world.seaLevel - 6 || this.lightAt(eye.x, eye.y, eye.z)[0] > 0 ? 0 : 1;
     this.cavern += Math.sign(dark - this.cavern) * Math.min(Math.abs(dark - this.cavern), dt * 0.8);
     env.cavern = this.cavern;
+    const own = this.cave ? biomeById(this.cave) : null;
+    env.cavernHaze = own && own.fogColor !== biomeById(0).fogColor ? own.fogColor : undefined;
     // vanilla GameRenderer.darkenWorldAmount: the sky darkens in a second while a wither is about.
     const dread = [...this.bosses.values()].some((b) => b.dark) ? 1 : 0;
     this.dread += Math.sign(dread - this.dread) * Math.min(Math.abs(dread - this.dread), dt * 0.8);
@@ -1574,7 +1583,7 @@ export class Game {
         const x = ex + dx * 4, z = ez + dz * 4;
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
         if (!c) continue;
-        const b = biomeById(c.getBiome(x & 15, z & 15));
+        const b = biomeById(this.cave || c.getBiome(x & 15, z & 15));
         sr += b.skyColor >> 16; sg += (b.skyColor >> 8) & 255; sb += b.skyColor & 255;
         wr += b.waterColor >> 16; wg += (b.waterColor >> 8) & 255; wb += b.waterColor & 255;
         fr += b.waterFogColor >> 16; fg += (b.waterFogColor >> 8) & 255; fb += b.waterFogColor & 255;
@@ -2164,7 +2173,7 @@ export class Game {
     const p = this.physics;
     const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
     const chunk = this.world.getChunk(Math.floor(bx / 16), Math.floor(bz / 16));
-    const biome = chunk ? biomeById(chunk.getBiome(bx & 15, bz & 15)).displayName : '-';
+    const biome = chunk ? biomeById(this.cave || chunk.getBiome(bx & 15, bz & 15)).displayName : '-';
     const yawDeg = ((-this.yaw / DEG) % 360 + 540) % 360 - 180;
     const facing = ['north (towards -Z)', 'east (towards +X)', 'south (towards +Z)', 'west (towards -X)'][Math.round(((yawDeg + 360) % 360) / 90) % 4];
     const ri = this.renderer.info();
