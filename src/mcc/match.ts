@@ -489,7 +489,7 @@ export abstract class MccMatch {
     if (this.sided) {
       const sides = [...new Set(order.map((s) => s.team))].sort((a, b) => this.sideScore(b) - this.sideScore(a));
       for (const s of order) places.set(s, 1 + sides.filter((t) => this.sideScore(t) > this.sideScore(s.team)).length);
-      order.sort((a, b) => places.get(a)! - places.get(b)! || (a.team < b.team ? -1 : a.team > b.team ? 1 : 0) || b.kills - a.kills);
+      order.sort((a, b) => places.get(a)! - places.get(b)! || (a.team < b.team ? -1 : a.team > b.team ? 1 : 0) || this.rank(a, b));
     } else order.forEach((s, i) => places.set(s, i && this.rank(order[i - 1], s) === 0 ? places.get(order[i - 1])! : i + 1));
     this.results = order.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true as const } : {}), team: s.team, place: places.get(s)!, score: s.score, kills: s.kills, ...(this.note(s) ? { note: this.note(s) } : {}) }));
     const first = order.filter((s) => places.get(s) === 1), tied = this.sided ? new Set(first.map((s) => s.team)).size > 1 : first.length > 1;
