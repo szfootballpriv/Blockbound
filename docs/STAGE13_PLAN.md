@@ -77,6 +77,8 @@ As in the [rules](https://mcchampionship.com/pages/parkour-tag/) and on the [wik
 - Runner Vision shows the hunter through walls for 3 seconds, again after 10.
 - Points: a runner 2 for every 10 seconds, 60 shared by those who last; a hunter 6 a tag (1 less for every 10 seconds), 42 for all of them (7 less), 120 shared by the side whose hunter is through first.
 - Bots run, jump and hide by what they see and hear. How often a jump goes wrong depends on the level.
+- Runners do laps over the whole arena from the first second to the last, away from each other and out of the corners (Update 12.8). Before, they hid and waited until somebody came: they stood for 20 seconds at a time and 45 to 62% of the round in corners; now for 1 to 2 seconds, and 0 to 3%.
+- If no real player of a side rings within a few seconds, one of its bots does. A real player can still take over, and hunts only if they want to.
 
 ## Sky Battle (27 Dec, not open yet)
 

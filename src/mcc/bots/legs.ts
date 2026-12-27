@@ -1,6 +1,6 @@
 import type { BotClient } from '../../bot/BotClient';
 import { CLIMBABLE, PLAYER_HEIGHT, collectCollisions, tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
-import { IS_OPAQUE, AIR, CACTUS, FIRE_AGE, FLUID_KIND, FLUID_LAVA, MAGMA_BLOCK, SLIPPERINESS } from '../../world/blocks';
+import { IS_OPAQUE, AIR, CACTUS, FIRE_AGE, FLUID_KIND, FLUID_LAVA, MAGMA_BLOCK, SLIPPERINESS, ST_STATE } from '../../world/blocks';
 import type { World } from '../../world/World';
 
 /**
@@ -68,6 +68,8 @@ export class Ground {
         if (t.kind === 'ladder' || s.kind === 'ladder') {
           if (diag || own && Math.abs(dh) > 1.2) continue;
           // On to a ladder at any height within reach, and off it at the top or the side.
+          // (Not through the ladder itself from behind.)
+          if (!own && !this.free(cx + dx * 0.5, Math.max(h, t.h), cz + dz * 0.5, 1.8, 0.28)) continue;
           if (t.kind === 'ladder' && s.kind !== 'ladder' && dh <= 1 && dh > -1.2 && this.free(t.x + 0.5, Math.max(h, t.h), t.z + 0.5, 1.8, 0.1)) reach(t, 'climb', d + 1);
           else if (s.kind === 'ladder' && t.kind !== 'ladder' && dh <= 1.05 && dh >= -0.6) reach(t, 'climb', d + 1);
           continue;
@@ -80,7 +82,8 @@ export class Ground {
         }
         if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
         else if (dh > 0) { floor = true; if (this.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 0.8); }
-        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
+        // (Where there is a ladder nobody falls past it: one climbs down.)
+        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8) && !this.spots(t.x, t.z).some((q) => q.kind === 'ladder' && q.h > t.h - 0.5 && q.h < h + 0.5)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
       }
       if (!floor && !own && !diag) open.push([dx, dz]);
     }
@@ -119,6 +122,8 @@ export class Ground {
     this.columns.set(k, l);
     return l;
   }
+  /** Which way a ladder looks: one hangs on that side of it. */
+  faces(s: Spot): readonly [number, number] { const b = ST_STATE[this.world.getBlockOr(s.x, Math.floor(s.h), s.z, 0)], f = b?.kind === 'ladder' ? b.facing : ''; return f === 'north' ? [0, -1] : f === 'south' ? [0, 1] : f === 'east' ? [1, 0] : f === 'west' ? [-1, 0] : [0, 0]; }
   /** What a body at a place stands on: its own column first, else whichever it still has a foot on. */
   under(x: number, y: number, z: number): Spot | null {
     let best: Spot | null = null, near = Infinity;
@@ -442,10 +447,12 @@ export class Legs {
   private climb(me: BotClient, n: Step): void {
     const p = me.physics, i = me.input;
     if (n.kind === 'ladder') {
-      const d = Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z);
-      if (d > 0.18) this.steer(me, n.x + 0.5, n.z + 0.5, false);
+      // Clear of the ladder itself, which is as thick as a hand: on top of it one would stand.
+      const f = this.ground.faces(n), x = n.x + 0.5 + f[0] * 0.12, z = n.z + 0.5 + f[1] * 0.12, d = Math.hypot(x - p.x, z - p.z);
+      if (d > 0.1) this.steer(me, x, z, false);
       const higher = this.path.slice(this.at).find((s) => s.kind === 'floor' || s.h !== n.h), up = n.h > p.y + 0.05 || (higher && higher.h > p.y + 0.05);
-      if (p.climbing) i.jump = !!up; else if (d < 1.2 && n.h > p.y + 0.3) i.jump = true;
+      // Up only with nothing over the head, and with a jump only to one that begins higher up.
+      if (p.climbing) i.jump = !!up && (d < 0.25 || this.ground.free(p.x, p.y + 0.4, p.z)); else if (d < 1.2 && n.h > p.y + 0.3 && !this.ground.spots(n.x, n.z).some((q) => q.kind === 'ladder' && Math.abs(q.h - p.y) < 0.6)) i.jump = true;
       return;
     }
     this.steer(me, n.x + 0.5, n.z + 0.5, false);

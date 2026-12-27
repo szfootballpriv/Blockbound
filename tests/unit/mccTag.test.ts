@@ -61,6 +61,31 @@ describe('Parkour Tag', () => {
     expect(g.hub.matches.length).toBe(0);
   }, 240_000);
 
+  // (The user, 27 Dec: "they just stay in the corner and only run when they see me", "none of my teammates hunt".)
+  it.each(MAPS)('runners on %s never stop running, in no corner, seen or not; and a bot hunts when its real mate does not want to', (map) => {
+    const g = mcc(), a = g.join('a');
+    expect(a.ask({ do: 'play', choice: g.choice({ game: 'parkour_tag', mode: '4v4', map, rounds: 4, level: 'normal' }) })).toBeNull();
+    g.run(3);
+    const m = g.match() as ParkourTag, me = m.seat('a')!, at = new Map<Seat, { x: number; y: number; z: number; since: number }>();
+    let ticks = 0, still = 0, corner = 0, worst = 0, rounds = 0, was = '';
+    g.run(20 * 60 * 6, () => {
+      if (m.phase === 'play' && was !== 'play') { rounds++; expect(m.hunters.get(me.team)?.bot, `round ${m.round}`).toBe(true); expect(m.hunters.get(m.other(me.team))?.bot).toBe(true); at.clear(); }
+      was = m.phase;
+      if (m.phase === 'play') for (const s of m.inIt) {
+        const p = m.body(s); if (!p || !s.up || !s.bot || m.isHunter(s)) continue;
+        const [c] = m.marks('centre').filter((q) => q.of === m.arenaOf(s)), l = at.get(s);
+        if (!l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 1.5) at.set(s, { x: p.x, y: p.y, z: p.z, since: m.played }); else { worst = Math.max(worst, m.played - l.since); if (m.played - l.since > 30) still++; }
+        ticks++; if (Math.abs(p.x - c.x) > 9 && Math.abs(p.z - c.z) > 9) corner++;
+      }
+      return m.closing || m.phase === 'done';
+    });
+    expect(rounds).toBe(4);
+    // It was 20 seconds at a time, and more than half of the round in the corners.
+    expect(worst / 20, 'longest stand').toBeLessThan(8);
+    expect(still / ticks, 'standing about').toBeLessThan(0.12);
+    expect(corner / ticks, 'in corners').toBeLessThan(0.15);
+  }, 120_000);
+
   const begin = (over = {}) => {
     const g = mcc(), a = g.join('a');
     expect(a.ask({ do: 'play', choice: g.choice({ game: 'parkour_tag', mode: '4v4', map: 'obelisks', rounds: 4, ...over }) })).toBeNull();

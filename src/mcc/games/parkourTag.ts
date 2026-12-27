@@ -43,13 +43,15 @@ export class ParkourTag extends MccMatch {
 
   /** Where one can go in the arenas, and how far everything is from where a hunter stands: worked out once for all who ask at the time. */
   get arena(): Ground { return this.groundOf(TAG_FLOOR, TAG_FLOOR + 13, 12); }
-  private fields = new Map<number, { tick: number; far: ReturnType<typeof flood> }>();
+  private fields = new Map<number, { tick: number; from: Spot; far: ReturnType<typeof flood> }>();
   fieldOf(from: Spot, tick: number): ReturnType<typeof flood> {
     const k = codeOf(from), f = this.fields.get(k);
     if (f && tick - f.tick < 400) return f.far;
+    // (One from a step away and a moment ago will do.)
+    for (const o of this.fields.values()) if (Math.abs(tick - o.tick) < 6 && Math.hypot(o.from.x - from.x, o.from.z - from.z) < 1.6 && Math.abs(o.from.h - from.h) < 1.1) return o.far;
     if (this.fields.size > 24) this.fields.delete(this.fields.keys().next().value!);
     const far = flood(this.arena, from, 40, 12);
-    this.fields.set(k, { tick, far });
+    this.fields.set(k, { tick, from, far });
     return far;
   }
 
@@ -78,10 +80,16 @@ export class ParkourTag extends MccMatch {
     for (const [x, y, z] of this.bells(s.team)) this.server.sound('block.bell.use', x, y, z, 1, 1);
     this.tell(`${s.name} hunts for ${TEAMS[s.team].name}`);
     // Both have theirs: no need to wait any longer.
-    if (this.sidesOf().every((t) => this.hunters.has(t)) && this.timer > HEAD_START + 40) this.timer = HEAD_START + 40;
+    // (A real player whose side has a bot for it gets a little longer to take over.)
+    const over = this.inIt.some((o) => !o.bot && o.away === null && this.hunters.get(o.team)?.bot && this.huntsLeft(o) > 0) ? 90 : 40;
+    if (this.sidesOf().every((t) => this.hunters.has(t)) && this.timer > HEAD_START + over) this.timer = HEAD_START + over;
     this.host.changed();
     return null;
   }
+  /** Have the real players of a side had time enough to ring first? */
+  bellFree(t: TeamId): boolean { const people = this.inIt.some((s) => s.team === t && !s.bot && s.away === null && this.huntsLeft(s) > 0), all = this.round === 1 ? FIRST_CHOICE : CHOICE; return HEAD_START + all - this.timer > (people ? (this.round === 1 ? 90 : 60) : 30) + this.end(t) * 9; }
+  /** The bot of a side whose turn it is to hunt. */
+  nextBot(t: TeamId): Seat | undefined { return this.inIt.filter((s) => s.team === t && s.bot && this.huntsLeft(s) > 0).sort((a, b) => (this.hunts.get(a) ?? 0) - (this.hunts.get(b) ?? 0))[0]; }
   private bells(t: TeamId): [number, number, number][] { return this.marks('bell').filter((m) => m.of === this.end(t)).map((m) => [m.x, m.y, m.z]); }
   override clicked(s: Seat, x: number, y: number, z: number): boolean {
     if (!this.choosing || !this.bells(s.team).some(([bx, by, bz]) => Math.floor(bx) === x && Math.abs(by - y) <= 1 && Math.floor(bz) === z)) return false;
@@ -94,7 +102,8 @@ export class ParkourTag extends MccMatch {
     for (const t of this.sidesOf()) {
       const h = this.hunters.get(t);
       if (h && !h.quit && h.away === null) continue;
-      const all = this.inIt.filter((s) => s.team === t && s.away === null), n = (s: Seat) => this.hunts.get(s) ?? 0, least = Math.min(...all.map(n)), few = all.filter((s) => n(s) === least);
+      // (A real player who did not ask for it hunts only when no bot can.)
+      const there = this.inIt.filter((s) => s.team === t && s.away === null), bots = there.filter((s) => s.bot && this.huntsLeft(s) > 0), all = bots.length ? bots : there, n = (s: Seat) => this.hunts.get(s) ?? 0, least = Math.min(...all.map(n)), few = all.filter((s) => n(s) === least);
       // (Somebody has to be left to run.)
       if (all.length) this.hunters.set(t, few[Math.floor(this.rand() * few.length)]); else this.hunters.delete(t);
     }
@@ -201,7 +210,9 @@ export class ParkourTag extends MccMatch {
     if (this.isHunter(s)) { const n = this.against(s).length; return this.phase === 'count' ? 'The glass goes on 3, 2, 1' : n ? `Tag them: ${n} ${n === 1 ? 'runner' : 'runners'} left` : 'You have them all!'; }
     if (!s.up) return 'You were tagged';
     const h = this.against(s)[0];
-    return h ? `Keep away from ${h.name}` : 'You are safe';
+    // How their own hunter gets on next door.
+    const own = this.hunters.get(s.team), all = this.runners(this.other(s.team)), got = own && this.phase === 'play' && all.length ? ` · ${own.name} tagged ${all.filter((r) => !r.up).length}/${all.length}` : '';
+    return (h ? `Keep away from ${h.name}` : 'You are safe') + got;
   }
   protected override note(s: Seat): string | undefined {
     if (this.phase === 'done') return undefined;

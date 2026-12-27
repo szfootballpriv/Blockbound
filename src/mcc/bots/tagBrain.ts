@@ -1,16 +1,16 @@
 import type { BotClient, Player, Rival } from '../../bot/BotClient';
 import type { BotLevel } from '../../pvp/kit';
 import { canSeeBox } from '../../server/pvp';
-import { HEAD_START, type ParkourTag } from '../games/parkourTag';
+import type { ParkourTag } from '../games/parkourTag';
 import type { Seat } from '../match';
 import { slotWith } from './hands';
 import { Legs, codeOf, flood, type Ground, type Spot, type WayOptions } from './legs';
 import { FEET } from './skill';
 
-/** How good a bot is at this: ticks behind what goes on, how often it thinks again, how far it reaches out, how well it chooses. */
-const WITS: Record<BotLevel, { late: number; think: number; reach: number; blunder: number; clicks: number }> = {
-  easy: { late: 9, think: 24, reach: 2.3, blunder: 7, clicks: 14 }, normal: { late: 6, think: 15, reach: 2.6, blunder: 4, clicks: 10 },
-  hard: { late: 4, think: 10, reach: 2.8, blunder: 1.5, clicks: 8 }, expert: { late: 2, think: 7, reach: 2.95, blunder: 0, clicks: 6 },
+/** How good a bot is at this: ticks behind what goes on, how often it thinks again, how far it reaches out, how well it chooses, and how far off (in steps of the hunter) it takes to its heels. */
+const WITS: Record<BotLevel, { late: number; think: number; reach: number; blunder: number; clicks: number; wary: number }> = {
+  easy: { late: 9, think: 24, reach: 2.3, blunder: 7, clicks: 14, wary: 8 }, normal: { late: 6, think: 15, reach: 2.6, blunder: 4, clicks: 10, wary: 11 },
+  hard: { late: 4, think: 10, reach: 2.8, blunder: 1.5, clicks: 8, wary: 14 }, expert: { late: 2, think: 7, reach: 2.95, blunder: 0, clicks: 6, wary: 16 },
 };
 /** One hears somebody run this close, seen or not. */
 const EARSHOT = 6;
@@ -38,17 +38,16 @@ export class TagBrain implements Player {
     this.legs = new Legs(this.ground, FEET[level].slips);
     this.o = { drop: 12, most: 700 };
   }
-  renewed(): void { this.legs.reset(); this.goal = null; this.known.clear(); this.trail.clear(); this.thought = -99; }
+  renewed(): void { this.legs.reset(); this.goal = null; this.known.clear(); this.trail.clear(); this.been.clear(); this.thought = -99; }
 
   play(me: BotClient): void {
     const m = this.match, now = `${m.round}${m.phase}${m.choosing}`;
     me.input.releaseAll();
-    if (now !== this.wasIn) { this.wasIn = now; this.goal = null; this.thought = -99; this.legs.reset(); this.start = me.ticks; }
+    if (now !== this.wasIn) { this.wasIn = now; this.goal = null; this.thought = -99; this.legs.reset(); }
     if (m.choosing) { this.wait(me); return; }
     this.watch(me);
     if (m.isHunter(this.seat)) { if (m.phase === 'count') this.den(me); else this.hunt(me); } else this.flee(me);
   }
-  private start = 0;
 
   // --- What it knows ------------------------------------------------------------------------
 
@@ -75,11 +74,13 @@ export class TagBrain implements Player {
 
   private look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
   private wait(me: BotClient): void {
-    // Real players choose first. Nobody of the side has rung: now and then a bot does.
-    const m = this.match, mates = m.inIt.filter((s) => s.team === this.seat.team), [bell] = m.marks('bell').filter((b) => b.of === m.end(this.seat.team));
-    this.look(me, bell.x, bell.y + 0.5, bell.z);
-    if (m.timer < HEAD_START + 50 && !m.hunters.has(this.seat.team) && mates.every((s) => s.bot) && m.huntsLeft(this.seat) > 0 && Math.random() < 0.02) m.volunteer(this.seat);
+    // Real players choose first. If none of them rings, the bot whose turn it is goes for it (and whoever is real may still take over).
+    const m = this.match, [bell] = m.marks('bell').filter((b) => b.of === m.end(this.seat.team));
+    this.look(me, bell.x, bell.y + 0.4, bell.z);
+    if (m.hunters.has(this.seat.team) || m.nextBot(this.seat.team) !== this.seat || !m.bellFree(this.seat.team)) { this.rang = -1; return; }
+    if (this.rang < 0) { this.rang = me.ticks; me.input.press('use'); } else if (me.ticks - this.rang > 8) { m.volunteer(this.seat); this.rang = -1; }
   }
+  private rang = -1;
   private den(me: BotClient): void {
     const [t] = [...this.known.values()], [c] = this.match.marks('centre').filter((o) => o.of === this.match.arenaOf(this.seat));
     this.look(me, t?.x ?? c.x, t?.y ?? c.y, t?.z ?? c.z);
@@ -134,44 +135,72 @@ export class TagBrain implements Player {
 
   // --- Running ----------------------------------------------------------------------------------------
 
+  /** When it was last in which part of the arena, so that it does not run round in the same one. */
+  private been = new Map<number, number>();
+  private since = 0;
+  private chased = false;
+  private static part(s: { x: number; z: number }): number { return Math.floor(s.x / 5) * 4096 + Math.floor(s.z / 5); }
+
+  /**
+   * On the move from the first second to the last, as people are: laps over
+   * the whole arena, each time another way and not where the others of the
+   * side are. When the hunter gets near, away from there by a way that goes
+   * on somewhere.
+   */
   private flee(me: BotClient): void {
     const m = this.match, w = WITS[this.level], p = me.physics, here = this.ground.under(p.x, p.y, p.z), [h] = m.against(this.seat);
-    if (m.phase === 'count') { this.hide(me, here); return; }
-    if (!h) return;
-    const k = this.known.get(h.id), dist = k ? Math.hypot(k.x - p.x, (k.y - p.y) * 0.8, k.z - p.z) : 99;
+    if (m.phase !== 'count' && !h) return;
+    const k = h && this.known.get(h.id), age = k ? me.ticks - k.tick : 999, dist = k ? Math.hypot(k.x - p.x, (k.y - p.y) * 0.8, k.z - p.z) : 99;
+    this.been.set(TagBrain.part({ x: Math.floor(p.x), z: Math.floor(p.z) }), me.ticks);
     // Lost sight of the hunter: have a look through the walls.
-    if (!k || me.ticks - k.tick > 40 || (dist > 9 && Math.random() < 0.01)) { const s = slotWith(me, 'ender_eye'); if (s >= 0 && me.coolingDown('blockbound:ender_eye') <= 0 && me.ticks % 7 === 0) { me.selectSlot(s); me.input.press('use'); } }
-    if (here && k && me.ticks - this.thought >= (dist < 7 ? w.think : w.think * 2)) {
+    if (m.phase === 'play' && age > 40) { const s = slotWith(me, 'ender_eye'); if (s >= 0 && me.coolingDown('blockbound:ender_eye') <= 0 && me.ticks % 7 === 0) { me.selectSlot(s); me.input.press('use'); } }
+    const from = k && age < 160 ? this.spotOf(k) : null, theirs = from && here ? m.fieldOf(from, me.ticks) : null;
+    const near = theirs && here && age < 60 ? theirs.get(codeOf(here))?.far ?? 40 : 40, chased = near < w.wary + (this.chased ? 3 : 0);
+    const left = this.goal ? Math.hypot(this.goal.x + 0.5 - p.x, this.goal.z + 0.5 - p.z) + Math.abs(this.goal.h - p.y) * 0.5 : 0;
+    if (here && (chased ? !this.goal || !this.chased || left < 1.5 || me.ticks - this.thought >= w.think : !this.goal || left < 2.4 || me.ticks - this.since > 140)) {
       this.thought = me.ticks;
-      const from = this.spotOf(k);
-      if (from) this.goal = this.away(me, here, from, dist);
+      const to = chased && from && theirs ? this.away(me, here, theirs, from, near) : this.lap(me, here, theirs, k ? age : 0);
+      if (to !== this.goal) this.since = me.ticks;
+      this.goal = to; this.chased = chased;
     }
-    if (this.goal && (dist < 13 || Math.hypot(this.goal.x + 0.5 - p.x, this.goal.z + 0.5 - p.z) > 1)) {
-      const near = k && me.ticks - k.tick < 40 ? k : null, me2 = near ? Math.hypot(near.x - p.x, near.z - p.z) : 99;
-      const r = this.legs.go(me, { x: this.goal.x + 0.5, y: this.goal.h, z: this.goal.z + 0.5 }, { ...this.o, avoid: near && me2 > 2.5 ? (x, z, y) => Math.hypot(x + 0.5 - near.x, (y - near.y) * 0.7, z + 0.5 - near.z) < 2.4 : undefined }, 0.6);
-      if (r !== 'going') { this.goal = null; this.thought = Math.min(this.thought, me.ticks - w.think + 3); }
-    } else if (k) this.look(me, k.x, k.y + 1.2, k.z);
+    if (!this.goal) return;
+    const by = k && age < 40 ? k : null, off = by ? Math.hypot(by.x - p.x, by.z - p.z) : 99;
+    const r = this.legs.go(me, { x: this.goal.x + 0.5, y: this.goal.h, z: this.goal.z + 0.5 }, { ...this.o, avoid: by && off > 2.5 ? (x, z, y) => Math.hypot(x + 0.5 - by.x, (y - by.y) * 0.7, z + 0.5 - by.z) < (dist > 7 ? 3.6 : 2.4) : undefined }, 0.6);
+    if (r !== 'going') this.goal = null;
   }
-  /** Before it begins: up to some place, not where the others go. */
-  private hide(me: BotClient, here: Spot | null): void {
-    if (!this.goal && here && me.ticks - this.start > FEET[this.level].wait) {
-      const [den] = this.match.marks('den').filter((o) => o.of === this.match.arenaOf(this.seat)), all = [...flood(this.ground, here, 28, 12).values()];
-      const worth = (s: Spot) => Math.hypot(s.x + 0.5 - den.x, s.z + 0.5 - den.z) + (s.h - this.ground.low) * 0.8 + Math.random() * 9;
-      if (all.length) this.goal = all.map((s) => ({ s: s.spot, v: worth(s.spot) })).reduce((a, b) => (b.v > a.v ? b : a)).s;
+  /** In a corner one is caught: how far into one a place is, 0 to 1. */
+  private cornered(s: Spot): number { const [c] = this.match.marks('centre').filter((o) => o.of === this.match.arenaOf(this.seat)), x = Math.abs(s.x + 0.5 - c.x), z = Math.abs(s.z + 0.5 - c.z); return Math.max(0, Math.min(1, (Math.min(x, z) - 7) / 4)); }
+  private mates(): { x: number; z: number }[] { const m = this.match; return m.runners(this.seat.team).filter((s) => s !== this.seat && s.up).flatMap((s) => { const b = m.body(s); return b ? [{ x: b.x, z: b.z }] : []; }); }
+
+  /** The next stretch of a lap: somewhere it has not been for a while, where the hunter is not. */
+  private lap(me: BotClient, here: Spot, theirs: ReadonlyMap<number, { far: number }> | null, age: number): Spot | null {
+    const m = this.match, w = WITS[this.level], p = me.physics, mates = this.mates(), [den] = m.marks('den').filter((o) => o.of === m.arenaOf(this.seat));
+    const v = Math.hypot(p.vx, p.vz) || 1, sure = Math.max(0.3, 1 - age / 160);
+    let best: Spot | null = null, most = -Infinity;
+    for (const { spot: s, far } of flood(this.ground, here, 24, 12).values()) {
+      if (s.kind !== 'floor' || far < 7) continue;
+      // Nobody has seen the hunter yet: it comes out of its box.
+      const h = theirs ? theirs.get(codeOf(s))?.far ?? 40 : Math.hypot(s.x + 0.5 - den.x, s.z + 0.5 - den.z) * 1.1, dx = s.x + 0.5 - p.x, dz = s.z + 0.5 - p.z, d = Math.hypot(dx, dz) || 1;
+      let c = Math.min(h, 22) * 0.45 * sure - Math.max(0, 5 - (h - far)) * 0.8 * sure;
+      c += Math.min(300, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 60;
+      c += (dx * p.vx + dz * p.vz) / d / v * 1.2 - this.cornered(s) * 5 + Math.min(this.ground.ways(s).edges.length, 14) * 0.12 + Math.min(far, 16) * 0.12;
+      for (const o of mates) c -= Math.max(0, 7 - Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5)) * 0.5;
+      c += Math.random() * (3 + w.blunder * 0.5);
+      if (c > most) { most = c; best = s; }
     }
-    if (this.goal) this.legs.go(me, { x: this.goal.x + 0.5, y: this.goal.h, z: this.goal.z + 0.5 }, this.o, 0.7);
+    return best;
   }
   /** Where to: a place one gets to well before the hunter does, far from them, and with ways to go on from. */
-  private away(me: BotClient, here: Spot, from: Spot, dist: number): Spot | null {
-    const w = WITS[this.level], theirs = this.match.fieldOf(from, me.ticks), mine = flood(this.ground, here, dist < 7 ? 16 : 24, 12);
+  private away(me: BotClient, here: Spot, theirs: ReadonlyMap<number, { far: number }>, from: Spot, near: number): Spot | null {
+    const w = WITS[this.level], mine = flood(this.ground, here, near < 7 ? 17 : 24, 12), p = me.physics;
     let best: Spot | null = null, most = -Infinity;
     const value = (s: Spot, far: number) => {
-      const h = theirs.get(codeOf(s))?.far ?? 50, lead = h - far;
-      return Math.min(lead, 9) * 1.4 + Math.min(h, 32) * 0.7 + Math.min(this.ground.ways(s).edges.length, 14) * 0.25 - far * 0.12 + Math.random() * w.blunder;
+      const h = theirs.get(codeOf(s))?.far ?? 50, lead = h - far, dx = s.x + 0.5 - p.x, dz = s.z + 0.5 - p.z, d = Math.hypot(dx, dz) || 1, fx = from.x + 0.5 - p.x, fz = from.z + 0.5 - p.z, f = Math.hypot(fx, fz) || 1;
+      return Math.min(lead, 9) * 1.4 + Math.min(h, 32) * 0.6 + Math.min(this.ground.ways(s).edges.length, 14) * 0.25 - far * 0.05 - this.cornered(s) * 5 - Math.max(0, 5 - far) * 1.5 - (dx * fx + dz * fz) / d / f * 1.5 + Math.random() * w.blunder;
     };
     for (const { spot, far } of mine.values()) if (spot.kind === 'floor') { const v = value(spot, far); if (v > most) { most = v; best = spot; } }
     // Where it was going anyway, unless there is something clearly better.
-    if (this.goal) { const g = mine.get(codeOf(this.goal)); if (g && value(this.goal, g.far) > most - 3.5) return this.goal; }
+    if (this.goal && this.chased) { const g = mine.get(codeOf(this.goal)); if (g && g.far > 2 && value(this.goal, g.far) > most - 3.5) return this.goal; }
     return best;
   }
 }
