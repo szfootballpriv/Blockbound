@@ -75,7 +75,20 @@ These numbers count names. That a name is there does not say that every detail o
 
 ## 4. Tests
 
-TESTS
+**Rules, server and network** (vitest, with a real PostgreSQL): 201 files, 2927 tests. The full run had 2926 pass; one failed: "generates a chunk quickly" took 25.7 ms against a limit of 25, with three test workers side by side. Run again by itself it passed twice.
+
+**In a real browser** (headless Chromium with software drawing, so a simulated phone and controller, no real devices): 96 groups of tests on desktop and phone sizes. In the full run 90 passed and 6 failed. What it was:
+
+| Group | Cause | What was done |
+| --- | --- | --- |
+| farm | A mangrove swamp never came to rest: growing plants and loose vines | Put right in the game |
+| onlineLobby | A late answer changed the screen after stopping your own server | Put right in the game; the test now makes the answer late on purpose |
+| onlineStage12 | The test took a forest on the surface for a cave land | Test corrected |
+| animals | The test set the parrot inside a tree top | Test corrected |
+| stage2 | The test counted memory not yet swept up; its pond froze in a world that is now snowy | Test corrected; the limit is now 120 MB after a sweep instead of 450 |
+| onlineExplore | A key put into a vault was not taken within 20 seconds, in a world chosen at random. The cause is not known: it did not happen again | EXPLORE |
+
+All of them passed when repeated on the final version, with the groups the last changes touch (companions, new land on desktop and phone, playing online). The other groups were not run again after those last changes.
 
 ## 5. Multiplayer and server
 
@@ -99,7 +112,7 @@ Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 
 
 | | Live | Stage 12 |
 | --- | --- | --- |
-| Making a piece of land (16 × 16), middle / mean | 11.5 to 11.9 / 13.8 to 14.6 ms | 10.1 to 11.6 / 11.6 to 14.3 ms |
+| Making a piece of land (16 × 16) in eight worlds, middle / mean, measured in turns | 14.4 to 14.8 / 17.5 to 18.0 ms | 14.7 to 15.2 / 18.9 to 19.1 ms |
 | Server, four players walking: step of the rules, mean; share of one core; memory | 9.8 ms; 24 %; 293 MB | STEPW |
 | Server, four players flying over new land | 22.4 ms; 83 %; 345 MB | STEPF |
 | Triangles about the player at three places, 6 pieces of land far | 0.78 to 1.03 million | 0.95 to 1.41 million |
@@ -120,6 +133,7 @@ Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 
 
 - What sections 2 and 3 name.
 - Vines in new mangrove swamps and jungles could hang on nothing and fell off one after another. They now grow only where something holds them. On the seam between two pieces of land one can still come loose (under 3 in 100 in the swamp that was tested).
+- Stopping your own server and going on quickly could throw you from the lobby back to the server's page. You now stay where you are.
 - A mangrove swamp kept the computer redrawing whole pieces of land for a single growing plant. Growing plants far off are now drawn together, every five seconds.
 - The page itself holds 50 to 55 MB after travelling, the live version 44 to 49 MB (seed `perf`, render distance 8, after the browser's own sweep). It does not keep growing.
 - **Companion bots:** asked for wood, a stone pickaxe and two iron in ERRANDS. Iron took up to seven and a half minutes where the caves are full of water.
