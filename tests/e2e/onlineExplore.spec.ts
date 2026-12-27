@@ -44,7 +44,10 @@ test('structures for two', async () => {
   // The dungeon: one chest, taken from by both at the same moment.
   const hole = nearest('dungeon');
   await go(hole.heart[0] + 1.5, hole.heart[1], hole.heart[2] + 0.5);
-  const box = [...s.blockEntities.chests.values()].find((c) => c.x >= hole.box.x0 && c.x <= hole.box.x1 && c.z >= hole.box.z0 && c.z <= hole.box.z1 && c.y >= hole.box.y0 && c.y <= hole.box.y1)!, at: Pos = [box.x, box.y, box.z];
+  // (The land may still be on its way.)
+  const find = () => [...s.blockEntities.chests.values()].find((c) => c.x >= hole.box.x0 && c.x <= hole.box.x1 && c.z >= hole.box.z0 && c.z <= hole.box.z1 && c.y >= hole.box.y0 && c.y <= hole.box.y1);
+  await expect.poll(() => !!find()).toBe(true);
+  const box = find()!, at: Pos = [box.x, box.y, box.z];
   await expect.poll(() => a.page.evaluate(() => window.__blockbound!.game!.mobs.spawners)).toBeGreaterThan(0);
   for (const c of s.blockEntities.spawners.values()) c.delay = 30000;
   for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
