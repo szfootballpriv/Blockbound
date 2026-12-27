@@ -422,9 +422,9 @@ export class Buddy {
   private logs(): number { return this.body.count((i) => /_log$/.test(i)); }
   private logDig(): Dig { const all = new Set<number>(); for (const w of B.WOOD_KINDS) for (const b of digOf(`blockbound:${w}_log`)!.blocks) all.add(b); return { blocks: all, tool: null, level: 0, each: 1, where: 'trees', cost: 8 }; }
   /** Which trees stand here: what is made of wood is made of theirs. */
-  private *near(): Doing {
+  private *near(far = false): Doing {
     if (this.body.creative) return true;
-    const s = yield* this.work.seek(this.logDig().blocks, 5, { r: 90 });
+    const s = yield* this.work.tree(this.logDig().blocks, far);
     prefer(s ? B.getBlock(this.body.world.getBlock(s.x, s.y, s.z)).name.replace(/^blockbound:|_log.*$/g, '') : null);
     return true;
   }
@@ -432,7 +432,9 @@ export class Buddy {
   /** What exactly is meant by a kind of thing, and how many. */
   private *means(item: string, n: number | null): Doing<{ item: string; n: number }[]> {
     const { work, body } = this, have = (i: string) => body.count(i);
-    yield* this.near();
+    // (Asked for wood of any kind, it takes the kind it comes to first.)
+    if (item === '#logs' && !body.creative) work.doing = 'looking for trees';
+    yield* this.near(item === '#logs');
     if (item === '#logs' || item === '#planks') return [{ item: pick(item, 1, item === '#logs' ? () => 0 : have) ?? 'blockbound:oak_log', n: n ?? (item === '#logs' ? 16 : 32) }];
     if (item === '#wool') return [{ item: 'blockbound:white_wool', n: n ?? 3 }];
     if (item.startsWith('tool:')) { const k = item.slice(5), better = body.creative ? 'diamond' : ['diamond', 'iron', 'stone'].find((t) => have(`blockbound:${t}_${k}`)) ?? (have('blockbound:diamond') >= 3 ? 'diamond' : have('blockbound:iron_ingot') + have('blockbound:raw_iron') >= 3 || work.toolOf('pickaxe', 1) ? 'iron' : 'stone'); return [{ item: `blockbound:${better}_${k}`, n: n ?? 1 }]; }

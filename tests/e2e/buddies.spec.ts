@@ -91,7 +91,7 @@ test('a Hardcore world with a bot: it gets wood by hand and brings it', async ({
   await press('[data-action=singleplayer]');
   await press('[data-action=create]');
   await page.fill('#world-name', 'Hard together');
-  await page.fill('#world-seed', '73');
+  await page.fill('#world-seed', '777');
   await press('[data-action=mode]');
   await expect(page.locator('[data-action=mode]')).toHaveText('Game Mode: Hardcore');
   await press('[data-action=bots]');

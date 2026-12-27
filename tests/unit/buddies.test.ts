@@ -107,6 +107,15 @@ describe('what they do', () => {
     expect(off()).toBeLessThan(6);
     expect(low).toBeGreaterThan(10);
   });
+  it('asked for wood it looks for trees, not for the props of a mine under its feet', () => {
+    const c = company({ radius: 7 }), id = B.blockIdByName, gy = 64;
+    for (const x of [-3, 0, 3]) for (let y = 50; y < 54; y++) c.world.setBlock(x, y, 6, id('blockbound:dark_oak_log'));
+    for (let y = 0; y < 5; y++) c.world.setBlock(60, gy + y, 40, id('blockbound:birch_log'));
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) for (let y = 3; y < 6; y++) if (x || z || y > 4) c.world.setBlock(60 + x, gy + y, 40 + z, id('blockbound:birch_leaves'));
+    c.ask('bring me 3 wood', 4000);
+    const n = (re: RegExp) => c.me.inventory.slots.reduce((k, s) => k + (s && re.test(s.item) ? s.count : 0), 0);
+    expect([n(/birch_log/), n(/dark_oak_log/)]).toEqual([3, 0]);
+  }, 30_000);
   it('gets wood, a stone pickaxe and iron from nothing, and brings them', () => {
     const c = company({ seed: 11 });
     c.ask('get me a stone pickaxe', 7000);

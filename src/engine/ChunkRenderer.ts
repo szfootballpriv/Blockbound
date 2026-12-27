@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, type BlockChange } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { AIR, FLUID_KIND, MOVING } from '../world/blocks';
+import { AIR, BLOCKS, FLUID_KIND, MOVING } from '../world/blocks';
 import { SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_ZERO, chunkKey, sectionBottom } from '../world/constants';
 import type { WorkerPool } from '../world/WorkerPool';
 import { FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
@@ -28,6 +28,17 @@ const NEAR_EDIT = 9 * 9;
 const NEAR_MOVE = 24 * 24;
 /** What flows on by itself can wait a frame or two for the workers. */
 const flows = (id: number): boolean => id === AIR || FLUID_KIND[id] !== 0;
+/** Plants that grow further off are drawn anew together, this long after the first of them in a section (ms): a mangrove swamp has hundreds that grow in a minute. */
+const GROWN = 5000;
+/** The plant a block is, whatever its age (0: none). */
+let plants: Uint16Array | null = null;
+const plant = (id: number): number => {
+  if (!plants) {
+    const names = new Map<string, number>(), all = plants = new Uint16Array(BLOCKS.length);
+    for (const b of BLOCKS) if ((/cross|crop/.test(b.renderType) || /propagule/.test(b.name)) && !b.solid && !b.opaque && /_\d+(_wet)?$/.test(b.name)) { const n = b.name.replace(/_\d+(?=_wet$|$)/, ''); if (!names.has(n)) names.set(n, names.size + 1); all[b.id] = names.get(n)!; }
+  }
+  return plants[id];
+};
 
 const SECTION_SPHERE_RADIUS = Math.sqrt(3) * 8 + 0.01;
 
@@ -49,6 +60,8 @@ export class ChunkRenderer {
    * changes what one can see through, so the walk of `cull` stays right.
    */
   private waiting = new Set<number>();
+  /** Where only plants grew, and when: drawn anew after a while. */
+  private grown = new Map<number, number>();
   /** To be remeshed on this thread before the next picture. */
   private urgent = new Set<number>();
   private eye = new THREE.Vector3();
@@ -103,6 +116,7 @@ export class ChunkRenderer {
     for (const ck of [...this.meshedColumns]) this.removeColumn(Math.floor(ck / 0x400000) - 0x200000, (ck % 0x400000) - 0x200000);
     this.dirty.clear();
     this.waiting.clear();
+    this.grown.clear();
     this.urgent.clear();
     this.results.length = 0;
     this.visibility.clear();
@@ -176,6 +190,7 @@ export class ChunkRenderer {
       const k = ChunkRenderer.key(cx, sy, cz);
       this.dirty.delete(k);
       this.waiting.delete(k);
+      this.grown.delete(k);
       this.urgent.delete(k);
       this.inflight.delete(k);
       this.versions.set(k, (this.versions.get(k) ?? 0) + 1); // invalidate in-flight work
@@ -221,20 +236,20 @@ export class ChunkRenderer {
     // The edited section (and neighbours sharing the edited border). Sections
     // whose light changed further away arrive through onLightChanged.
     const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= (ch.id === MOVING || ch.prev === MOVING ? NEAR_MOVE : NEAR_EDIT);
-    const flowed = flows(ch.prev) && flows(ch.id);
+    const flowed = flows(ch.prev) && flows(ch.id), grew = !near && plant(ch.id) !== 0 && plant(ch.id) === plant(ch.prev);
     const syMin = Math.max(0, ly === 0 ? sy - 1 : sy), syMax = Math.min(SECTIONS_PER_CHUNK - 1, ly === 15 ? sy + 1 : sy);
     for (const x of xs) for (const z of zs) {
       if (!this.meshedColumns.has(chunkKey(x, z))) continue;
       for (let y = syMin; y <= syMax; y++) {
         const k = ChunkRenderer.key(x, y, z);
-        if (flowed) this.soon(k); else if (near) this.urgent.add(k); else this.dirty.add(k);
+        if (grew) { if (!this.dirty.has(k) && !this.waiting.has(k) && !this.grown.has(k)) this.grown.set(k, performance.now()); } else if (flowed) this.soon(k); else if (near) this.urgent.add(k); else this.dirty.add(k);
       }
     }
   }
 
   /** Mesh every pending section synchronously (tests and tools). */
   meshAllNow(): void {
-    for (const k of [...this.urgent, ...this.dirty, ...this.waiting]) this.remeshNow(k);
+    for (const k of [...this.urgent, ...this.dirty, ...this.waiting, ...this.grown.keys()]) this.remeshNow(k);
   }
 
   /** Synchronous remesh on the main thread. */
@@ -242,6 +257,7 @@ export class ChunkRenderer {
     const [cx, sy, cz] = ChunkRenderer.unkey(k);
     this.dirty.delete(k);
     this.waiting.delete(k);
+    this.grown.delete(k);
     this.urgent.delete(k);
     this.inflight.delete(k);
     const version = (this.versions.get(k) ?? 0) + 1;
@@ -261,6 +277,7 @@ export class ChunkRenderer {
     this.updated = began;
     // Where pictures are slow there is more to do for each, or the land would come as slowly as they do.
     const share = Math.max(timeBudgetMs, since * 0.12);
+    for (const [k, t] of this.grown) { if (began - t < GROWN) break; this.grown.delete(k); this.soon(k); }
     for (const k of [...this.urgent]) { this.remeshNow(k); if (performance.now() - began > 8) break; }
     // Enough on its way that the workers do not run dry before the next picture.
     const least = this.pool.size * 4;
@@ -282,6 +299,7 @@ export class ChunkRenderer {
         if (again && this.again.size >= (d > 2 ? mostAgain : mostHere)) continue;
         this.dirty.delete(k);
         this.waiting.delete(k);
+        this.grown.delete(k);
         const [cx, sy, cz] = ChunkRenderer.unkey(k);
         const chunk = this.world.getChunk(cx, cz);
         if (!chunk || !this.meshedColumns.has(chunkKey(cx, cz))) continue;
@@ -400,7 +418,7 @@ export class ChunkRenderer {
   /** Does the mesh of this place show the world as it is now? */
   upToDate(x: number, y: number, z: number): boolean {
     const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16) + SECTION_ZERO, Math.floor(z / 16));
-    return !this.urgent.has(k) && !this.dirty.has(k) && !this.waiting.has(k) && !this.inflight.has(k) && !this.results.some((r) => r.key === k);
+    return !this.urgent.has(k) && !this.dirty.has(k) && !this.waiting.has(k) && !this.grown.has(k) && !this.inflight.has(k) && !this.results.some((r) => r.key === k);
   }
 
   get pendingWork(): number {
@@ -510,6 +528,7 @@ export class ChunkRenderer {
     this.meshedColumns.clear();
     this.dirty.clear();
     this.waiting.clear();
+    this.grown.clear();
     this.urgent.clear();
     this.inflight.clear();
     this.results.length = 0;

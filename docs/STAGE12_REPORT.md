@@ -110,7 +110,19 @@ Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 
 
 ## 8. Known faults and limits
 
-FAULTS
+**Found while testing and put right:**
+
+- A new world could begin on a small desert island without a tree. It now begins well inside a land, as Java's rule asks. 55 worlds were tried: 54 have trees within three pieces of land (48 blocks) of the start. One, seed 73, begins in badlands by the sea without any, as can happen in Java.
+- Companion bots were not up to flooded caves, low ceilings and thick forests: they got stuck, dug under water until they drowned, or swam for minutes. They now go round, keep their breath, and come to your side when they are shut in without air. A tunnel stops when water comes in, and the bot says so.
+- The server needed twice the memory for the block tables (section 7).
+
+**Still so:**
+
+- What sections 2 and 3 name.
+- **Companion bots:** asked for wood, a stone pickaxe and two iron in ERRANDS. Iron took up to seven and a half minutes where the caves are full of water.
+- Pools of sulfur springs freeze over in cold lands.
+- The new arrows and effect pictures were looked at as sheets of pictures, not each in play.
+- What a graphics card has to do is not measured. The free server's settings were tried on the test computer, not on the server itself, since this version is not there yet.
 
 ## 9. Sources and files
 

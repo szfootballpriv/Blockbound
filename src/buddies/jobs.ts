@@ -227,9 +227,9 @@ export class Worker {
     return true;
   }
 
-  /** Fell a tree from the ground up: all of it, and a sapling in its place. */
-  *fell(at: Spot, enough: () => boolean = () => false): Doing {
-    const { me } = this, w = me.world, trunk: Spot[] = [], seen = new Set<string>(), open: Spot[] = [at];
+  /** The trunk of the tree here, or nothing: logs without leaves are somebody's house or hold up a mine, and are let alone. */
+  trunk(at: Spot): Spot[] | null {
+    const w = this.me.world, trunk: Spot[] = [], seen = new Set<string>(), open: Spot[] = [at];
     let leaves = 0;
     while (open.length && trunk.length < 120) {
       const c = open.pop()!;
@@ -241,9 +241,27 @@ export class Worker {
       trunk.push(c);
       for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) open.push({ x: c.x + dx, y: c.y + dy, z: c.z + dz });
     }
-    // Logs without leaves are somebody's house.
-    if (leaves < 3) { for (const t of trunk) this.avoid(t.x, t.y, t.z); return false; }
-    trunk.sort((a, b) => a.y - b.y);
+    if (leaves < 3) { for (const t of trunk) this.avoid(t.x, t.y, t.z); return null; }
+    return trunk.sort((a, b) => a.y - b.y);
+  }
+  /** The nearest tree; `far` to go about looking for one where none is in sight. */
+  *tree(blocks: ReadonlySet<number>, far = false): Doing<Spot | null> {
+    const began = this.me.ticks;
+    for (let turn = 0; turn < 60; turn++) {
+      const s = yield* this.seek(blocks, 5, { r: 90 });
+      if (s) { if (this.trunk(s)) return s; this.avoid(s.x, s.y, s.z); continue; }
+      if (!far) return null;
+      if (this.me.ticks - began > 3000) break;
+      yield* this.explore();
+    }
+    if (far) this.treeless = this.me.ticks + 2400;
+    return null;
+  }
+
+  /** Fell a tree from the ground up: all of it, and a sapling in its place. */
+  *fell(at: Spot, enough: () => boolean = () => false): Doing {
+    const { me } = this, w = me.world, trunk = this.trunk(at);
+    if (!trunk) return false;
     const root = trunk[0], kind = B.getBlock(w.getBlock(root.x, root.y, root.z)).name.replace(/^blockbound:|_log.*$/g, '');
     let got = 0;
     // (Half a small tree is not left standing in the air; the great ones of a dark forest grow into each other, and nobody fells all that for a few logs.)

@@ -89,4 +89,35 @@ describe('occlusion (cave) culling', () => {
     expect(dirty.waiting.size).toBe(0);
     expect(dirty.dirty.size).toBeGreaterThan(0);
   }, 20000);
+
+  it('plants that grow further off are drawn anew together after a while, those close by at once', () => {
+    const w = stoneWorld(3, 100), id = B.blockIdByName;
+    const r = new ChunkRenderer(w, { size: 1, pending: 0, mesh: () => new Promise(() => {}) } as unknown as WorkerPool, { solid: new THREE.MeshBasicMaterial(), opaque: new THREE.MeshBasicMaterial(), water: new THREE.MeshBasicMaterial() });
+    r.radius = 3;
+    for (const x of [8, 40, 42]) w.setBlock(x, 103, 8, id('blockbound:mangrove_propagule_hanging_1'));
+    r.setCenter(0, 0, true);
+    r.cull(8, 105, 8); r.meshAllNow(); r.cull(8, 130, 8); r.cull(8, 105, 8);
+    expect(r.pendingWork).toBe(0);
+    w.setBlock(40, 103, 8, id('blockbound:mangrove_propagule_hanging_2'));
+    w.setBlock(42, 103, 8, id('blockbound:mangrove_propagule_hanging_2'));
+    expect(r.pendingWork).toBe(0);
+    expect(r.upToDate(40, 103, 8)).toBe(false);
+    w.setBlock(8, 103, 8, id('blockbound:mangrove_propagule_hanging_2'));
+    expect(r.pendingWork).toBe(1);
+    r.meshAllNow();
+    expect(r.upToDate(40, 103, 8)).toBe(true);
+    // One that is picked is gone at once, however far.
+    w.setBlock(42, 103, 8, B.AIR);
+    expect(r.pendingWork).toBe(1);
+    r.meshAllNow();
+    // And left alone, the grown one's turn comes by itself.
+    const now = performance.now; let t = now.call(performance);
+    performance.now = () => t;
+    try {
+      w.setBlock(40, 103, 8, id('blockbound:mangrove_propagule_hanging_3'));
+      const inner = r as unknown as { inflight: Set<number> };
+      t += 1000; r.update(); expect(inner.inflight.size).toBe(0);
+      t += 4500; r.update(); expect(inner.inflight.size).toBe(1);
+    } finally { performance.now = now; }
+  }, 20000);
 });
