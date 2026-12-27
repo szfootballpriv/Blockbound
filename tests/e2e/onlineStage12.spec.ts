@@ -1,6 +1,7 @@
 import { expect as slowExpect, test } from '@playwright/test';
 import type { ServerInfo } from '../../src/net/wire';
 import { CURRENT_GENERATOR, OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
+import { biomeById } from '../../src/world/biomes';
 import { onlineApp, WebPlayer, type OnlineApp } from './online';
 
 /** Two players in the new land of a server: block for block the same world for both and as the seed has it, the same cave biome, and a creature of the caves both can see. */
@@ -24,7 +25,7 @@ test('the new land for two', async () => {
   let spot: [number, number, number] | null = null, kind = 0;
   for (let r = 0; r < 60 && !spot; r++) for (let i = -r; i <= r && !spot; i++) for (const [x, z] of [[i, -r], [i, r], [-r, i], [r, i]]) {
     const X = x * 32 + 8, Z = z * 32 + 8, k = gen.land!.below(X, -20, Z);
-    if (k < 60 || gen.land!.below(X + 12, -20, Z) !== k || gen.land!.below(X, -20, Z + 12) !== k || gen.land!.below(X, -28, Z) !== k) continue;
+    if (biomeById(k).category !== 'cave' || gen.land!.below(X + 12, -20, Z) !== k || gen.land!.below(X, -20, Z + 12) !== k || gen.land!.below(X, -28, Z) !== k) continue;
     spot = [X, -24, Z]; kind = k; break;
   }
   expect(spot).not.toBeNull();
