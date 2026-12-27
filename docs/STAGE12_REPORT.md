@@ -119,6 +119,9 @@ Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 
 **Still so:**
 
 - What sections 2 and 3 name.
+- Vines in new mangrove swamps and jungles could hang on nothing and fell off one after another. They now grow only where something holds them. On the seam between two pieces of land one can still come loose (under 3 in 100 in the swamp that was tested).
+- A mangrove swamp kept the computer redrawing whole pieces of land for a single growing plant. Growing plants far off are now drawn together, every five seconds.
+- The page itself holds 50 to 55 MB after travelling, the live version 44 to 49 MB (seed `perf`, render distance 8, after the browser's own sweep). It does not keep growing.
 - **Companion bots:** asked for wood, a stone pickaxe and two iron in ERRANDS. Iron took up to seven and a half minutes where the caves are full of water.
 - Pools of sulfur springs freeze over in cold lands.
 - The new arrows and effect pictures were looked at as sheets of pictures, not each in play.
