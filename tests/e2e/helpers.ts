@@ -104,7 +104,7 @@ export async function standOnFlatGround(page: Page): Promise<{ x: number; y: num
       let ok = true;
       for (let k = 0; k <= 4 && ok; k++) {
         if (w.getHeight(x, z - k) !== h || !solid(x, h - 1, z - k)) ok = false;
-        for (let y = h; y < h + 3; y++) if (w.getBlock(x, y, z - k) !== 0) ok = false;
+        for (let y = h; y < h + 8 /* (no branches within reach overhead) */; y++) if (w.getBlock(x, y, z - k) !== 0) ok = false;
       }
       if (ok) return { x: x + 0.5, y: h, z: z + 0.5 };
     }
