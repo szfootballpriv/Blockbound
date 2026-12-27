@@ -64,7 +64,14 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
     about: 'Everyone starts on an island of their own. The last one up wins.',
     rules: ['Open the chests on your island, then bridge to the middle where the best things are.', 'Falling into the void puts you out.', 'The border closes in and drives everyone together.', 'The last player or team left wins the round.'],
     modes: [{ id: 'solo', name: 'Solo', teams: 8, size: 1 }, { id: 'duos', name: 'Duos', teams: 4, size: 2 }, { id: 'squads', name: '4 v 4', teams: 2, size: 4 }],
-    maps: [{ id: 'blossom', name: 'Blossom', about: 'Cherry trees on stone isles round a shrine.' }, { id: 'foundry', name: 'Foundry', about: 'Copper works, chains and a furnace tower.' }, { id: 'frost', name: 'Frostfall', about: 'Icebergs round a frozen keep.' }],
+    maps: [
+      { id: 'blossom', name: 'Blossom', about: 'Cherry trees and shrines, round a pagoda of three floors.' },
+      { id: 'copperworks', name: 'Copperworks', about: 'Airships at anchor round a copper clock tower.' },
+      { id: 'frostfall', name: 'Frostfall', about: 'Snow houses, spikes of ice, and a palace in the middle.' },
+      { id: 'castaway', name: 'Castaway', about: 'Palms, lighthouses and a big stranded ship.' },
+      { id: 'kingdom', name: 'Kingdom', about: 'Farms and windmills round a castle in the clouds.' },
+      { id: 'glowcap', name: 'Glowcap', about: 'Giant mushrooms that glow at night.' },
+    ],
     rounds: 3, roundChoices: [1, 3, 5],
   },
   parkour_warrior: {

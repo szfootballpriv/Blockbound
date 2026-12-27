@@ -21,7 +21,12 @@ export abstract class LastUp extends MccMatch {
   /** What each of a side has set out for, so that two do not go for the same. */
   readonly goingFor = new Map<Seat, string>();
   /** Where its bots can go. */
-  get land(): Ground { return this.groundOf(this.plan.kill, 128, 4); }
+  get land(): Ground { return this.groundOf(this.floor[0], this.floor[1], 4, false); }
+  /** Between which heights there is something to stand on. */
+  protected readonly floor: readonly [number, number] = [this.plan.kill, 128];
+  /** One bot after the other thinks a long way ahead: the tick of the last who did. */
+  private thinker = -1;
+  mayThink(): boolean { if (this.thinker === this.tick) return false; this.thinker = this.tick; return true; }
   private readonly chestAt = new Set<string>();
   /** The border: how it closes in, and how far out it is before. */
   protected abstract readonly closing_: readonly Closing[];

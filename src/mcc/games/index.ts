@@ -2,13 +2,15 @@ import type { MatchChoice } from '../games';
 import type { MatchHost, MccMatch } from '../match';
 import { BattleBox } from './battleBox';
 import { ParkourTag } from './parkourTag';
+import { SkyBattle } from './skyBattle';
 
 const KINDS: Partial<Record<MatchChoice['game'], new (host: MatchHost, key: string, slot: number, choice: MatchChoice) => MccMatch>> = {
   battle_box: BattleBox,
   parkour_tag: ParkourTag,
+  sky_battle: SkyBattle,
 };
 /** Still being tried out: not to be chosen yet. (The tests take them off.) */
-export const soon = new Set<MatchChoice['game']>(['parkour_tag']);
+export const soon = new Set<MatchChoice['game']>(['sky_battle']);
 /** Is it built already? */
 export const playable = (g: MatchChoice['game']): boolean => !!KINDS[g] && !soon.has(g);
 export function newMatch(host: MatchHost, key: string, slot: number, choice: MatchChoice): MccMatch {

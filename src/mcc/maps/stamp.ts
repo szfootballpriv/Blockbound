@@ -14,6 +14,7 @@ export function turned(block: number, quarters: number): number {
   const name = BLOCKS[block].name, get = (n: string) => blockByName(n)?.id, on = (f: string) => ROUND[(ROUND.indexOf(f as never) + quarters) % 4];
   let out: number | undefined;
   const m = /_(north|east|south|west)(?=_|$)/.exec(name);
+  if (name === 'blockbound:chest' || name.startsWith('blockbound:chest_single')) { const f = on(m?.[1] ?? 'south'); known.set(key, out = get(f === 'south' ? 'blockbound:chest' : `blockbound:chest_single_${f}`) ?? block); return out; }
   if (m) out = get(name.replace(m[0], `_${on(m[1])}`)) ?? get(name.replace(m[0], ''));
   else if (/_[xz]$/.test(name)) out = quarters % 2 ? get(name.replace(/_[xz]$/, name.endsWith('_x') ? '_z' : '_x')) : block;
   else {

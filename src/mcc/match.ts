@@ -215,7 +215,7 @@ export abstract class MccMatch {
   wasPlaced(x: number, y: number, z: number): boolean { const c = this.changedBlocks.get(packed(x, y, z)); return !!c && c.was !== this.server.world.getBlock(x, y, z); }
   /** Where its bots can stand and go. */
   private grounds: Ground | null = null;
-  protected groundOf(low: number, high: number, drop: number): Ground { if (!this.grounds || this.grounds.low !== low) this.grounds = new Ground(this.server.world, low, high, drop); return this.grounds; }
+  protected groundOf(low: number, high: number, drop: number, leaps = true): Ground { if (!this.grounds || this.grounds.low !== low) this.grounds = new Ground(this.server.world, low, high, drop, leaps); return this.grounds; }
   /** The glass before those who wait goes. */
   protected openGates(zone = 'gate'): void {
     const w = this.server.world, glass: [number, number, number, number][] = [];

@@ -1,6 +1,6 @@
 import type { BotClient } from '../../bot/BotClient';
 import { CLIMBABLE, PLAYER_HEIGHT, collectCollisions, tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
-import { AIR, CACTUS, FIRE_AGE, FLUID_KIND, FLUID_LAVA, MAGMA_BLOCK, SLIPPERINESS } from '../../world/blocks';
+import { IS_OPAQUE, AIR, CACTUS, FIRE_AGE, FLUID_KIND, FLUID_LAVA, MAGMA_BLOCK, SLIPPERINESS } from '../../world/blocks';
 import type { World } from '../../world/World';
 
 /**
@@ -37,7 +37,8 @@ export class Ground {
   private columns = new Map<number, Spot[]>();
   private onward = new Map<number, Map<number, Ways>>();
   /** `drop`: the deepest fall anybody ever takes on purpose. */
-  constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6) {}
+  /** `leaps`: does anybody run and jump over gaps here? (Over the void, with blocks at hand, one builds.) */
+  constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6, readonly leaps = true) {}
 
   forget(x: number, z: number): void {
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.columns.delete(column(x + dx, z + dz));
@@ -83,7 +84,7 @@ export class Ground {
       }
       if (!floor && !own && !diag) open.push([dx, dz]);
     }
-    if (s.kind === 'ladder' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
+    if (!this.leaps || s.kind === 'ladder' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
     for (const [dx, dz, d] of LEAPS) for (const t of this.spots(s.x + dx, s.z + dz)) {
       const dh = t.h - h;
       if (t.kind !== 'floor' || dh < -this.drop || d > leapFar(dh)) continue;
@@ -110,7 +111,8 @@ export class Ground {
       const id = w.getBlock(x, y, z);
       if (id === AIR) continue;
       if (CLIMBABLE[id]) { l.push({ x, z, h: y, kind: 'ladder' }); continue; }
-      if (nasty(id)) continue;
+      // (Under another whole block nobody stands.)
+      if (nasty(id) || (IS_OPAQUE[id] && IS_OPAQUE[w.getBlock(x, y + 1, z)])) continue;
       const tops = new Set(collectCollisions(w, { minX: x + 0.4, maxX: x + 0.6, minZ: z + 0.4, maxZ: z + 0.6, minY: y + 0.01, maxY: y + 0.99 }).filter((b) => b.minY >= y - 1e-6).map((b) => b.maxY));
       for (const h of tops) if (this.free(x + 0.5, h, z + 0.5) && !nasty(w.getBlock(x, Math.floor(h + 0.01), z))) l.push({ x, z, h, kind: 'floor' });
     }
@@ -183,7 +185,8 @@ export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: nu
       seen.set(k, m); open.push(c + guess(t) * 1.15, m);
     };
     const w = g.ways(s);
-    for (const e of w.edges) if (e.to.h - s.h >= -o.drop) reach(e.to, e.how, e.cost);
+    // (No jumps off the end of a bridge that is not there yet: there is no room for a run.)
+    for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
     if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
       const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
       if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap' }, 'bridge', 4.5);
@@ -231,6 +234,7 @@ export class Legs {
   private tries = 0;
   private tryFor = '';
   private pause = 0;
+  private hold = 0;
   private wasAt = { x: 0, y: 0, z: 0, tick: 0 };
   /** Is a block to be put down next? */
   get building(): boolean { return this.path[this.at]?.how === 'bridge'; }
@@ -395,7 +399,7 @@ export class Legs {
     const p = me.physics, t = { x: to.x + 0.5, y: to.h, z: to.z + 0.5 }, dx = t.x - from.x - 0.5, dz = t.z - from.z - 0.5, d = Math.hypot(dx, dz), ux = dx / d, uz = dz / d;
     if (this.run) {
       const r = Math.hypot(this.run.x - p.x, this.run.z - p.z);
-      if (r > 0.3 && me.ticks - this.run.since < 40) { this.steer(me, this.run.x, this.run.z, false); return; }
+      if (r > 0.3 && me.ticks - this.run.since < 40) { this.steer(me, this.run.x, this.run.z, false); if (me.ticks < this.hold) me.input.sneak = true; return; }
       this.run = null;
     }
     if (p.onGround && this.lands(me, t)) {
@@ -413,7 +417,8 @@ export class Legs {
     if (!s.onGround || p.horizontalCollision) {
       if (++this.tries > 4) { this.ban(); this.path = []; this.tries = 0; return; }
       this.run = { ...this.runUp(from, ux, uz, this.tries), since: me.ticks };
-      this.steer(me, this.run.x, this.run.z, false);
+      // Holding on to the edge while turning round.
+      this.steer(me, this.run.x, this.run.z, false); me.input.sneak = true; this.hold = me.ticks + 4;
       return;
     }
     this.steer(me, t.x, t.z, true);

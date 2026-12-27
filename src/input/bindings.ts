@@ -32,6 +32,7 @@ export const BINDS = [
   { id: 'command', name: 'Open Command', group: 'Multiplayer', key: 'Slash' },
   { id: 'players', name: 'List Players', group: 'Multiplayer', key: 'Tab' },
   { id: 'waypoints', name: 'Waypoints', group: 'Miscellaneous', key: 'KeyB' },
+  { id: 'hunt', name: 'Parkour Tag: I Hunt', group: 'Miscellaneous', key: 'KeyH' },
   { id: 'clip', name: 'Save Clip', group: 'Miscellaneous', key: 'KeyK' },
   { id: 'fullscreen', name: 'Toggle Fullscreen', group: 'Miscellaneous', key: 'F11' },
   { id: 'debug', name: 'Debug Info', group: 'Miscellaneous', key: 'F3' },

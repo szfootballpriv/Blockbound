@@ -25,7 +25,7 @@ export class MccHud {
   private drew: MccView | null = null;
   private rolls = new Map<string, { from: number; to: number; at: number }>();
   /** How to look at the next player, and how to open the games, in the words of whatever one plays with. */
-  help = { next: 'Click: next player', open: 'E: choose a game' };
+  help = { next: 'Click: next player', open: 'E: choose a game', hunt: 'H' };
   me = 'local';
 
   constructor(parent: HTMLElement) {
@@ -96,7 +96,7 @@ export class MccHud {
   /** Before a round of Parkour Tag: who hunts, and a way to say "I do" without the bell. */
   onHunt: () => void = () => undefined;
   private hunt(h: NonNullable<MatchViewM['hunt']>): string {
-    return `<h3>${h.mine ? 'You are the hunter' : h.by ? `${nameOf(h.by)} hunts for your team` : 'Who hunts for your team?'}</h3>${h.mine || !h.by || /^\[BOT\]/.test(h.by) ? `<button type="button" class="btn small" data-hunt ${h.left > 0 || h.mine ? '' : 'disabled'}>${h.mine ? 'Rather run' : 'I hunt'}</button>` : ''}<i>${h.left > 0 ? `You can hunt ${h.left} more ${h.left === 1 ? 'time' : 'times'}` : 'You have hunted as often as anybody may'}</i>`;
+    return `<h3>${h.mine ? 'You are the hunter' : h.by ? `${nameOf(h.by)} hunts for your team` : 'Who hunts for your team?'}</h3>${h.mine || !h.by || /^\[BOT\]/.test(h.by) ? `<button type="button" class="btn small" data-hunt ${h.left > 0 || h.mine ? '' : 'disabled'}>${this.help.hunt ? `<kbd>${esc(this.help.hunt)}</kbd>` : ''}${h.mine ? 'Rather run' : 'I hunt'}</button>` : ''}<i>${h.left > 0 ? `You can hunt ${h.left} more ${h.left === 1 ? 'time' : 'times'}` : 'You have hunted as often as anybody may'}</i>`;
   }
 
   /** A number that climbs to what it is now. */

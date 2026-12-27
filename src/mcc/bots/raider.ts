@@ -7,6 +7,7 @@ import { ARMOR_SLOTS, getItem } from '../../inventory/items';
 import { enchantLevel } from '../../inventory/enchantments';
 import type { BotLevel } from '../../pvp/kit';
 import { canSeeBox } from '../../server/pvp';
+import { tickPhysics, type PhysicsState } from '../../player/physics';
 import { AIR } from '../../world/blocks';
 import type { LastUp, LootChest } from '../games/lastUp';
 import type { Seat } from '../match';
@@ -72,7 +73,7 @@ export class RaiderBrain implements Player {
     if (this.sort(me, foe)) return;
     if (this.eat(me, foe)) return;
     const here = p.onGround ? this.ground.under(p.x, p.y, p.z) : null;
-    if (here && me.ticks - this.thought >= (this.job ? w.think * 3 : w.think)) { this.thought = me.ticks; this.think(me, here); }
+    if (here && me.ticks - this.thought >= (this.job ? w.think * 3 : w.think) && m.mayThink()) { this.thought = me.ticks; this.think(me, here); }
     const j = this.job;
     if (!j) { if (foe) this.look(me, foe.r.x, foe.r.y + 1.2, foe.r.z); return; }
     if (me.ticks - this.since > 900) { if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); this.job = null; return; }
@@ -84,6 +85,7 @@ export class RaiderBrain implements Player {
       return;
     }
     const to = j.kind === 'chest' ? { x: j.at.x + 0.5, y: j.at.h, z: j.at.z + 0.5 } : j.at, r = this.legs.go(me, to, this.ways(), j.kind === 'chest' ? 0.5 : 1.2);
+    this.brink(me);
     if (r === 'there' && j.kind === 'go') { this.job = null; this.thought = -99; }
     if (r === 'stuck') { this.fails++; if (this.fails > 12) { this.fails = 0; if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); this.job = null; this.span = null; } } else this.fails = 0;
   }
@@ -118,17 +120,71 @@ export class RaiderBrain implements Player {
 
   private fights(me: BotClient, foe: { r: Rival; d: number; sees: boolean } | null): boolean {
     const w = WITS[this.level], p = me.physics, now = me.ticks;
-    if (!foe) { return this.duel > now && now - this.hurtAt < 30 ? (this.fighter.play(me), true) : false; }
+    if (!foe) { return this.duel > now && now - this.hurtAt < 30 ? (this.fight(me), true) : false; }
     const flat = Math.hypot(foe.r.x - p.x, foe.r.z - p.z), level = Math.abs(foe.r.y - p.y) < 3.2, struck = now - this.hurtAt < 40;
     // Out of the border one goes on; everything else waits.
     if (this.match.outside(p.x, p.z, this.match.halfAt(40)) > 0 && flat > 4) return false;
-    if (this.duel > now) { if (flat < 26) { if (flat < w.keen && level) this.duel = Math.max(this.duel, now + 30); if (this.trick(me, foe, flat)) return true; this.fighter.play(me); return true; } this.duel = -1; return false; }
+    if (this.duel > now) { if (flat < 26) { if (flat < w.keen && level) this.duel = Math.max(this.duel, now + 30); if (this.trick(me, foe, flat)) return true; this.fight(me); return true; } this.duel = -1; return false; }
     // On a bridge of its own it goes on unless somebody is right there.
     const close = foe.sees && flat < (this.legs.building ? 4 : w.keen) && level && (flat < 4.5 || this.canGet(me, foe.r));
-    if (close) { this.duel = now + 50; this.stop(me); this.fighter.play(me); return true; }
+    if (close) { this.duel = now + 50; this.stop(me); this.fight(me); return true; }
     // From farther off with a bow, now and then.
-    if (foe.sees && flat < 24 && now % 20 === 0 && this.shots(me) && Math.random() < (struck ? 0.5 : 0.12)) { this.duel = now + 70; this.stop(me); this.fighter.play(me); return true; }
+    if (foe.sees && flat < 24 && now % 20 === 0 && this.shots(me) && Math.random() < (struck ? 0.5 : 0.12)) { this.duel = now + 70; this.stop(me); this.fight(me); return true; }
     return false;
+  }
+  /** Walking somewhere: no step into nothing, whatever the way says. */
+  private brink(me: BotClient): void {
+    const p = me.physics, i = me.input;
+    if (!p.onGround || i.sneak || i.jump || (!i.forward && !i.strafe) || !this.edge(me)) { if (p.onGround) this.held = 0; return; }
+    if (this.lands(me, i.forward, i.strafe, false)) { this.held = 0; return; }
+    i.sneak = true; i.sprint = false;
+    if (++this.held > 12) { this.held = 0; this.legs.reset(); i.forward = i.strafe = 0; }
+  }
+  private held = 0;
+  /** Is there nothing under where it is going? A quick look, before a careful one. */
+  private edge(me: BotClient): boolean {
+    const p = me.physics, i = me.input, w = this.match.server.world, sin = Math.sin(me.yaw), cos = Math.cos(me.yaw), dx = -sin * i.forward - cos * i.strafe, dz = -cos * i.forward + sin * i.strafe, l = Math.hypot(dx, dz) || 1;
+    for (const k of [0, 0.7, 1.4]) { const x = Math.floor(p.x + dx / l * k + p.vx * 2), z = Math.floor(p.z + dz / l * k + p.vz * 2), y = Math.floor(p.y - 0.01); if (w.getBlock(x, y, z) === AIR && w.getBlock(x, y - 1, z) === AIR && w.getBlock(x, y - 2, z) === AIR && w.getBlock(x, y + 1, z) === AIR) return true; }
+    return false;
+  }
+  /** The fight itself, with an eye on the edge: a step or a jump that would end in the void is not made. */
+  private fight(me: BotClient): void {
+    this.fighter.play(me);
+    const p = me.physics, i = me.input;
+    if (!this.edge(me)) return;
+    if (!p.onGround) {
+      // In the air towards nothing, as after a blow: back to where there is ground.
+      if (this.lands(me, i.forward, i.strafe, false)) return;
+      const home = this.shore(me);
+      if (home) { me.yaw = Math.atan2(-(home.x - p.x), -(home.z - p.z)); i.forward = 1; i.strafe = 0; i.sprint = true; i.use = false; }
+      return;
+    }
+    if (i.jump && !this.lands(me, i.forward, i.strafe, true)) i.jump = false;
+    if (i.jump || this.lands(me, i.forward, i.strafe, false)) return;
+    // Along the edge or back from it, holding on with a sneak.
+    i.sneak = true; i.sprint = false;
+    if (this.lands(me, i.forward, 0, false)) i.strafe = 0; else if (this.lands(me, 0, -i.strafe, false)) { i.forward = 0; i.strafe = -i.strafe; } else i.forward = i.strafe = 0;
+  }
+  /** Keep on like this for a little, and there is still ground under the feet, or not far below. */
+  private lands(me: BotClient, forward: number, strafe: number, jump: boolean): boolean {
+    const s: PhysicsState = { ...me.physics }, w = this.match.server.world;
+    for (let n = 0; n < (jump || !s.onGround ? 26 : 7); n++) {
+      tickPhysics(s, { forward: n < 14 ? forward : 0, strafe: n < 14 ? strafe : 0, jump: jump && n === 0, descend: false, sneak: false, sprint: me.input.sprint, sprintOn: me.input.sprint, yaw: me.yaw, speed: me.stats.speed ?? 1 }, w);
+      if (s.onGround && (jump || n > 5 || !me.physics.onGround)) return true;
+    }
+    if (s.onGround) return true;
+    for (let y = Math.floor(s.y); y > s.y - 5; y--) if (w.getBlock(Math.floor(s.x), y, Math.floor(s.z)) !== AIR) return true;
+    return false;
+  }
+  /** The nearest ground one could still come down on. */
+  private shore(me: BotClient): { x: number; z: number } | null {
+    const p = me.physics;
+    let best: { x: number; z: number } | null = null, least = 4.5;
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) for (const s of this.ground.spots(Math.floor(p.x) + dx, Math.floor(p.z) + dz)) {
+      const d = Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z);
+      if (s.kind === 'floor' && s.h < p.y + 0.4 && s.h > p.y - 4 && d < least) { least = d; best = { x: s.x + 0.5, z: s.z + 0.5 }; }
+    }
+    return best;
   }
   private stop(me: BotClient): void { this.legs.reset(); me.input.releaseAll(); }
   private shots(me: BotClient): boolean { const s = me.inventory.slots; return (s.some((o) => /arrow$/.test(bare(o))) && (slotWith(me, 'bow') >= 0 || slotWith(me, 'crossbow') >= 0)) || slotWith(me, 'snowball') >= 0; }
@@ -297,13 +353,19 @@ export class RaiderBrain implements Player {
     const theirs = flood(this.ground, to, 34, 4), g = this.ground;
     const rim = (l: Far) => [...l.values()].filter((o) => o.spot.kind === 'floor' && Math.abs(o.spot.h - Math.round(o.spot.h)) < 0.01 && g.ways(o.spot).open.length);
     const a = rim(mine), b = rim(theirs), pairs: { a: Spot; b: Spot; v: number }[] = [];
+    // The shortest few, kept in order.
+    let last = Infinity;
     for (const p of a) for (const q of b) {
       const dh = q.spot.h - p.spot.h, d = Math.abs(p.spot.x - q.spot.x) + Math.abs(p.spot.z - q.spot.z);
       if (dh > 1 || dh < -3 || d > 46 || d < 2) continue;
-      pairs.push({ a: p.spot, b: q.spot, v: d * 5 + p.far + q.far * 0.8 + (p.spot.x !== q.spot.x && p.spot.z !== q.spot.z ? 3 : 0) + (dh > 0 ? 2 : 0) });
+      const v = d * 5 + p.far + q.far * 0.8 + (p.spot.x !== q.spot.x && p.spot.z !== q.spot.z ? 3 : 0) + (dh > 0 ? 2 : 0);
+      if (v >= last) continue;
+      let i = pairs.length;
+      while (i > 0 && pairs[i - 1].v > v) i--;
+      pairs.splice(i, 0, { a: p.spot, b: q.spot, v });
+      if (pairs.length > 30) { pairs.pop(); last = pairs[29].v; }
     }
-    pairs.sort((p, q) => p.v - q.v);
-    for (const { a: p, b: q } of pairs.slice(0, 60)) for (const first of Math.random() < 0.5 ? ['x', 'z'] : ['z', 'x']) {
+    for (const { a: p, b: q } of pairs) for (const first of Math.random() < 0.5 ? ['x', 'z'] : ['z', 'x']) {
       const cells = this.cells(p, q, first as 'x' | 'z');
       if (cells) { this.span = new Set(cells); this.legs.reset(); this.bridges++; return true; }
     }

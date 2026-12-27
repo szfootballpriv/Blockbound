@@ -523,7 +523,7 @@ export class App {
     const v = this.mcc!.view;
     if (!v) return;
     const next = this.touchMode ? 'Tap: next player' : this.pad.active ? `${this.pad.name('a')}: next player` : 'Click: next player', open = this.touchMode ? 'tap \u22EF to choose a game' : this.pad.active ? `press ${this.pad.name('y')} to choose a game` : `press ${keyName(keyOf(this.settings.keys, 'inventory'))} to choose a game`;
-    this.mccHud.help = { next, open };
+    this.mccHud.help = { next, open, hunt: this.touchMode || this.pad.active ? '' : keyName(keyOf(this.settings.keys, 'hunt')) };
     this.mccHud.update(v, now);
     const m = v.match, own = m?.you, team = own?.team, won = m && own && m.phase === 'done' ? m.results?.find((r) => r.id === g.playerId)?.place === 1 : m?.call.kind === 'draw' ? null : m?.call.kind === 'won';
     if (m && v.at !== 'lobby') this.ui.fight(m.phase === 'count' ? 'countdown' : m.phase === 'play' ? 'fight' : m.phase === 'over' ? 'over' : 'done', m.left, team ? won : null); else this.ui.noFight();
@@ -1168,6 +1168,7 @@ export class App {
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
     if (g.state === 'playing' || (g.link && g.state !== 'dead')) this.clips.frame();
+    if (this.input.consume('hunt') && g.state === 'playing' && this.mcc?.view?.match?.hunt) this.mccHud.onHunt();
     if (this.input.consume('clip')) void this.saveClip();
     if (this.session) {
       const v = this.session.view();
