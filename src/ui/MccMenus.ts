@@ -1,4 +1,4 @@
-import { BOX_KITS, BOX_KIT_NAMES, GAME_IDS, GAMES, TEAMS, TEAM_IDS, cleanChoice, seatsOf, type GameId, type MatchChoice } from '../mcc/games';
+import { GAME_IDS, GAMES, TEAMS, TEAM_IDS, cleanChoice, seatsOf, type GameId, type MatchChoice } from '../mcc/games';
 import { clock, noStats } from '../mcc/stats';
 import type { MccPort } from '../mcc/port';
 import type { Ask, MatchCard, MatchViewM, StatsAnswer } from '../mcc/view';
@@ -27,7 +27,6 @@ export class MccMenus {
   /** Where one is in the minigames: the way to them. */
   port: MccPort | null = null;
   private last: Partial<Record<GameId, MatchChoice>> = {};
-  private kit = 'warrior';
 
   constructor(private menus: Menus, private actions: MccActions, private own: Pick<MccPort, 'stats' | 'records'>) {
     try {
@@ -103,7 +102,6 @@ export class MccMenus {
       { key: 'map', label: 'Map', text: () => g.maps.find((m) => m.id === c.map)?.name ?? 'Random', step: (by) => { c = { ...c, map: next(['random', ...g.maps.map((m) => m.id)], c.map, by) }; }, when: () => g.maps.length > 1 },
       { key: 'rounds', label: 'Rounds', text: () => `${c.rounds}`, step: (by) => { c = { ...c, rounds: next(g.roundChoices, c.rounds, by) }; }, when: () => g.roundChoices.length > 1 },
       { key: 'level', label: 'Bots', text: () => (c.bots ? LEVEL_NAMES[c.level] : 'No bots'), step: (by) => { const all = [...BOT_LEVELS, ...(online ? ['none' as const] : [])], n = next(all, c.bots ? c.level : 'none', by); c = n === 'none' ? { ...c, bots: false } : { ...c, bots: true, level: n }; } },
-      ...(id === 'battle_box' ? [{ key: 'kit', label: 'Kit', text: () => BOX_KIT_NAMES[this.kit as 'warrior'].name, step: (by: number) => { this.kit = next(BOX_KITS, this.kit as 'warrior', by); if (this.port) void this.port.ask({ do: 'kit', kit: this.kit }); } }] : []),
       ...(g.modes.some((m) => m.size > 1) ? [{ key: 'team', label: 'Team', text: () => (team ? TEAMS[team as 'red'].name : 'Any'), step: (by: number) => { const m = g.modes.find((x) => x.id === c.mode)!; team = next(['', ...TEAM_IDS.slice(0, m.teams)], team, by); }, when: () => g.modes.find((x) => x.id === c.mode)!.size > 1 || g.modes.find((x) => x.id === c.mode)!.teams === 2 }] : []),
       ...(online ? [{ key: 'closed', label: 'Who may join', text: () => (c.closed ? 'My party only' : 'Everyone'), step: () => { c = { ...c, closed: !c.closed }; } }] : []),
     ];
@@ -114,7 +112,7 @@ export class MccMenus {
         b.addEventListener('click', (e) => go(e.shiftKey ? -1 : 1));
         b.addEventListener('contextmenu', (e) => { e.preventDefault(); go(-1); });
       }
-      about.textContent = id === 'battle_box' ? `${BOX_KIT_NAMES[this.kit as 'warrior'].name}: ${BOX_KIT_NAMES[this.kit as 'warrior'].about}.` : g.maps.find((m) => m.id === c.map)?.about ?? 'A different map comes up by chance.';
+      about.textContent = g.maps.find((m) => m.id === c.map)?.about ?? 'A different map comes up by chance.';
     };
     draw();
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.home());
@@ -123,13 +121,11 @@ export class MccMenus {
     el.querySelector('[data-action=play]')!.addEventListener('click', () => {
       if (!this.port) { this.actions.enter(c); return; }
       void (async () => {
-        await this.port!.ask({ do: 'kit', kit: this.kit });
         await this.port!.ask({ do: 'team', team });
         if (await this.ask({ do: 'play', choice: c })) this.actions.play();
       })();
     });
   }
-  get kitWish(): string { return this.kit; }
 
   /** After a match: how it went, and once more. */
   result(m: MatchViewM, me: string): void {

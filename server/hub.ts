@@ -7,6 +7,8 @@ import { Directory, readCode, readRules, type Place, type ServerRecord } from '.
 import { clean } from './filter';
 import { Lease } from './lease';
 import { Room, TICK_MS, type RoomHost, type Wire } from './room';
+import { MccBook } from './mccBook';
+import type { Ask } from '../src/mcc/view';
 import { Social } from './social';
 import { Bucket, isPlain, newId, oneOf, refuse, tidy } from './util';
 import { ChunkWorkers } from './workers';
@@ -35,6 +37,9 @@ export interface Session {
 export interface HubOptions {
   /** Open servers at once, and players on all of them. */
   maxRooms?: number;
+  /** Matches and bots of the minigames at once, on one server. */
+  mccMatches?: number;
+  mccBots?: number;
   maxPlayers?: number;
   /** A server with nobody on it closes after this long. */
   idleMs?: number;
@@ -59,6 +64,7 @@ export class Hub {
   readonly directory: Directory;
   readonly social: Social;
   readonly lease: Lease;
+  readonly mccBook: MccBook;
   readonly workers: ChunkWorkers;
   /** One for each account: a second one takes the place of the first. */
   readonly sessions = new Map<string, Session>();
@@ -69,13 +75,14 @@ export class Hub {
   private timer: NodeJS.Timeout | null = null;
   private sweeper: NodeJS.Timeout;
   private down = false;
-  private opts: Required<Omit<HubOptions, 'workers' | 'signupsPerHour'>>;
+  private opts: Required<Omit<HubOptions, 'workers' | 'signupsPerHour' | 'mccMatches' | 'mccBots'>>;
 
   private viewFor(asked: unknown): number { return Math.min(this.opts.farView, Number(asked) || 6); }
 
   constructor(private db: Db, opts: HubOptions = {}) {
     const near = Math.max(LIMITS.view.min, Math.min(10, opts.maxView ?? 10)), far = Math.max(near, Math.min(LIMITS.view.max, opts.farView ?? LIMITS.view.max));
     this.opts = { maxRooms: opts.maxRooms ?? 8, maxPlayers: opts.maxPlayers ?? 60, idleMs: opts.idleMs ?? 60_000, maxView: near, farView: far };
+    Object.assign(Room.mcc, { matches: opts.mccMatches ?? Room.mcc.matches, bots: opts.mccBots ?? Room.mcc.bots });
     this.workers = opts.workers ?? new ChunkWorkers();
     this.accounts = new Accounts(db, { signupsPerHour: opts.signupsPerHour });
     this.directory = new Directory(db, this.accounts, (id) => {
@@ -86,6 +93,7 @@ export class Hub {
       online: (a) => this.sessions.has(a),
       where: (a) => { const on = this.sessions.get(a)?.on; return on ? { id: on.server.id, name: on.server.name } : null; },
     });
+    this.mccBook = new MccBook(db);
     this.lease = new Lease(db, () => {
       console.error('Another server process has taken over the worlds.');
       for (const r of [...this.rooms.values()]) this.drop(r, 'error', 'The server moved elsewhere. Join again.');
@@ -192,9 +200,11 @@ export class Hub {
           ours: (q) => this.lease.check(q),
           ruled: (change) => { const room = this.rooms.get(s.id); if (room) void this.ruled(room, change).catch((e) => console.error('A rule could not be kept:', e)); },
           outOfHearts: (id, name) => void this.outOfHearts(s.id, id, name).catch((e) => console.error('Shutting somebody out failed:', e)),
+          party: (id) => { const m = this.social.party(id)?.members ?? []; return m.includes(id) ? m : [id, ...m]; },
+          outcome: (id, o) => this.mccBook.record(id, o),
           failed: () => { const room = this.rooms.get(s.id); if (room) this.drop(room, 'error', 'The server ran into a problem and closed. What was built has been kept. Try joining again.'); },
         };
-        const room = await Room.open(s.id, s.rules, await this.directory.meta(s), s.rules.mode === 'arena' ? s.rules.arena! : null, this.db, this.workers, host);
+        const room = await Room.open(s.id, s.rules, await this.directory.meta(s), s.rules.mode === 'arena' ? s.rules.arena! : s.rules.mode === 'mcc' ? 'mcc' : null, this.db, this.workers, host);
         room.reach(this.opts.maxView);
         this.rooms.set(s.id, room);
         room.server.commands.house = this.house(room);
@@ -386,6 +396,7 @@ export class Hub {
       this.away(s);
       for (const server of await this.directory.owned(s.account)) { const r = this.rooms.get(server.id); if (r) await this.drop(r, 'stopped', 'The owner of this server is gone.'); }
       await this.directory.forget(s.account);
+      await this.mccBook.forget(s.account.id);
       setTimeout(() => s.close(1000, 'The account is deleted.'), 50);
     }),
     player: async (s, d) => {
@@ -398,6 +409,11 @@ export class Hub {
       if (!s.on) return refuse('bad', 'You are not on a server.');
       s.on.room.layKit(s.account.id, d.layout);
     },
+
+    // The minigames
+    mcc: (s, d) => (s.on ? { why: s.on.room.askMcc(s.account.id, d as unknown as Ask) } : refuse('bad', 'You are not on a server.')),
+    mccStats: async (s, d) => { const a = d.username === undefined ? s.account : await this.accounts.byName(d.username); return this.mccBook.stats(a.id, a.tag); },
+    mccRecords: (_s, d) => this.mccBook.records(d.game, d.map),
 
     // Finding servers
     servers: (_s, d) => this.directory.list(d),
@@ -625,6 +641,8 @@ export class Hub {
     await Promise.all([...this.rooms.values()].map((r) => this.drop(r, 'shutdown', text, true)));
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    await this.mccBook.flush();
+    this.mccBook.stop();
     await this.lease.drop().catch(() => undefined);
     await this.workers.close();
   }

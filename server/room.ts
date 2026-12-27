@@ -18,6 +18,9 @@ import { CHUNK_SIZE, MAX_Y, SIM_DISTANCE, chunkKey, seaLevelOf } from '../src/wo
 import { World } from '../src/world/World';
 import type { Account } from './accounts';
 import { ArenaHost } from './arenaHost';
+import { MccHub } from '../src/mcc/hub';
+import type { Outcome } from '../src/mcc/stats';
+import type { Ask } from '../src/mcc/view';
 import { Turns, type Db, type Sql, type Value } from './db';
 import { RoomChunks } from './roomChunks';
 import { clean } from './filter';
@@ -75,6 +78,10 @@ export interface RoomHost {
   ruled?(change: Partial<Pick<ServerRules, 'pvp' | 'keepInventory' | 'difficulty'>>): void;
   /** Somebody has no hearts left. */
   outOfHearts(account: string, name: string): void;
+  /** Everyone in the party of an account, itself included. */
+  party(account: string): readonly string[];
+  /** A minigame is over for somebody. */
+  outcome(account: string, o: Outcome): void;
   /** The room cannot go on. */
   failed(e: unknown): void;
 }
@@ -121,6 +128,9 @@ export class Room {
   readonly dimensions: Dimensions;
   private readonly levels: Level[];
   private arena: ArenaHost | null = null;
+  mcc: MccHub | null = null;
+  /** So many matches and bots of the minigames at once, and how long others may join before bots do (ticks). */
+  static mcc = { matches: 3, bots: 12, wait: 15 * 20 };
   readonly seats = new Map<string, Seat>();
   /** Players who left since the last save. */
   private away = new Map<string, SavedPlayer>();
@@ -137,7 +147,7 @@ export class Room {
   emptySince = Date.now();
 
   private constructor(
-    readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Map<string, Set<number>>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | null,
+    readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Map<string, Set<number>>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | 'mcc' | null,
   ) {
     this.world = new World(dimensionType(meta.dimension), seaLevelOf(meta.generator));
     this.server = new GameServer(this.world, {
@@ -151,6 +161,7 @@ export class Room {
     this.guard = this.levels[0].guard;
     if (meta.spawn) this.server.spawn = { ...meta.spawn };
     for (const l of this.levels) l.server.record = (p, what, message) => {
+      if (setup === 'mcc') return; // (its own book is kept of that)
       const t = this.seats.get(p.id)?.account.totals;
       if (what === 'death' && this.server.gamerules.get('show_death_messages')) this.host.system(message!, 'death');
       if (!t) return;
@@ -173,7 +184,10 @@ export class Room {
     commands.rules.heard.push((name, on) => { if (!this.ruling && (name === 'pvp' || name === 'keep_inventory')) this.host.ruled?.(name === 'pvp' ? { pvp: !!on } : { keepInventory: !!on }); });
     this.server.onDifficulty = (difficulty) => { if (!this.ruling) this.host.ruled?.({ difficulty }); };
     this.server.spawnMoved = () => { this.meta.spawn = { ...this.server.spawn }; this.groundKnown = true; this.spawnKept = false; };
-    if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
+    if (setup === 'mcc') this.mcc = new MccHub(this.server, {
+      ...Room.mcc, chunks: this.chunks, party: (id) => this.host.party(id), outcome: (id, o) => this.host.outcome(id, o),
+      view: (id, view) => this.host.notice(id, { n: 'mcc', view }), say: (id, text) => this.host.notice(id, { n: 'system', text, kind: 'info' }),
+    }); else if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
     this.applyRules(rules);
   }
 
@@ -209,7 +223,7 @@ export class Room {
     to.chunks.add(p.id, x, z, this.viewOf(s.view), { chunk: (b) => s.wire.bytes(b), ready: () => s.wire.waiting() < BUSY_BYTES });
   }
 
-  static async open(id: string, rules: ServerRules, meta: WorldMeta, setup: MatchSetup | null, db: Db, workers: ChunkWorkers, host: RoomHost): Promise<Room> {
+  static async open(id: string, rules: ServerRules, meta: WorldMeta, setup: MatchSetup | 'mcc' | null, db: Db, workers: ChunkWorkers, host: RoomHost): Promise<Room> {
     const saved = new Map<string, Set<number>>();
     const put = (d: string, cx: number, cz: number) => { let s = saved.get(d); if (!s) saved.set(d, s = new Set()); s.add(chunkKey(cx, cz)); };
     if (!setup) {
@@ -233,7 +247,7 @@ export class Room {
   private groundKnown = true;
   private unsettled(): this { this.groundKnown = false; return this; }
 
-  get persistent(): boolean { return !this.arena; }
+  get persistent(): boolean { return !this.arena && !this.mcc; }
   get online(): number { let n = 0; for (const s of this.seats.values()) if (s.p) n++; return n; }
 
   private crowd(server: GameServer, p: ServerPlayer): number {
@@ -283,7 +297,7 @@ export class Room {
       if (this.hearts.get(id) === 0 && set !== 'spectator') this.hearts.delete(id);
       if (this.rules.mode === 'lifesteal') stats.hearts = this.hearts.get(id) ?? HEARTS;
       if (saved) { inventory.load(saved.inventory); stats.load(saved.stats); }
-      const { mode: first } = this.server.commands, begins = !saved && first && first !== this.baseMode && !this.arena ? first : undefined, mode: GameMode = set ?? begins ?? this.baseMode;
+      const { mode: first } = this.server.commands, begins = !saved && first && first !== this.baseMode && this.persistent ? first : undefined, mode: GameMode = set ?? begins ?? this.baseMode;
       const p = createServerPlayer({
         id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, rank: m.rank ?? 0, tags: saved?.tags, inventory, stats,
         send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
@@ -296,6 +310,7 @@ export class Room {
       this.server.commands.greet(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
+      this.mcc?.joined(p);
       this.clip(id);
       if (this.bound(id) > 0) this.host.notice(id, { n: 'combat', seconds: this.bound(id), foe: this.fights.get(id)!.foe });
       return { dimension: p.dimension, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
@@ -311,6 +326,12 @@ export class Room {
     if (this.seats.get(id)?.p) this.arena!.layout(id, cleanLayout(layout));
   }
 
+  /** Something a player asks of the minigames: why not, or null when it is done. */
+  askMcc(id: string, a: Ask): string | null {
+    if (!this.mcc) return refuse('bad', 'There are no minigames on this server.');
+    return this.seats.get(id)?.p ? this.mcc.ask(id, a) : 'You are not here yet.';
+  }
+
   /** Is this the seat somebody has (and not one they had before)? */
   leave(id: string, back = false): void {
     const s = this.seats.get(id);
@@ -322,6 +343,7 @@ export class Room {
     if (s.p) {
       this.countTime(s);
       this.arena?.left(id);
+      this.mcc?.left(s.p);
       // First out of whatever they were in the middle of (menus give back what lies in them), then what they have is noted.
       const level = this.levelOf(id);
       level.server.closeMenu(s.p, false);
@@ -385,12 +407,12 @@ export class Room {
       server.hardcore = r.mode === 'hardcore';
     }
     const { commands } = this.server;
-    this.server.pvp = r.pvp || r.mode === 'arena';
+    this.server.pvp = r.pvp || r.mode === 'arena' || r.mode === 'mcc';
     this.server.keepInventory = r.keepInventory;
     this.server.maces.most = r.maces ?? Infinity;
     commands.reach = r.commands ?? {};
-    commands.allowBlocks(r.commandBlocks !== false && r.mode !== 'arena');
-    if (this.arena) return;
+    commands.allowBlocks(r.commandBlocks !== false && r.mode !== 'arena' && r.mode !== 'mcc');
+    if (r.mode === 'arena' || r.mode === 'mcc') return;
     for (const l of this.levels) l.server.difficultyLocked = false;
     this.server.setDifficulty(r.difficulty);
     // For good in Hardcore, as in vanilla; elsewhere operators may change it while they play.
@@ -407,7 +429,7 @@ export class Room {
 
   /** Give a player a mode of their own; the server's own mode takes it back. */
   setMode(id: string, mode: GameMode): void {
-    if (this.arena) refuse('denied', 'Arena servers have no other modes.');
+    if (!this.persistent) refuse('denied', 'Arena and minigame servers have no other modes.');
     const p = this.seats.get(id)?.p;
     if (p) this.given(p, mode);
     if (p) this.levelOf(id).server.setGameMode(p, mode);
@@ -450,7 +472,7 @@ export class Room {
   /** Two players hurt each other: neither leaves for a while. */
   private fight(p: ServerPlayer, by: { id: string; name: string }): void {
     const other = this.seats.get(by.id)?.p;
-    if (this.arena || !other || other === p || p.stats.dead) return;
+    if (!this.persistent || !other || other === p || p.stats.dead) return;
     if (this.rules.elytraCombat === false) for (const [a, b] of [[p, other], [other, p]]) {
       if (!mortal(a.gameMode) || a.stats.dead) continue;
       if (!this.clipped.has(a.id) && carries(a.inventory.armor[1])) this.host.notice(a.id, { n: 'system', text: `No elytra in combat, nor for ${WINGS_SECONDS} seconds after it.`, kind: 'warn' });
@@ -626,6 +648,7 @@ export class Room {
       if (playing) {
         this.dimensions.tick();
         this.arena?.tick();
+        this.mcc?.tick();
         if (this.fights.size) this.watchFights();
         if (this.clipped.size) this.watchWings();
         for (const s of this.seats.values()) {

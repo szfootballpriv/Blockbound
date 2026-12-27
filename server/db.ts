@@ -50,6 +50,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, pair TEXT NOT NULL, from_account TEXT NOT NULL, to_account TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS messages_pair ON messages (pair, at)`,
   `CREATE INDEX IF NOT EXISTS messages_to ON messages (to_account, seen)`,
+  // The minigames: what everyone reached, their last matches, and the best times on each map (named "game:map").
+  `CREATE TABLE IF NOT EXISTS mcc_stats (account TEXT NOT NULL, game TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (account, game))`,
+  `CREATE TABLE IF NOT EXISTS mcc_past (id TEXT NOT NULL, account TEXT NOT NULL, at REAL NOT NULL, data TEXT NOT NULL, PRIMARY KEY (id, account))`,
+  `CREATE INDEX IF NOT EXISTS mcc_past_account ON mcc_past (account, at)`,
+  `CREATE TABLE IF NOT EXISTS mcc_best (map TEXT NOT NULL, account TEXT NOT NULL, ticks INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (map, account))`,
+  `CREATE INDEX IF NOT EXISTS mcc_best_map ON mcc_best (map, ticks)`,
   `CREATE TABLE IF NOT EXISTS lease (k INTEGER PRIMARY KEY, holder TEXT NOT NULL, ends REAL NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, by_account TEXT NOT NULL, about TEXT NOT NULL, server TEXT, reason TEXT NOT NULL, context TEXT NOT NULL, at REAL NOT NULL, handled INTEGER NOT NULL DEFAULT 0)`,
 ];

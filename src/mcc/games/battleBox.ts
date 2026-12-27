@@ -1,7 +1,9 @@
 import type { Player } from '../../bot/BotClient';
-import type { Inventory } from '../../inventory/Inventory';
+import type { Inventory, ItemStack } from '../../inventory/Inventory';
+import type { ServerPlayer } from '../../server/GameServer';
 import { AIR, blockByName } from '../../world/blocks';
-import { TEAMS, TEAM_IDS, type TeamId } from '../games';
+import { BOX_KITS, BOX_KIT_NAMES, TEAMS, TEAM_IDS, type BoxKit, type TeamId } from '../games';
+import { boxKit, boxKitShown, spread } from '../boxKits';
 import { MccMatch, dress, stack, type Seat } from '../match';
 import type { MatchViewM } from '../view';
 import { BoxBrain } from '../bots/boxBrain';
@@ -10,39 +12,145 @@ const woolIds = new Map<TeamId, number>(), colourOf = new Map<number, TeamId>();
 for (const t of TEAM_IDS) { const id = blockByName(`blockbound:${TEAMS[t].wool}`)!.id; woolIds.set(t, id); colourOf.set(id, t); }
 export const woolOf = (t: TeamId): number => woolIds.get(t)!;
 
-/** Two sides, nine blocks of wool: the first to have all nine in its colour, or whoever is left. */
+/** So long a side has to take its kits: before the first round, and before the others. */
+const FIRST_PICK = 16 * 20, PICK = 11 * 20;
+/** Once everybody has one it goes on after this. */
+const PICKED = 5 * 20;
+/**
+ * Two sides and nine blocks of wool, as MCC plays it. Before each round a
+ * side is in its room and takes its kits off the wall, one of each; then
+ * 3, 2, 1 and the glass is gone. Whoever dies is out. The round belongs to
+ * the side that makes all nine its own, or has more of them after a minute;
+ * a side that has put all others out still has to do that.
+ */
 export class BattleBox extends MccMatch {
   get roundTicks(): number { return 60 * 20; }
+  protected override get countTicks(): number { return this.round === 1 ? FIRST_PICK : PICK; }
+  /** Nobody is held still: they walk about their room. */
+  override get holds(): boolean { return false; }
   /** The nine places, as [x, y, z] in the world. */
   square: [number, number, number][] = [];
   private held: Record<string, number> = {};
+  /** Who has which kit this round, and how many things that came to. */
+  private readonly kits = new Map<Seat, { kit: BoxKit; things: number }>();
 
   protected override onRound(): void {
     const [c] = this.marks('goal'), x = Math.floor(c.x), z = Math.floor(c.z);
     this.square = [];
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.square.push([x + dx, c.y, z + dz]);
     this.count();
+    // What one had is there again; whoever is gone has left theirs on the wall.
+    for (const s of [...this.kits.keys()]) if (s.quit) this.kits.delete(s);
+    for (const m of this.stands()) this.show(m.team, m.kit);
   }
-  /** Which end a side has: they swap every round. */
-  end(t: TeamId): number { return (this.sidesOf().indexOf(t) + this.round) % 2; }
+  /** Which end a side has: each its own colour. */
+  end(t: TeamId): number { return this.sidesOf().indexOf(t); }
   sidesOf(): TeamId[] { return TEAM_IDS.slice(0, 2); }
 
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
-    const at = this.marks('start').filter((m) => m.of === this.end(s.team)), i = this.inIt.filter((o) => o.team === s.team).indexOf(s), m = at[i % at.length];
+    const at = this.marks(this.phase === 'play' ? 'line' : 'start').filter((m) => m.of === this.end(s.team)), i = this.inIt.filter((o) => o.team === s.team).indexOf(s), m = at[i % at.length];
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
   protected equip(s: Seat, inv: Inventory): void {
     dress(inv, s.team);
-    const wool = (n: number) => stack(TEAMS[s.team].wool, n), a = inv.slots;
-    if (s.kit === 'warrior') { a[0] = stack('iron_sword'); a[1] = stack('shears'); a[2] = wool(32); a[3] = stack('bow'); a[9] = stack('arrow', 6); inv.offhand = stack('shield'); }
-    else if (s.kit === 'archer') { a[0] = stack('stone_sword'); a[1] = stack('shears'); a[2] = wool(32); a[3] = stack('bow', 1, { ench: { punch: 1 } }); a[9] = stack('arrow', 16); }
-    else if (s.kit === 'medic') { a[0] = stack('stone_sword'); a[1] = stack('shears'); a[2] = wool(32); a[3] = stack('bow'); a[4] = stack('splash_healing_potion'); a[5] = stack('splash_healing_potion'); a[6] = stack('splash_healing_potion'); a[9] = stack('arrow', 6); }
-    else { a[0] = stack('stone_axe'); a[1] = stack('shears', 1, { ench: { efficiency: 3 } }); a[2] = wool(64); a[3] = stack('bow'); a[9] = stack('arrow', 6); }
+    const k = this.kits.get(s);
+    if (!k) return;
+    // Boots, a weapon, shears, wool without end, something to shoot with, and what the kit has besides.
+    const { weapon, ranged, things: more } = boxKit(this.map, k.kit), all = [...ranged, ...more], bag = (o: ItemStack) => /arrow$/.test(o.item);
+    inv.slots[0] = weapon; inv.slots[1] = stack('shears'); inv.slots[2] = stack(TEAMS[s.team].wool, 64);
+    let at = 3, below = 9;
+    for (const o of spread(all.filter((q) => !bag(q)))) if (/_chestplate$/.test(o.item)) inv.armor[1] = o; else inv.slots[at++] = o;
+    for (const o of all.filter(bag)) { const same = inv.slots.find((q, i) => i >= 9 && q?.item === o.item); if (same) same.count += o.count; else inv.slots[below++] = o; }
+    k.things = things(inv);
   }
 
-  private inSquare(x: number, y: number, z: number): boolean { return this.square.some((q) => q[0] === x && q[1] === y && q[2] === z); }
-  override mayBreak(x: number, y: number, z: number): boolean { return this.inSquare(x, y, z) || this.wasPlaced(x, y, z); }
-  override mayPlace(x: number, y: number, z: number): boolean { return this.inZone('build', x, y, z); }
+  // --- The kits on the wall ------------------------------------------------------------
+
+  /** Every kit of every side, and where it hangs. */
+  stands(): { team: TeamId; kit: BoxKit; x: number; y: number; z: number; yaw: number }[] {
+    return this.marks('kit').map((m) => ({ team: this.sidesOf()[m.of!], kit: m.tag as BoxKit, x: m.x, y: m.y, z: m.z, yaw: m.of ? 0 : Math.PI }));
+  }
+  kitOf(s: Seat): BoxKit | undefined { return this.kits.get(s)?.kit; }
+  holder(team: TeamId, kit: BoxKit): Seat | undefined { return [...this.kits].find(([s, k]) => s.team === team && !s.quit && k.kit === kit)?.[0]; }
+  /** Still on the wall. */
+  free(team: TeamId): BoxKit[] { return BOX_KITS.filter((k) => !this.holder(team, k)); }
+  /** Has everyone of a side who is a real player got theirs? Bots let them go first. */
+  served(team: TeamId): boolean { return !this.inIt.some((s) => s.team === team && !s.bot && s.away === null && !this.kits.has(s)); }
+
+  /** What lies on the shelf of a kit, and the words over it. */
+  private show(team: TeamId, kit: BoxKit): void {
+    const m = this.stands().find((o) => o.team === team && o.kit === kit), by = this.holder(team, kit), all = this.server.blockEntities;
+    if (!m) return;
+    const x = Math.floor(m.x), z = Math.floor(m.z), shelf = all.keptAt(x, m.y, z), sign = all.keptAt(x, m.y + 1, z);
+    if (shelf?.data.kind === 'shelf') {
+      const { weapon, ranged } = boxKit(this.map, kit), own = boxKitShown(this.map, kit).filter((o) => o.item !== weapon.item);
+      shelf.data.items = by ? [null, null, null] : [weapon, ...own, ...ranged].slice(0, 3).map((o) => ({ ...o, count: 1 }));
+      all.changed(shelf);
+    }
+    if (sign?.data.kind === 'sign') {
+      sign.data = { kind: 'sign', waxed: true, front: { lines: ['', BOX_KIT_NAMES[kit].name, by ? by.name.replace('[BOT] ', '') : 'Free', ''], colour: by ? 'gray' : 'white', glow: true }, back: { lines: ['', '', '', ''] } };
+      all.changed(sign);
+    }
+  }
+
+  override chooseKit(s: Seat, kit: BoxKit): string | null {
+    if (this.phase !== 'count') return this.phase === 'play' ? 'Kits are chosen before the round.' : null;
+    const p = this.body(s), had = this.kits.get(s), other = this.holder(s.team, kit);
+    if (!p || other === s) return null;
+    if (other && (!other.bot || s.bot)) return `${other.name} has that kit.`;
+    if (had && things(p.inventory) !== had.things) return 'You have used some of your kit already.';
+    this.kits.delete(s);
+    // A bot gives way, and takes what the other one had or another one that is free.
+    if (other) { this.kits.delete(other); if (had) this.give(other, had.kit); }
+    this.give(s, kit);
+    if (had && !this.holder(s.team, had.kit)) this.show(s.team, had.kit);
+    if (this.timer > PICKED && this.inIt.every((o) => this.kits.has(o) || (o.bot && this.served(o.team)) || o.away !== null)) this.timer = PICKED;
+    this.host.changed();
+    return null;
+  }
+  private give(s: Seat, kit: BoxKit): void {
+    this.kits.set(s, { kit, things: 0 });
+    s.kit = kit;
+    this.show(s.team, kit);
+    const p = this.body(s);
+    if (!p) return;
+    this.empty(p);
+    this.equip(s, p.inventory);
+    this.server.markInv(p);
+    this.server.sound('item.armor.equip_leather', p.x, p.y + 1, p.z, 1, 1);
+  }
+  private empty(p: ServerPlayer): void { p.inventory.load({ slots: [], selected: p.inventory.selected, cursor: null }); }
+
+  /** A kit is taken with a click on it. */
+  override clicked(s: Seat, x: number, y: number, z: number): boolean {
+    if (this.phase !== 'count' || !s.up) return false;
+    const m = this.stands().find((o) => o.team === s.team && Math.floor(o.x) === x && Math.abs(o.y - y) <= 1 && Math.abs(Math.floor(o.z) - z) <= 1);
+    if (!m) return false;
+    const why = this.chooseKit(s, m.kit);
+    if (why && !s.bot) this.sayTo(s, 'info', '', why);
+    return true;
+  }
+  /** In their room they can eat and drink. Nobody throws anything away: there is wool without end. */
+  override acts(s: Seat, what: string): boolean { return what === 'drop' ? false : super.acts(s, what) || (this.phase === 'count' && s.up && (what === 'useItem' || what === 'startUse' || what === 'placeBlock')); }
+
+  protected override onCount(): void {
+    // Whoever has none when the count begins gets one of those left.
+    if (this.timer === 60) for (const s of this.inIt) if (!this.kits.has(s) && this.body(s)) { const f = this.free(s.team); this.give(s, f[Math.floor(this.rand() * f.length)] ?? 'scrapper'); }
+  }
+  protected override opening(): [string, string] { return ['Choose your kit', this.round === 1 ? 'Click one on the wall: one of each for a side' : `Round ${this.round}`]; }
+
+  protected override onPlay(): void {
+    const w = this.server.world, glass: [number, number, number, number][] = [];
+    for (const q of this.zones('gate')) for (let y = q.y0; y <= q.y1; y++) for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) { const id = w.getBlock(x, y, z); if (id !== AIR) glass.push([x, y, z, id]); }
+    for (const [x, y, z, id] of glass) { this.server.setQuietly(x, y, z, AIR); if ((x + y) % 2 === 0) this.server.breakFx(x, y, z, id); }
+    for (const m of this.marks('potion')) this.server.entities.spawnItem(m.x, m.y + 0.1, m.z, stack('splash_healing_potion'), [0, 0, 0], 0);
+  }
+
+  /** Has nobody taken the potion of this side yet? */
+  potionThere(x: number, z: number): boolean { return [...this.server.entities.all()].some((e) => e.kind === 'item' && Math.hypot(e.x - x, e.z - z) < 1); }
+
+  // --- The wool ------------------------------------------------------------------------
+
 
   private count(): void {
     const w = this.server.world;
@@ -55,19 +163,34 @@ export class BattleBox extends MccMatch {
   protected override onTick(): void {
     const before = JSON.stringify(this.held);
     this.count();
+    // Nobody runs out of wool.
+    for (const s of this.inIt) { const p = s.up ? this.body(s) : undefined, w = p?.inventory.slots.find((o) => o?.item === `blockbound:${TEAMS[s.team].wool}`); if (p && w && w.count < 64) { w.count = 64; this.server.markInv(p); } }
     if (JSON.stringify(this.held) !== before) this.host.changed();
     for (const t of this.sidesOf()) if (this.held[t] === 9) { this.tell(`${TEAMS[t].name} filled the middle`); this.endRound([t]); return; }
   }
-  /** Time: whoever holds more of the square, then whoever has more people left. */
+  /** Nobody left at all: what lies there decides. One side left: they still have the wool to do. */
+  protected override onOut(): void { const left = this.sidesUp(); if (!left.length) this.onTime(); else if (left.length === 1 && !this.inIt.some((s) => s.team !== left[0])) this.endRound(left); }
+  /** Time: whoever holds more of the square. */
   protected onTime(): void {
-    const [a, b] = this.sidesOf(), n = (t: TeamId) => (this.held[t] ?? 0) * 100 + this.inIt.filter((s) => s.team === t && s.up).length;
+    const [a, b] = this.sidesOf(), n = (t: TeamId) => this.held[t] ?? 0;
     this.endRound(n(a) === n(b) ? [] : [n(a) > n(b) ? a : b]);
   }
   /** First to more than half. */
-  protected override decided(): boolean { const need = Math.floor(this.rounds / 2) + 1, [a, b] = this.sidesOf().map((t) => this.sideScore(t)); return Math.max(a, b) >= need; }
+  protected override decided(): boolean { const need = Math.floor(this.rounds / 2) + 1, [a, b] = this.sidesOf().map((t) => this.sideScore(t)); return Math.max(a, b) >= need || new Set(this.inIt.map((s) => s.team)).size < 2; }
   protected override rank(a: Seat, b: Seat): number { return b.score - a.score || b.kills - a.kills || a.deaths - b.deaths; }
 
-  task(s: Seat | undefined): string { return s && !s.up ? 'You are out until the next round' : s ? `Fill the middle with ${TEAMS[s.team].name.toLowerCase()} wool` : 'Fill the middle with wool'; }
-  protected override extra(): Partial<MatchViewM> { return this.square.length ? { square: this.square.map((_, i) => this.standsOn(i)) } : {}; }
+  task(s: Seat | undefined): string {
+    if (!s) return 'Fill the middle with wool';
+    if (this.phase === 'count') return this.kits.has(s) ? 'The glass goes on 3, 2, 1' : 'Click a kit on the wall';
+    return s.up ? `Fill the middle with ${TEAMS[s.team].name.toLowerCase()} wool` : 'You are out until the next round';
+  }
+  protected override note(s: Seat): string | undefined { const k = this.kitOf(s); return k && BOX_KIT_NAMES[k].name; }
+  protected override extra(s: Seat | undefined): Partial<MatchViewM> {
+    return {
+      ...(this.square.length ? { square: this.square.map((_, i) => this.standsOn(i)) } : {}),
+      ...(this.phase === 'count' && s ? { kits: BOX_KITS.map((kit) => { const by = this.holder(s.team, kit); return { kit, ...(by ? { by: by.name, ...(by === s ? { mine: true as const } : {}) } : {}) }; }) } : {}),
+    };
+  }
   brain(s: Seat): Player { return new BoxBrain(this, s, this.choice.level); }
 }
+const things = (inv: Inventory): number => [...inv.slots, inv.offhand, inv.cursor].reduce((n, s) => n + (s?.count ?? 0), 0);

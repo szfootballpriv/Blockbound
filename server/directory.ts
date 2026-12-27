@@ -5,6 +5,7 @@ import { BORDER, MOST_MACES, LIMITS, SERVER_MODES, type MemberInfo, type Role, t
 import { ARENA_NAMES } from '../src/pvp/arena';
 import { cleanSetup } from '../src/pvp/kit';
 import { arenaMeta } from '../src/pvp/PvpSession';
+import { mccMeta } from '../src/mcc/MccSession';
 import { SAVE_VERSION, type WorldMeta } from '../src/save/WorldStorage';
 import { CURRENT_GENERATOR } from '../src/world/gen/TerrainGenerator';
 import { FLAT, isFlat } from '../src/world/constants';
@@ -38,18 +39,22 @@ const DEFAULT_RULES: ServerRules = { mode: 'survival', difficulty: 'normal', pvp
 /** What a world is made from, as its owner may see it. */
 const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'flat'> => ({ seed: m.seedText, ...(isFlat(m.generator) ? { flat: true as const } : {}) });
 
+/** Servers whose world is made for fights or games, and never kept. */
+const made = (m: ServerRules['mode']): boolean => m === 'arena' || m === 'mcc';
+const kindOf = (m: ServerRules['mode']): string => (made(m) ? m : 'world');
+
 export function readRules(d: unknown, base: ServerRules = DEFAULT_RULES): ServerRules {
   const o = isPlain(d) ? d : {}, mode = oneOf(o.mode, SERVER_MODES, base.mode);
   const border = o.border === undefined ? base.border : Number.isFinite(o.border) && (o.border as number) > 0 ? Math.max(BORDER.min, Math.min(BORDER.max, Math.floor(o.border as number))) : undefined;
   const maces = o.maces === undefined ? base.maces : Number.isFinite(o.maces) && (o.maces as number) > 0 ? Math.min(MOST_MACES, Math.max(1, Math.floor(o.maces as number))) : undefined;
-  const combatLog = mode !== 'arena' && (typeof o.combatLog === 'boolean' ? o.combatLog : base.combatLog);
+  const combatLog = !made(mode) && (typeof o.combatLog === 'boolean' ? o.combatLog : base.combatLog);
   const elytraCombat = typeof o.elytraCombat === 'boolean' ? o.elytraCombat : base.elytraCombat;
   const commands = isPlain(o.commands) ? Object.fromEntries(Object.entries(o.commands).filter(([k, v]) => COMMAND_NAMES.includes(k) && REACHES.includes(v as Reach) && !(v === 'everyone' && HOUSE.has(k))).sort(([p], [q]) => (p < q ? -1 : 1))) as ServerRules['commands'] : base.commands;
   const commandBlocks = typeof o.commandBlocks === 'boolean' ? o.commandBlocks : base.commandBlocks;
   return {
     mode, difficulty: mode === 'hardcore' ? 'hard' : oneOf<Difficulty>(o.difficulty, DIFFICULTIES, base.difficulty),
     pvp: mode === 'lifesteal' || (typeof o.pvp === 'boolean' ? o.pvp : base.pvp), keepInventory: typeof o.keepInventory === 'boolean' ? o.keepInventory : base.keepInventory,
-    ...(border && mode !== 'arena' ? { border } : {}), ...(combatLog ? { combatLog } : {}), ...(elytraCombat === false && mode !== 'arena' ? { elytraCombat } : {}), ...(maces && mode !== 'arena' ? { maces } : {}),
+    ...(border && !made(mode) ? { border } : {}), ...(combatLog ? { combatLog } : {}), ...(elytraCombat === false && !made(mode) ? { elytraCombat } : {}), ...(maces && !made(mode) ? { maces } : {}),
     ...(commands && Object.keys(commands).length ? { commands } : {}), ...(commandBlocks === false ? { commandBlocks } : {}),
     ...(mode === 'arena' ? { arena: cleanSetup(o.arena ?? base.arena) } : {}),
   };
@@ -118,7 +123,7 @@ export class Directory {
   /** What `place` lets someone see of a server. */
   async info(s: ServerRecord, place: Place | null = null): Promise<ServerInfo> {
     const live = this.live(s.id), owner = await this.accounts.byId(s.owner);
-    const world = s.rules.mode === 'arena' ? ARENA_NAMES[s.rules.arena!.arena] : (await this.db.one<{ name: string }>('SELECT name FROM worlds WHERE id = ?', s.world))?.name ?? '';
+    const world = s.rules.mode === 'mcc' ? 'Seven minigames' : s.rules.mode === 'arena' ? ARENA_NAMES[s.rules.arena!.arena] : (await this.db.one<{ name: string }>('SELECT name FROM worlds WHERE id = ?', s.world))?.name ?? '';
     const role = place?.role === 'owner' || place?.role === 'admin' || place?.role === 'member' ? place.role : undefined;
     return {
       id: s.id, name: s.name, description: s.description, owner: owner?.tag ?? '', visibility: s.visibility, password: !!s.pass, online: live.online, capacity: s.capacity, world, rules: s.rules, state: this.state(s), created: s.created,
@@ -181,7 +186,7 @@ export class Directory {
       if (mine.length >= LIMITS.servers) refuse('limit', `You can have ${LIMITS.servers} servers at most. Delete one first.`);
       const { name, name_key } = await this.readName(d.name), description = this.readText(d.description, LIMITS.serverDescription, 'description');
       const rules = readRules(d.rules), pass = await this.readPass(d.password, null), visibility = oneOf(d.visibility, ['private', 'public'] as const, 'private');
-      const world = rules.mode === 'arena' ? '' : await this.worldFor(a, d, rules), id = serverCode(), now = Date.now();
+      const world = made(rules.mode) ? '' : await this.worldFor(a, d, rules), id = serverCode(), now = Date.now();
       await this.db.run('INSERT INTO servers (id, owner, world, name, name_key, description, visibility, pass, capacity, rules, stopped, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)',
         id, a.id, world, name, name_key, description, visibility, pass, this.readCapacity(d.capacity, LIMITS.capacity.usual), JSON.stringify(rules), now);
       return this.byId(id);
@@ -213,7 +218,7 @@ export class Directory {
       const { name, name_key } = d.name === undefined ? { name: s.name, name_key: nameKey(s.name) } : await this.readName(d.name, s.id);
       const description = d.description === undefined ? s.description : this.readText(d.description, LIMITS.serverDescription, 'description'), rules = readRules(d.rules, s.rules);
       // A world stays a world, and an arena an arena: they are different things underneath.
-      if ((rules.mode === 'arena') !== (s.rules.mode === 'arena')) refuse('bad', 'Arena servers cannot become world servers, or the other way about. Make a new server.');
+      if (kindOf(rules.mode) !== kindOf(s.rules.mode)) refuse('bad', 'Arena and minigame servers cannot become world servers, or the other way about. Make a new server.');
       await this.db.run('UPDATE servers SET name = ?, name_key = ?, description = ?, visibility = ?, pass = ?, capacity = ?, rules = ? WHERE id = ?',
         name, name_key, description, oneOf(d.visibility, ['private', 'public'] as const, s.visibility), await this.readPass(d.password, s.pass), this.readCapacity(d.capacity, s.capacity), JSON.stringify(rules), s.id);
       return this.byId(s.id);
@@ -304,6 +309,7 @@ export class Directory {
 
   /** The world of a server, ready to open. */
   async meta(s: ServerRecord): Promise<WorldMeta> {
+    if (s.rules.mode === 'mcc') return { ...mccMeta(), id: `mcc:${s.id}` };
     if (s.rules.mode === 'arena') {
       const m = arenaMeta(s.rules.arena!);
       return { ...m, id: `arena:${s.id}`, name: ARENA_NAMES[s.rules.arena!.arena], spawn: { x: m.spawn!.x, y: m.spawn!.y + 9, z: m.spawn!.z + 6 } };

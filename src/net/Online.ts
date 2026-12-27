@@ -1,4 +1,5 @@
 import type { KitLayout } from '../pvp/kit';
+import type { MccView } from '../mcc/view';
 import { Connection, NetError } from './connection';
 import { RemoteLink } from './RemoteLink';
 import { CLOSE_FLOOD, CLOSE_REPLACED, type ArenaView, type ChatScope, type InviteInfo, type JoinInfo, type Notice, type OwnProfile, type Role, type ServerRules, type SocialState } from './wire';
@@ -46,6 +47,8 @@ export class Online {
   role: Role = 'member';
   rules: ServerRules | null = null;
   match: ArenaView | null = null;
+  /** The minigames on the server one is on. */
+  mcc: MccView | null = null;
   /** In a fight with a player: until when (performance.now), and with whom. */
   combat: { until: number; foe: string } | null = null;
   /** Until when our wings stay shut because of a fight (0: they do not). */
@@ -65,6 +68,7 @@ export class Online {
   onLine: (l: ChatLine) => void = () => undefined;
   onInvite: (i: InviteInfo) => void = () => undefined;
   onMatch: (v: ArenaView | null) => void = () => undefined;
+  onMcc: (v: MccView) => void = () => undefined;
   /** Off the server that was being played on, by its word. */
   onLeft: (n: Left) => void = () => undefined;
   /** The connection broke. `final`: do not try to get back. */
@@ -202,10 +206,10 @@ export class Online {
     const link = new RemoteLink(this.conn);
     this.who = [];
     this.lines = [];
-    this.match = null;
+    this.match = this.mcc = null;
     // (A server that sleeps has to load its world first.)
     try { link.info = await this.ask<JoinInfo>('join', { id, ...opts }, 40_000); } catch (e) { link.close(); throw e; }
-    link.pvp = () => (this.match ? this.match.phase === 'fight' : !!this.rules?.pvp);
+    link.pvp = () => (this.mcc ? this.mcc.match?.phase === 'play' : this.match ? this.match.phase === 'fight' : !!this.rules?.pvp);
     this.link = link;
     this.role = link.info.server.role ?? 'member';
     this.rules = link.info.server.rules;
@@ -215,7 +219,7 @@ export class Online {
     if (!this.link) return;
     this.link = null;
     this.who = [];
-    this.match = null;
+    this.match = this.mcc = null;
     void this.ask('leave').catch(() => undefined);
   }
 
@@ -239,10 +243,11 @@ export class Online {
       case 'who': this.who = n.players; this.link?.pings.clear(); for (const p of n.players) this.link?.pings.set(p.tag, p.ping); this.onChange(); break;
       case 'role': this.role = n.role; this.onChange(); break;
       case 'rules': this.rules = n.rules; if (this.link) this.link.info.server.rules = n.rules; this.onRules(n.rules); this.onChange(); break;
+      case 'mcc': this.mcc = n.view; this.onMcc(n.view); break;
       case 'match': this.match = n.view; this.onMatch(n.view); break;
       case 'combat': this.combat = n.seconds > 0 ? { until: performance.now() + n.seconds * 1000, foe: n.foe ?? '' } : null; this.onCombat(this.combat); break;
       case 'wings': this.wingless = n.seconds > 0 ? performance.now() + n.seconds * 1000 : 0; this.onWings(this.wingless); break;
-      case 'left': this.combat = null; this.wingless = 0; this.link = null; this.who = []; this.match = null; this.onLeft(n); break;
+      case 'left': this.combat = null; this.wingless = 0; this.link = null; this.who = []; this.match = this.mcc = null; this.onLeft(n); break;
     }
   }
 }

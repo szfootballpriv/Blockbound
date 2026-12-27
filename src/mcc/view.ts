@@ -51,6 +51,8 @@ export interface MatchViewM {
   walled?: { x: number; y: number; z: number };
   /** Battle Box: what lies on the nine places of the middle. */
   square?: (TeamId | 'none' | 'white')[];
+  /** Battle Box, before a round: the kits of one's side, and who has which. */
+  kits?: { kit: BoxKit; by?: string; mine?: true }[];
   results?: ResultRow[];
   /** People walk through one another. */
   ghosts?: true;

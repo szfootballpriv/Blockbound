@@ -1,7 +1,7 @@
 import { BotClient, type Player } from '../bot/BotClient';
 import type { GameServer, ServerPlayer } from '../server/GameServer';
 import type { WorldRules } from '../server/pvp';
-import { BOX_KITS, GAMES, TEAM_IDS, TEAMS, cleanChoice, type BoxKit, type MatchChoice, type TeamId } from './games';
+import { BOX_KITS, GAMES, TEAM_IDS, TEAMS, cleanChoice, type MatchChoice, type TeamId } from './games';
 import { DONE_TICKS, MccMatch, dress, type MatchHost, type Seat } from './match';
 import { drawn, plotOf, slotOf, MAX_SLOTS } from './world';
 import { PLANS } from './maps';
@@ -49,7 +49,6 @@ export class MccHub implements WorldRules {
   private readonly watching = new Map<string, string>();
   private readonly people = new Set<string>();
   private readonly wishes = new Map<string, TeamId>();
-  private readonly kits = new Map<string, BoxKit>();
   private readonly outfits = new Map<string, Outfit | undefined>();
   private opened = new Map<string, number>();
   private n = 0;
@@ -73,7 +72,8 @@ export class MccHub implements WorldRules {
   hurts(p: ServerPlayer): boolean { const a = this.seatOf(p.id); return !!a && a[1].up && a[1].down === null && a[0].hurts(a[1]); }
   frozenFor(p: ServerPlayer): boolean { const a = this.seatOf(p.id); return !!a && a[0].frozen(a[1]); }
   /** Nobody does anything to the lobby, nor to a match they are not in. */
-  mayAct(p: ServerPlayer): boolean { const a = this.seatOf(p.id); return !!a && a[1].up && a[0].phase === 'play'; }
+  mayAct(p: ServerPlayer, what: string): boolean { const a = this.seatOf(p.id); return !!a && a[0].acts(a[1], what); }
+  clicked(p: ServerPlayer, x: number, y: number, z: number): boolean { const a = this.seatOf(p.id); return !!a?.[0].clicked?.(a[1], x, y, z); }
   mayBreak(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayBreak(x, y, z); }
   mayPlace(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayPlace(x, y, z); }
   allied(a: string, b: string): boolean { const m = this.matchOf(a); return !m || m !== this.matchOf(b) || m.allied(a, b); }
@@ -157,11 +157,8 @@ export class MccHub implements WorldRules {
       }
       case 'next': return this.follow(p, a.back === true);
       case 'kit': {
-        const k = BOX_KITS.find((x) => x === a.kit), s = this.matchOf(id)?.seat(id);
-        if (!k) return 'There is no such kit.';
-        this.kits.set(id, k);
-        if (s) s.kit = k;
-        return null;
+        const k = BOX_KITS.find((x) => x === a.kit), at = this.seatOf(id);
+        return !k ? 'There is no such kit.' : at ? at[0].chooseKit(at[1], k) : 'Kits are chosen before the round.';
       }
       case 'team': {
         const t = TEAM_IDS.find((x) => x === a.team);
@@ -205,7 +202,7 @@ export class MccHub implements WorldRules {
     if (m.room <= 0) return 'That match is full.';
     if (now) this.ask(p.id, { do: 'leave' });
     if (this.watching.has(p.id)) this.home(p);
-    m.add(p.id, p.name, false, this.kits.get(p.id));
+    m.add(p.id, p.name, false);
     const pad = drawn(PLANS[0]).marks.wait?.find((w) => w.tag === m.info.id);
     if (pad) this.server.teleport(p, pad.x + Math.random() * 2 - 1, pad.y, pad.z + Math.random() * 2 - 1, pad.yaw);
     return null;
@@ -219,7 +216,7 @@ export class MccHub implements WorldRules {
     if (m.sided && m.people + add < seats) add -= (m.people + add) % m.mode.teams;
     const names = BOT_NAMES.filter((n) => ![...this.bots.values()].some((b) => b.seat.name === `[BOT] ${n}`));
     const made: Seat[] = [];
-    for (let i = 0; i < add; i++) { const n = names.splice(Math.floor(Math.random() * names.length), 1)[0] ?? `No. ${++this.n}`; made.push(m.add(`mcc-bot-${++this.n}`, `[BOT] ${n}`, true, BOX_KITS[i % BOX_KITS.length])); }
+    for (let i = 0; i < add; i++) { const n = names.splice(Math.floor(Math.random() * names.length), 1)[0] ?? `No. ${++this.n}`; made.push(m.add(`mcc-bot-${++this.n}`, `[BOT] ${n}`, true)); }
     m.share([...new Set(m.inIt.filter((s) => !s.bot).map((s) => this.host.party(s.id).join()))].map((g) => g.split(',')), this.wishes);
     if (m.sided && new Set(m.inIt.map((s) => s.team)).size < 2) { for (const s of made) m.seats.splice(m.seats.indexOf(s), 1); return 'Both sides need somebody.'; }
     for (const s of m.inIt) {

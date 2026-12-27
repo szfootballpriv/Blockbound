@@ -1,10 +1,10 @@
 import type { Player } from '../bot/BotClient';
 import { Inventory, type ItemStack } from '../inventory/Inventory';
 import type { GameServer, ServerPlayer } from '../server/GameServer';
-import { BOX_KITS, GAMES, TEAMS, TEAM_IDS, type BoxKit, type GameInfo, type MatchChoice, type Mode, type TeamId } from './games';
+import { GAMES, TEAMS, TEAM_IDS, type BoxKit, type GameInfo, type MatchChoice, type Mode, type TeamId } from './games';
 import { drawn, PLOT } from './world';
 import { planOf, plotFor, type MapPlan } from './maps';
-import type { Canvas, Mark } from './maps/Canvas';
+import type { Canvas, Mark, Zone } from './maps/Canvas';
 import type { MatchViewM, Phase, ResultRow, Ring, Row } from './view';
 import type { Outcome } from './stats';
 
@@ -32,7 +32,7 @@ export interface Seat {
   kept: { inventory: ReturnType<Inventory['snapshot']>; health: number; x: number; y: number; z: number; yaw: number } | null;
   /** Ticks until they rise again, where one does. */
   rise: number;
-  kit: BoxKit;
+  kit?: BoxKit;
   /** They pressed "leave", or were away for too long: out of it for good. */
   quit: boolean;
 }
@@ -61,9 +61,9 @@ export const AWAY_TICKS = 45 * 20;
 export const stack = (item: string, count = 1, more: Partial<ItemStack> = {}): ItemStack => ({ item: `blockbound:${item}`, count, ...more });
 export const packed = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
-/** Everyone wears the colour of their side. */
-export function dress(inv: Inventory, team: TeamId, pieces = 4): void {
-  (['leather_helmet', 'leather_chestplate', 'leather_leggings', 'leather_boots'] as const).forEach((item, i) => { inv.armor[i] = i < pieces ? stack(item, 1, { dye: TEAMS[team].dye }) : null; });
+/** Everyone wears the colour of their side: boots, and in some games leggings with them. No more than that, as at MCC. */
+export function dress(inv: Inventory, team: TeamId, pieces = 1): void {
+  (['leather_helmet', 'leather_chestplate', 'leather_leggings', 'leather_boots'] as const).forEach((item, i) => { inv.armor[i] = i >= 4 - pieces ? stack(item, 1, { dye: TEAMS[team].dye }) : null; });
 }
 
 /**
@@ -130,6 +130,20 @@ export abstract class MccMatch {
   /** Where somebody stands when the round begins, and what they have. */
   protected abstract place(seat: Seat, i: number): { x: number; y: number; z: number; yaw: number };
   protected abstract equip(seat: Seat, inv: Inventory): void;
+  /** So long before the round begins, once everybody stands in their place. */
+  protected get countTicks(): number { return this.round === 1 ? COUNT_TICKS : NEXT_COUNT; }
+  /** Is everybody held still for that long? */
+  get holds(): boolean { return true; }
+  /** Once a tick of the count. */
+  protected onCount(): void { /* nothing */ }
+  /** What is said when the count begins. */
+  protected opening(): [string, string] { return this.round === 1 ? [this.info.name, this.info.maps.find((m) => m.id === this.map)?.name ?? ''] : [`Round ${this.round}`, this.rounds > 1 ? `of ${this.rounds}` : '']; }
+  /** May they use their hands for this (by the name of the message)? */
+  acts(s: Seat, _what: string): boolean { return this.phase === 'play' && s.up; }
+  /** A click on a block that means something here. True: it is dealt with. */
+  clicked?(s: Seat, x: number, y: number, z: number): boolean;
+  /** Why they cannot have that kit, or null. */
+  chooseKit(_s: Seat, _kit: BoxKit): string | null { return 'There are no kits in this game.'; }
   /** The round has been laid out, and the count begins. */
   protected onRound(): void { /* nothing */ }
   protected onPlay(): void { /* nothing */ }
@@ -142,8 +156,9 @@ export abstract class MccMatch {
   protected onOut(): void { const left = this.sidesUp(); if (left.length <= 1) this.endRound(left); }
   /** Can they be hurt by others or by the world? */
   hurts(_s: Seat): boolean { return this.phase === 'play'; }
-  mayBreak(_x: number, _y: number, _z: number): boolean { return false; }
-  mayPlace(_x: number, _y: number, _z: number): boolean { return false; }
+  /** What was put there, and what the map has to be taken away (`loose`). */
+  mayBreak(x: number, y: number, z: number): boolean { return this.inZone('loose', x, y, z) || this.wasPlaced(x, y, z); }
+  mayPlace(x: number, y: number, z: number): boolean { return this.inZone('build', x, y, z); }
   /** People walk through one another. */
   get ghosts(): boolean { return false; }
   /** Chests, benches and the like can be used. */
@@ -174,6 +189,8 @@ export abstract class MccMatch {
     const lx = Math.floor(x) - this.ox, ly = Math.floor(y), lz = Math.floor(z) - this.oz;
     return (this.canvas.zones[name] ?? []).findIndex((q) => lx >= q.x0 && lx <= q.x1 && ly >= q.y0 && ly <= q.y1 && lz >= q.z0 && lz <= q.z1);
   }
+  /** The map's zones of this name, in the world. */
+  zones(name: string): Zone[] { return (this.canvas.zones[name] ?? []).map((q) => ({ ...q, x0: q.x0 + this.ox, x1: q.x1 + this.ox, z0: q.z0 + this.oz, z1: q.z1 + this.oz })); }
   /** Was this put here in the course of the round? */
   wasPlaced(x: number, y: number, z: number): boolean { const c = this.changedBlocks.get(packed(x, y, z)); return !!c && c.was !== this.server.world.getBlock(x, y, z); }
   noteBlock(x: number, y: number, z: number, was: number): void { const k = packed(x, y, z); if (!this.changedBlocks.has(k)) this.changedBlocks.set(k, { x, y, z, was }); }
@@ -198,8 +215,8 @@ export abstract class MccMatch {
   body(s: Seat): ServerPlayer | undefined { return s.away === null ? this.server.players.get(s.id) : undefined; }
   allied(a: string, b: string): boolean { const s = this.seat(a), t = this.seat(b); return !!s && !!t && s.team === t.team && this.sided; }
 
-  add(id: string, name: string, bot: boolean, kit: BoxKit = 'warrior'): Seat {
-    const s: Seat = { id, name, bot, team: 'red', score: 0, kills: 0, deaths: 0, finishes: 0, missed: 0, times: {}, up: true, down: null, by: null, away: null, kept: null, rise: 0, kit: BOX_KITS.includes(kit) ? kit : 'warrior', quit: false };
+  add(id: string, name: string, bot: boolean): Seat {
+    const s: Seat = { id, name, bot, team: 'red', score: 0, kills: 0, deaths: 0, finishes: 0, missed: 0, times: {}, up: true, down: null, by: null, away: null, kept: null, rise: 0, quit: false };
     this.seats.push(s);
     return s;
   }
@@ -235,6 +252,8 @@ export abstract class MccMatch {
         return;
       case 'count':
         this.tend();
+        if (this.phase !== 'count') return;
+        this.onCount();
         if (--this.timer <= 0) { this.go(); return; }
         if (this.timer % 20 === 0 && this.timer <= 60) this.say('count', String(this.timer / 20), this.round > 1 || this.rounds > 1 ? `Round ${this.round}` : this.info.name);
         return;
@@ -328,14 +347,14 @@ export abstract class MccMatch {
   protected nextRound(): void {
     this.round++;
     this.phase = 'count';
-    this.timer = this.round === 1 ? COUNT_TICKS : NEXT_COUNT;
+    this.timer = this.countTicks;
     this.played = 0;
     this.ring = undefined;
     for (const s of this.inIt) { s.up = true; s.down = null; s.by = null; s.rise = 0; }
     this.onRound();
     this.inIt.forEach((s, i) => { const p = this.body(s); if (p) this.put(s, p, i); else { s.kept = null; } });
-    this.hold(true);
-    this.say('info', this.round === 1 ? this.info.name : `Round ${this.round}`, this.round === 1 ? this.info.maps.find((m) => m.id === this.map)?.name ?? '' : this.rounds > 1 ? `of ${this.rounds}` : '');
+    this.hold(this.holds);
+    this.say('info', ...this.opening());
     this.host.changed();
   }
 
@@ -353,7 +372,7 @@ export abstract class MccMatch {
 
   private hold(on: boolean): void { for (const s of this.inIt) this.body(s)?.send({ t: 'hold', on }); }
   /** Everybody waits for the count? */
-  frozen(s: Seat): boolean { return this.phase === 'count' && s.up; }
+  frozen(s: Seat): boolean { return this.phase === 'count' && s.up && this.holds; }
 
   private go(): void {
     this.phase = 'play';
@@ -461,7 +480,7 @@ export abstract class MccMatch {
       this.server.renew(p, k.x, k.y, k.z, k.yaw);
       p.stats.health = Math.max(1, k.health);
     }
-    if (this.phase === 'count') p.send({ t: 'hold', on: true });
+    if (this.phase === 'count' && this.holds) p.send({ t: 'hold', on: true });
   }
 
   /** Everybody home, everything back in its place. */
@@ -497,7 +516,7 @@ export abstract class MccMatch {
       key: this.key, game: this.info.id, map: this.map, mode: this.mode.id, phase: this.phase, left: this.phase === 'ready' ? null : this.timer, round: this.round, rounds: this.rounds,
       call: this.own.get(id) ?? this.call, task: this.task(you), rows,
       ...(this.sided && this.phase !== 'waiting' ? { teams: [...new Set(this.inIt.map((s) => s.team))].sort((a, b) => TEAM_IDS.indexOf(a) - TEAM_IDS.indexOf(b)).map((t) => ({ id: t, score: this.sideScore(t), up: this.inIt.filter((s) => s.team === t && s.up).length })) } : {}),
-      ...(you ? { you: { team: you.team, up: you.up, seat: true, ...(this.hostId === id ? { host: true as const } : {}), ...(this.info.id === 'battle_box' ? { kit: you.kit } : {}) } } : {}),
+      ...(you ? { you: { team: you.team, up: you.up, seat: true, ...(this.hostId === id ? { host: true as const } : {}), ...(you.kit ? { kit: you.kit } : {}) } } : {}),
       feed: this.feed, ...(this.ring ? { ring: this.ring } : {}), ...(this.results ? { results: this.results } : {}),
       seats: this.mode.teams * this.mode.size, people: this.people, bots: this.inIt.length - this.people, ...(this.choice.closed ? { closed: true as const } : {}), ...(this.ghosts ? { ghosts: true as const } : {}), ...this.extra(you),
     };

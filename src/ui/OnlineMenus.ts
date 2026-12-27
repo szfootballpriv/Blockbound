@@ -26,12 +26,13 @@ export interface OnlineActions {
 }
 
 type Tab = 'servers' | 'mine' | 'friends' | 'profile';
-const MODE_NAMES: Record<ServerMode, string> = { survival: 'Survival', lifesteal: 'Lifesteal', hardcore: 'Hardcore', creative: 'Creative', arena: 'PvP Practice' };
+const MODE_NAMES: Record<ServerMode, string> = { survival: 'Survival', lifesteal: 'Lifesteal', hardcore: 'Hardcore', creative: 'Creative', arena: 'PvP Practice', mcc: 'MCC Minigames' };
 const NOTES: Partial<Record<ServerMode, string>> = {
   lifesteal: 'Kill a player and take one of their hearts. Everyone starts with 10, the most is 20, and at 0 you are banned.',
   hardcore: 'Hard difficulty and one life. Whoever dies can only watch.',
+  mcc: 'A lobby and the seven MCC games: Battle Box, Parkour Tag, Sky Battle, Parkour Warrior, TGTTOS, Survival Games and Hole in the Wall. Bots fill the free places.',
 };
-const MODE_ICONS: Record<ServerMode, string> = { survival: 'blockbound:grass_block', lifesteal: 'blockbound:enchanted_golden_apple', hardcore: 'blockbound:wither_skeleton_skull', creative: 'blockbound:bricks', arena: 'blockbound:diamond_sword' };
+const MODE_ICONS: Record<ServerMode, string> = { survival: 'blockbound:grass_block', lifesteal: 'blockbound:enchanted_golden_apple', hardcore: 'blockbound:wither_skeleton_skull', creative: 'blockbound:bricks', arena: 'blockbound:diamond_sword', mcc: 'blockbound:slime_ball' };
 const AUDIENCE: Record<Audience, string> = { everyone: 'Everyone', friends: 'Friends', nobody: 'Nobody' };
 const next = <T>(all: readonly T[], v: T): T => all[(all.indexOf(v) + 1) % all.length];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -371,8 +372,8 @@ export class OnlineMenus {
       <table class="net-table mc-text">
         ${row('Status', { running: 'Running', asleep: 'Asleep (starts when someone joins)', stopped: 'Stopped' }[s.state])}
         ${row('Players', `${s.online} of ${s.capacity}${s.players?.length ? `: ${s.players.map(esc).join(', ')}` : ''}`)}
-        ${row('Mode', `${MODE_NAMES[s.rules.mode]}${s.rules.mode === 'arena' ? '' : `, ${DIFFICULTY_NAMES[s.rules.difficulty]}, PvP ${s.rules.pvp ? 'on' : 'off'}${s.rules.keepInventory ? ', items kept on death' : ''}`}`)}
-        ${row(s.rules.mode === 'arena' ? 'Arena' : 'World', esc(s.world))}${row('Owner', esc(s.owner))}
+        ${row('Mode', `${MODE_NAMES[s.rules.mode]}${s.rules.mode === 'arena' || s.rules.mode === 'mcc' ? '' : `, ${DIFFICULTY_NAMES[s.rules.difficulty]}, PvP ${s.rules.pvp ? 'on' : 'off'}${s.rules.keepInventory ? ', items kept on death' : ''}`}`)}
+        ${row(s.rules.mode === 'arena' ? 'Arena' : s.rules.mode === 'mcc' ? 'Games' : 'World', esc(s.world))}${row('Owner', esc(s.owner))}
         ${row('Access', `${s.visibility === 'public' ? 'Public' : 'Private: by invitation'}${s.password ? (s.visibility === 'public' ? ', with a password' : ' or password') : ''}`)}
         ${row('Code', `<span class="net-id" data-testid="server-code">${esc(code)}</span>`)}</table>
       <div class="net-error" role="alert"></div>
@@ -404,16 +405,16 @@ export class OnlineMenus {
   }
 
   /** The choices of a server's rules, shared by making and changing one. */
-  private rulesForm(el: HTMLElement, r: ServerRules, kind: 'new' | 'world' | 'arena', drawMore: () => void, own = true): void {
+  private rulesForm(el: HTMLElement, r: ServerRules, kind: 'new' | 'world' | 'arena' | 'mcc', drawMore: () => void, own = true): void {
     const box = el.querySelector<HTMLElement>('[data-rules]')!, onOff = (b: boolean) => (b ? 'ON' : 'OFF');
     let listing = false;
     const draw = () => {
-      const world = r.mode !== 'arena';
+      const world = r.mode !== 'arena' && r.mode !== 'mcc';
       if (listing) { commands(); return; }
-      box.innerHTML = `${kind === 'arena' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty"${r.mode === 'hardcore' ? ' disabled' : ''}>Difficulty: ${DIFFICULTY_NAMES[r.mode === 'hardcore' ? 'hard' : r.difficulty]}</button>
-        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button><button class="btn" data-rule="elytraCombat">Elytra in Combat: ${r.elytraCombat === false ? 'Not Allowed' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${this.field('maces', 'Mace Limit (how many can be crafted)', { value: r.maces ? String(r.maces) : '', max: 3, place: 'Off' })}${own ? `<div class="net-pair"><button class="btn" data-rule="commands">Commands...</button><button class="btn" data-rule="commandBlocks">Command Blocks: ${onOff(r.commandBlocks !== false)}</button></div>` : ''}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
+      box.innerHTML = `${kind === 'arena' || kind === 'mcc' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty"${r.mode === 'hardcore' ? ' disabled' : ''}>Difficulty: ${DIFFICULTY_NAMES[r.mode === 'hardcore' ? 'hard' : r.difficulty]}</button>
+        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button><button class="btn" data-rule="elytraCombat">Elytra in Combat: ${r.elytraCombat === false ? 'Not Allowed' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${this.field('maces', 'Mace Limit (how many can be crafted)', { value: r.maces ? String(r.maces) : '', max: 3, place: 'Off' })}${own ? `<div class="net-pair"><button class="btn" data-rule="commands">Commands...</button><button class="btn" data-rule="commandBlocks">Command Blocks: ${onOff(r.commandBlocks !== false)}</button></div>` : ''}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : r.mode === 'mcc' ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES.mcc}</p>` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
       const press = (k: string, f: () => void) => box.querySelector(`[data-rule=${k}]`)?.addEventListener('click', () => { f(); draw(); drawMore(); });
-      press('mode', () => { r.mode = next(kind === 'new' ? SERVER_MODES : SERVER_MODES.filter((m) => m !== 'arena'), r.mode); });
+      press('mode', () => { r.mode = next(kind === 'new' ? SERVER_MODES : SERVER_MODES.filter((m) => m !== 'arena' && m !== 'mcc'), r.mode); });
       press('difficulty', () => { r.difficulty = next(DIFFICULTIES, r.difficulty); });
       press('pvp', () => { r.pvp = !r.pvp; });
       press('keepInventory', () => { r.keepInventory = !r.keepInventory; });
@@ -471,7 +472,7 @@ export class OnlineMenus {
       pick('world').textContent = `World: ${w ? w.name : 'New'}`;
       pick('land').textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`;
       pick('world').classList.toggle('hidden', !worlds.length);
-      el.querySelector('[data-world]')!.classList.toggle('hidden', r.mode === 'arena');
+      el.querySelector('[data-world]')!.classList.toggle('hidden', r.mode === 'arena' || r.mode === 'mcc');
       el.querySelector('[data-new]')!.classList.toggle('hidden', !!w);
       el.querySelector('[data-who]')!.textContent = visibility === 'public' ? 'Anyone can find it in the list and join. With a password, only those who know it.' : 'Only those you invite can join. With a password, anyone who has the code and knows it can join too.';
       el.querySelector('[data-rule=kit]')?.addEventListener('click', () => { save(); this.act.arenaSetup(r.arena, (a) => { r.arena = a; this.create(false); }); });
@@ -511,7 +512,7 @@ export class OnlineMenus {
       }
       el.querySelector('[data-rule=kit]')?.addEventListener('click', () => this.act.arenaSetup(r.arena, (a) => this.edit({ ...s, rules: { ...r, arena: a } }, back)));
     };
-    this.rulesForm(el, r, r.mode === 'arena' ? 'arena' : 'world', draw, own);
+    this.rulesForm(el, r, r.mode === 'arena' || r.mode === 'mcc' ? r.mode : 'world', draw, own);
     if (own) {
       pick('visibility').addEventListener('click', () => { visibility = visibility === 'public' ? 'private' : 'public'; draw(); });
       pick('capacity').addEventListener('click', () => { capacity = next([2, 4, 6, 8, 10, 15, 20], capacity); draw(); });

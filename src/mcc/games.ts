@@ -43,10 +43,10 @@ export interface GameInfo {
 export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   battle_box: {
     id: 'battle_box', name: 'Battle Box', icon: 'red_wool',
-    about: 'Two teams fight for nine blocks of wool in the middle.',
-    rules: ['Fill the 3 x 3 wool square in the middle with your colour to win the round.', 'Whoever falls is out until the next round.', 'Knock out the other team, or hold more of the square when time runs out.', 'Wool breaks fastest with shears.'],
+    about: 'Pick a kit, wait for the glass to break, and fill the middle with your wool.',
+    rules: ['Each round begins in your team\'s room: click a kit on the wall. There is one of each, and every map has its own.', '3, 2, 1, and the glass is gone. You have one life, one minute, and no armor but your boots.', 'Fill the 3 x 3 square in the middle with your wool to win the round, or hold more of it when time runs out.', 'A healing potion waits on each side of the arena.'],
     modes: [{ id: '4v4', name: '4 v 4', teams: 2, size: 4 }, { id: '2v2', name: '2 v 2', teams: 2, size: 2 }, { id: '1v1', name: '1 v 1', teams: 2, size: 1 }],
-    maps: [{ id: 'crossfire', name: 'Crossfire', about: 'Quartz walls and copper bridges over a pool.' }, { id: 'overgrown', name: 'Overgrown', about: 'A ruined court with vines, steps and tall grass.' }],
+    maps: [{ id: 'crossfire', name: 'Crossfire', about: 'A bright box of quartz with copper galleries along the walls.' }, { id: 'overgrown', name: 'Overgrown', about: 'The court of a ruin, with grass between broken walls.' }, { id: 'sakura', name: 'Sakura', about: 'A garden of cherry trees, with a moat, bridges and tea houses.' }, { id: 'foundry', name: 'Foundry', about: 'Catwalks above, trenches below, and furnaces glowing in the walls.' }, { id: 'icecap', name: 'Icecap', about: 'The wool is on top of a hill of ice, with slides along both sides.' }, { id: 'sunken', name: 'Sunken', about: 'A drowned temple: steps lead down to the wool, a bridge leads over it.' }],
     rounds: 5, roundChoices: [3, 5, 7, 9],
   },
   parkour_tag: {
@@ -126,12 +126,13 @@ export function cleanChoice(d: unknown): MatchChoice | null {
   };
 }
 
-/** The kits of Battle Box, and which one somebody likes. */
-export const BOX_KITS = ['warrior', 'archer', 'medic', 'builder'] as const;
+/** The kits of Battle Box: a side has one of each. */
+export const BOX_KITS = ['scrapper', 'sharpshooter', 'gadgeteer', 'flanker', 'healer'] as const;
 export type BoxKit = (typeof BOX_KITS)[number];
 export const BOX_KIT_NAMES: Record<BoxKit, { name: string; icon: string; about: string }> = {
-  warrior: { name: 'Warrior', icon: 'iron_sword', about: 'Iron sword and a shield' },
-  archer: { name: 'Archer', icon: 'bow', about: 'Bow, 16 arrows, stone sword' },
-  medic: { name: 'Medic', icon: 'splash_healing_potion', about: 'Stone sword and 3 healing potions to throw' },
-  builder: { name: 'Builder', icon: 'shears', about: 'Stone axe, much more wool, quick shears' },
+  scrapper: { name: 'Scrapper', icon: 'iron_sword', about: 'Strong up close' },
+  sharpshooter: { name: 'Sharpshooter', icon: 'crossbow', about: 'Fights from afar' },
+  gadgeteer: { name: 'Gadgeteer', icon: 'cobweb', about: 'Tricks and traps' },
+  flanker: { name: 'Flanker', icon: 'swiftness_potion', about: 'First on the wool' },
+  healer: { name: 'Healer', icon: 'splash_healing_potion', about: 'Keeps the team alive' },
 };

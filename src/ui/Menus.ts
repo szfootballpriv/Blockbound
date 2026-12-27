@@ -327,11 +327,12 @@ export class Menus {
   }
 
   /** The menu of a game on a server elsewhere, which goes on behind it. */
-  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void; /** On arena servers. */ kit?(): void; /** Where there is a world to find one's way in. */ waypoints?(): void }): void {
+  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void; /** On arena servers. */ kit?(): void; /** Where there is a world to find one's way in. */ waypoints?(): void; /** Where the minigames are. */ mcc?: { games(): void; stats(): void; /** Out of a match. */ lobby?(): void } }): void {
     const back = () => this.pauseOnline(name, asks, act), el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(name)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
+      ${act.mcc ? `<div class="btn-row"><button class="btn half" data-action="mcc-games">Games...</button><button class="btn half" data-action="mcc-stats">Statistics...</button></div>${act.mcc.lobby ? '<button class="btn" data-action="mcc-lobby">Back to the Lobby</button>' : ''}` : ''}
       <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
       ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : act.waypoints ? '<div class="btn-row"><button class="btn half" data-action="waypoints">Waypoints...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
@@ -343,6 +344,7 @@ export class Menus {
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
     this.extras(el, back, true);
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
+    for (const k of ['games', 'stats', 'lobby'] as const) el.querySelector(`[data-action=mcc-${k}]`)?.addEventListener('click', () => act.mcc![k]!());
     for (const k of ['players', 'friends', 'server', 'leave', 'kit', 'waypoints'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
   }
 

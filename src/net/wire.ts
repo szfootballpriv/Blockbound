@@ -1,6 +1,7 @@
 import type { ClientMessage, Difficulty, GameMode, ServerMessage } from '../game/protocol';
 import type { Reach } from '../commands/names';
 import type { MatchSetup } from '../pvp/kit';
+import type { MccView } from '../mcc/view';
 import { BLOCKS } from '../world/blocks';
 
 /**
@@ -8,7 +9,7 @@ import { BLOCKS } from '../world/blocks';
  * top of the game's own messages (game/protocol.ts). Text frames are JSON of
  * the shapes below; binary frames start with one of the FRAME_* bytes.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
 /** One player's step: which of their own ticks it was (32 bits), then where they are, packed as other moves. */
@@ -82,9 +83,10 @@ export type ServerState = 'running' | 'asleep' | 'stopped';
 /**
  * arena: fights with even kits, in an arena that is never saved. lifesteal:
  * survival where a kill takes a heart from the dead and gives it to the
- * killer. hardcore: survival on Hard with one life.
+ * killer. hardcore: survival on Hard with one life. mcc: a lobby and the
+ * seven minigames, with a world that is never saved.
  */
-export const SERVER_MODES = ['survival', 'lifesteal', 'hardcore', 'creative', 'arena'] as const;
+export const SERVER_MODES = ['survival', 'lifesteal', 'hardcore', 'creative', 'arena', 'mcc'] as const;
 /** Hearts on a lifesteal server: to begin with, and at most. */
 export const HEARTS = 10, MAX_HEARTS = 20;
 /** How long a hit between players keeps both of them from leaving, in seconds. */
@@ -184,6 +186,8 @@ export type Notice =
   | { n: 'combat'; seconds: number; foe?: string }
   /** No elytra for so long because of a fight (0: they open again). */
   | { n: 'wings'; seconds: number }
+  /** The minigames, as this player sees them. */
+  | { n: 'mcc'; view: MccView }
   /** How the fight in the arena stands; null when there is none. */
   | { n: 'match'; view: ArenaView | null }
   | { n: 'who'; players: { username: string; tag: string; role: Role; ping: number }[] };

@@ -118,7 +118,9 @@ export class RemoteLink implements FrameSink {
   /** Before a round begins nobody does anything with their hands. */
   private frozen = false;
   /** In an arena only what was put there comes away. */
-  private touched: Set<string> | null = null;
+  private touched: { has(k: string): boolean; add(k: string): void; place?(x: number, y: number, z: number): boolean } | null = null;
+  /** The minigames say it by their maps. */
+  loose: { has(k: string): boolean; add(k: string): void; place?(x: number, y: number, z: number): boolean } | null = null;
   /** The mount one steers oneself, and what kind each mob is. */
   saddle: Saddle | null = null;
   private kinds = new Map<number, MobType>();
@@ -147,7 +149,7 @@ export class RemoteLink implements FrameSink {
   start(game: LinkGame): void {
     this.game = game;
     this.playback.world = () => game.world;
-    if (this.info.server.rules.mode === 'arena') this.touched = new Set();
+    if (this.info.server.rules.mode === 'arena') this.touched = new Set(); else if (this.loose) this.touched = this.loose;
     const early = this.early;
     this.early = [];
     for (const f of early) if (f instanceof Uint8Array) this.bytes(f); else this.frame(f);

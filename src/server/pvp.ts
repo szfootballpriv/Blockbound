@@ -46,7 +46,9 @@ export interface WorldRules {
   /** The same of one player only, where several matches share a world. */
   frozenFor?(p: ServerPlayer): boolean;
   /** False: they keep their hands to themselves (they are in no match, or out of it). */
-  mayAct?(p: ServerPlayer): boolean;
+  mayAct?(p: ServerPlayer, what: string): boolean;
+  /** They clicked on a block that is a button of the match. True: that is all it does. */
+  clicked?(p: ServerPlayer, x: number, y: number, z: number): boolean;
   /** Something another player did or shot is about to hit them. */
   touched?(p: ServerPlayer, by: string): void;
   /** A player hurt another; `fell`: blocks fallen, when it was a smash with a mace. */

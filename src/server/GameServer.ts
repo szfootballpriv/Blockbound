@@ -996,7 +996,8 @@ export class GameServer {
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') { this.unheard(p, msg); return; }
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
-    if (this.rules && FROZEN_MESSAGES.has(msg.t) && (this.rules.frozen || this.rules.frozenFor?.(p) || this.rules.mayAct?.(p) === false)) { this.unheard(p, msg); return this.reject(p, msg.t, 'not yet'); }
+    if (this.rules?.clicked && (msg.t === 'placeBlock' || msg.t === 'startBreak') && this.inReach(p, msg.x, msg.y, msg.z, true) && this.rules.clicked(p, msg.x, msg.y, msg.z)) { this.unheard(p, msg); return this.reject(p, msg.t, 'taken'); }
+    if (this.rules && FROZEN_MESSAGES.has(msg.t) && (this.rules.frozen || this.rules.frozenFor?.(p) || this.rules.mayAct?.(p, msg.t) === false)) { this.unheard(p, msg); return this.reject(p, msg.t, 'not yet'); }
     switch (msg.t) {
       case 'move':
         this.sees(p, msg);

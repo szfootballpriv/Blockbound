@@ -30,7 +30,7 @@ export interface ShadowHost extends Omit<GhostHost, 'receive'> {
   struck(t: ArrowTarget): void;
   riding(): number | null;
   /** In an arena: what may be taken away there. */
-  readonly touched: ReadonlySet<string> | null;
+  readonly touched: { has(k: string): boolean; place?(x: number, y: number, z: number): boolean } | null;
   /** This block is so from now on. */
   guess(x: number, y: number, z: number, id: number): void;
   /** Something heard or seen of message `n`, or (without it) of what flies by itself; the server will say it too. */
@@ -135,7 +135,7 @@ export class Shadow {
         if (item === 'blockbound:ender_pearl') this.say({ t: 'fx', kind: 'blink', x, y, z });
       },
     };
-    if (host.touched) s.rules = { hurts: () => true, keepInventory: false, mayRespawn: true, died: () => undefined, frozen: false, mayPlace: () => true, mayBreak: (x, y, z) => !!host.touched?.has(`${x},${y},${z}`) };
+    if (host.touched) s.rules = { hurts: () => true, keepInventory: false, mayRespawn: true, died: () => undefined, frozen: false, mayPlace: (x, y, z) => host.touched?.place?.(x, y, z) ?? true, mayBreak: (x, y, z) => !!host.touched?.has(`${x},${y},${z}`) };
     this.p = createServerPlayer({ id: host.me, ...at, gameMode: host.mode(), dimension: host.world.dimension.id, send: (m) => this.say(m) });
     s.players.set(host.me, this.p);
     this.ghosts = new Ghosts(s, { receive: (m) => host.receive(m), way: () => host.way(), acked: () => host.acked(), send: (m) => host.send(m), named: (here, s) => host.named(here, s) });

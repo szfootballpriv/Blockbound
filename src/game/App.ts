@@ -33,6 +33,7 @@ import { drawn } from '../mcc/world';
 import { PLANS } from '../mcc/maps';
 import { TEAMS, type GameId, type MatchChoice } from '../mcc/games';
 import type { MccPort } from '../mcc/port';
+import { OnlineMcc, mccTouched } from '../net/mccPort';
 import type { MatchViewM, MccView } from '../mcc/view';
 import { MccHud } from '../ui/MccHud';
 import { MccMenus } from '../ui/MccMenus';
@@ -252,6 +253,7 @@ export class App {
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
     this.mccHud = new MccHud(uiRoot);
+    this.mccHud.onKit = (kit) => void this.mcc?.ask({ do: 'kit', kit }).then((why) => { if (why) this.hud.toast(why); });
     this.mccMenus = new MccMenus(this.menus, {
       enter: (choice) => this.once(() => this.startMcc(choice)), back: () => this.menus.mainMenu(), play: () => this.resume(), toast: (t) => this.hud.toast(t),
     }, ownAnswers());
@@ -461,7 +463,6 @@ export class App {
       const s = new MccSession(game, (v) => this.onMcc(v), (t) => this.hud.toast(t));
       this.enterMcc(s);
       if (!choice) return;
-      void s.ask({ do: 'kit', kit: this.mccMenus.kitWish });
       void s.ask({ do: 'play', choice }).then((why) => { if (why) this.hud.toast(why); });
     });
   }
@@ -585,6 +586,7 @@ export class App {
     o.onCombat = (c) => { if (this.game?.link) this.hud.setCombat(c); };
     o.onWings = (until) => { const g = this.game; if (g?.link) { g.wingless = until; this.hud.setWingless(until); } };
     o.onMatch = (v) => this.matchHud.setVisible(!!v && !!this.game?.link);
+    o.onMcc = (v) => { if (this.mcc?.online && this.game?.link) this.onMcc(v); };
     o.onLeft = (n) => {
       const g = this.game, id = g?.link?.info.server.id;
       if (!id) return;
@@ -663,12 +665,14 @@ export class App {
     this.menus.loading('Joining the server...', 0);
     const link = await this.online.join(id, { password, view: Math.min(LIMITS.view.max, this.settings.renderDistance + 1), layout: this.pvpMenus.layout });
     if (go !== this.trip) { link.close(); this.online.leave(); return; }
+    const mcc = link.info.server.rules.mode === 'mcc';
+    if (mcc) link.loose = mccTouched(() => this.game!.world, () => this.online.mcc);
     const { server, mode } = link.info, now = Date.now();
     const meta: WorldMeta = {
       id: 'online', name: server.name, seedText: '', seed: 0, gameMode: mode, dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
       difficulty: server.rules.difficulty,
     };
-    await this.startWorld(meta, undefined, link);
+    await this.startWorld(meta, mcc ? () => { this.enterMcc(new OnlineMcc(this.online)); if (this.online.mcc) this.onMcc(this.online.mcc); } : undefined, link);
     if (this.game?.link !== link) return;
     this.chat.setVisible(true);
     this.touch.setChat(true);
@@ -808,8 +812,9 @@ export class App {
     if (g.link) {
       const { invites, friends } = this.online.social;
       this.menus.pauseOnline(g.link.info.server.name, invites.length + friends.filter((f) => f.status === 'asks').length, {
-        ...(this.online.rules?.arena ? {} : { waypoints: () => this.waypointMenu.open(() => this.pause(true)) }), players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
+        ...(this.online.rules?.arena || this.mcc ? {} : { waypoints: () => this.waypointMenu.open(() => this.pause(true)) }), players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
         ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
+        ...(this.mcc ? { mcc: { games: () => this.mccMenus.home(), stats: () => void this.mccMenus.stats(), ...(this.mcc.view && this.mcc.view.at !== 'lobby' ? { lobby: () => { this.mccSeen = null; void this.mcc?.ask({ do: 'leave' }).then((why) => { if (why) this.hud.toast(why); this.resume(); }); } } : {}) } } : {}),
         leave: () => {
           const go = () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); }, c = this.online.combat;
           if (c && c.until > performance.now() && mortal(g.mode)) this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.resume()); else go();

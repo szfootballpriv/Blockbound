@@ -1,4 +1,7 @@
-import { GAMES, TEAMS, type TeamId } from '../mcc/games';
+import { BOX_KIT_NAMES, GAMES, TEAMS, type BoxKit, type TeamId } from '../mcc/games';
+import { boxKitShown } from '../mcc/boxKits';
+import { getItem } from '../inventory/items';
+import { itemIcon } from './icons';
 import { clock } from '../mcc/stats';
 import type { MatchViewM, MccView, Row } from '../mcc/view';
 import { esc } from './Menus';
@@ -14,7 +17,7 @@ const nameOf = (s: string): string => { const m = /^\[BOT\] (.*)$/.exec(s); retu
  */
 export class MccHud {
   readonly root: HTMLDivElement;
-  private parts: Record<'sides' | 'time' | 'round' | 'task' | 'rows' | 'feed' | 'square' | 'run' | 'results' | 'watch' | 'lobby', HTMLElement>;
+  private parts: Record<'sides' | 'time' | 'round' | 'task' | 'rows' | 'feed' | 'square' | 'run' | 'kits' | 'results' | 'watch' | 'lobby', HTMLElement>;
   private call: HTMLElement; private big: HTMLElement; private sub: HTMLElement;
   private shown = new Map<HTMLElement, string>();
   private callN = -1; private callUntil = 0; private callKey = '';
@@ -33,11 +36,12 @@ export class MccHud {
         <div class="m-square"></div><div class="m-run"></div><div class="m-task" data-testid="mcc-task"></div></div>
       <div class="m-rows" data-testid="mcc-rows"></div><div class="m-feed" data-testid="mcc-feed"></div>
       <div class="m-watch" data-testid="mcc-watch"></div><div class="m-lobby" data-testid="mcc-lobby"></div>
-      <div class="m-results" data-testid="mcc-results"></div>
+      <div class="m-results" data-testid="mcc-results"></div><div class="m-kits" data-testid="mcc-kits"></div>
       <div class="call" data-testid="mcc-call"><div class="big"></div><div class="sub"></div></div>`;
     parent.appendChild(this.root);
+    this.root.addEventListener('click', (e) => { const k = (e.target as Element).closest<HTMLElement>('[data-kit]')?.dataset.kit; if (k) this.onKit(k as BoxKit); });
     const q = (s: string) => this.root.querySelector<HTMLElement>(s)!;
-    this.parts = { sides: q('.m-bar'), time: q('.m-time'), round: q('.m-round'), task: q('.m-task'), rows: q('.m-rows'), feed: q('.m-feed'), square: q('.m-square'), run: q('.m-run'), results: q('.m-results'), watch: q('.m-watch'), lobby: q('.m-lobby') };
+    this.parts = { sides: q('.m-bar'), time: q('.m-time'), round: q('.m-round'), task: q('.m-task'), rows: q('.m-rows'), feed: q('.m-feed'), square: q('.m-square'), run: q('.m-run'), kits: q('.m-kits'), results: q('.m-results'), watch: q('.m-watch'), lobby: q('.m-lobby') };
     this.call = q('.call'); this.big = q('.big'); this.sub = q('.sub');
   }
 
@@ -54,9 +58,9 @@ export class MccHud {
     this.root.dataset.game = m?.game ?? '';
     this.root.dataset.phase = m?.phase ?? '';
     this.html(p.lobby, on ? '' : this.lobby(v));
-    if (!m || !on) { for (const k of ['time', 'round', 'task', 'rows', 'feed', 'square', 'run', 'results', 'watch'] as const) this.html(p[k], ''); this.sides(null); this.shout(null, now); return; }
+    if (!m || !on) { for (const k of ['time', 'round', 'task', 'rows', 'feed', 'square', 'run', 'kits', 'results', 'watch'] as const) this.html(p[k], ''); this.sides(null); this.shout(null, now); return; }
     // The clock: the round's own while it is played.
-    const left = m.phase === 'play' && m.left !== null ? Math.ceil(m.left / 20) : null;
+    const left = (m.phase === 'play' || m.kits) && m.left !== null ? Math.ceil(m.left / 20) : null;
     this.html(p.time, left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
     p.time.classList.toggle('late', left !== null && left <= 10);
     this.html(p.round, m.rounds > 1 ? `Round ${m.round} / ${m.rounds}` : esc(GAMES[m.game].name));
@@ -64,6 +68,7 @@ export class MccHud {
     this.sides(m);
     this.html(p.square, m.square ? `<div class="sq">${m.square.map((t) => `<i style="${t === 'none' ? '' : `background:${t === 'white' ? '#e9ecec' : TEAMS[t].css}`}"></i>`).join('')}</div>` : '');
     this.html(p.run, m.run ? this.run(m) : '');
+    this.html(p.kits, m.kits ? this.kits(m.map, m.kits, Math.ceil((m.left ?? 0) / 20)) : '');
     this.html(p.rows, m.phase === 'done' ? '' : this.rows(m));
     this.feed(m, now);
     this.html(p.results, m.phase === 'done' && m.results ? this.results(m) : '');
@@ -78,6 +83,12 @@ export class MccHud {
       return `<b>${esc(g.name)}</b><span>${m.phase === 'ready' ? 'Getting the map ready...' : `${m.people} of ${m.seats} players${m.bots ? '' : ''}`}</span>${m.phase === 'waiting' ? `<span>${s ? `Begins in ${s} s${m.people < m.seats ? ', bots take the free places' : ''}` : 'Waiting for more players'}</span>` : ''}`;
     }
     return `<b>MCC Lobby</b><span>${v.here} ${v.here === 1 ? 'player' : 'players'} here, ${v.matches.length} ${v.matches.length === 1 ? 'match' : 'matches'} running</span><span>Walk onto a gate, or ${esc(this.help.open)}</span>`;
+  }
+
+  /** The kits of one's side, and who has them. They are taken on the wall; with a finger or a free pointer here too. */
+  onKit: (kit: BoxKit) => void = () => undefined;
+  private kits(map: string, all: NonNullable<MatchViewM['kits']>, left: number): string {
+    return `<h3>${all.some((k) => k.mine) ? 'Your kit' : 'Click a kit on the wall'}<em>${left}</em></h3>${all.map((k) => `<button type="button" class="kit ${k.mine ? 'mine' : k.by ? 'taken' : ''}" data-kit="${k.kit}"><img src="${itemIcon(`blockbound:${BOX_KIT_NAMES[k.kit].icon}`)}" alt=""><span><b>${BOX_KIT_NAMES[k.kit].name}</b><i>${k.mine ? 'Yours' : k.by ? nameOf(k.by) : esc(BOX_KIT_NAMES[k.kit].about)}</i><u>${boxKitShown(map, k.kit).map((o) => `<s title="${esc(getItem(o.item)?.displayName ?? '')}"><img src="${itemIcon(o.item)}" alt="">${o.count > 1 ? o.count : ''}</s>`).join('')}</u></span></button>`).join('')}`;
   }
 
   /** Two sides at either end of the clock, more of them all in a row. */
