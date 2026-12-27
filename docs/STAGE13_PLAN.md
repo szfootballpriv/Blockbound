@@ -67,3 +67,25 @@ Rounds between bots only, before and after (seconds, mean of all rounds measured
 | Expert | not measured | 31 to 35 | not measured | 27 to 29 |
 
 At the end the table counts kills in Battle Box (the rounds are on top already); the other games keep their points.
+
+## Parkour Tag (27 Dec)
+
+As in the [rules](https://mcchampionship.com/pages/parkour-tag/) and on the [wiki](https://mcchampionship.fandom.com/wiki/Parkour_Tag):
+
+- Six maps of our own, each with two arenas that are the same block for block (a test compares them), and nowhere a hunter could not get to or out of.
+- A side chooses its hunter before every round: ring the bell, press H, or the button on a phone. Nobody hunts more than their share.
+- Runner Vision shows the hunter through walls for 3 seconds, again after 10.
+- Points: a runner 2 for every 10 seconds, 60 shared by those who last; a hunter 6 a tag (1 less for every 10 seconds), 42 for all of them (7 less), 120 shared by the side whose hunter is through first.
+- Bots run, jump and hide by what they see and hear. How often a jump goes wrong depends on the level.
+
+## Sky Battle (27 Dec, not open yet)
+
+From the [event rules](https://mcchampionship.com/pages/sky-battle/), the [wiki](https://mcchampionship.fandom.com/wiki/Sky_Battle) and [MCC Island](https://mccisland.wiki/Sky_Battle):
+
+- Six maps of our own: Blossom, Copperworks, Frostfall, Castaway, Kingdom, Glowcap. Eight home islands in a ring, better chests further in, the best in the middle.
+- Everyone starts with a stone sword, bow and two arrows, iron pickaxe, leather leggings and boots, and concrete of their colour that does not run out.
+- The chests of the home islands hold the same on every island. 40 for putting somebody out, 2 for each one outlived, 50 for whoever is left.
+- Bots search their island, bridge sneaking, look into the void before every step of a fight, and use what they find.
+
+First measurements between bots (one round each): solo on normal 145 to 204 seconds on all six maps, 0 to 2 of 8 fall by themselves; squads on hard 127 to 227; solo on easy 189 to 227.
+Before the bridges were mended a solo round was over after 40 seconds, because the bots took a run-up on the last block of a bridge.
