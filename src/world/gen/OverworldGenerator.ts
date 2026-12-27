@@ -11,6 +11,7 @@ import {
 import * as B from '../blocks';
 import * as BIO from '../biomes';
 import { FractalNoise, smoothstep } from './noise';
+import { vineBehind, vineHolds } from '../rules';
 import { Random, mix32 } from './random';
 import { ProtoChunk, hash4, hashF } from './proto';
 import { Deep } from './deep';
@@ -952,10 +953,11 @@ export class OverworldGenerator implements ChunkGenerator {
   private placeTrees(chunk: ProtoChunk): void {
     const minX = chunk.cx * 16 - MAX_TREE_REACH, maxX = chunk.cx * 16 + 15 + MAX_TREE_REACH;
     const minZ = chunk.cz * 16 - MAX_TREE_REACH, maxZ = chunk.cz * 16 + 15 + MAX_TREE_REACH;
+    const vines: { x: number; y: number; z: number; id: number }[] = [];
     const w: TreeWriter = {
       log: (x, y, z, id) => chunk.setWorld(x, y, z, id, canLog),
       leaf: (x, y, z, id) => chunk.setWorld(x, y, z, id, canLeaf),
-      vine: (x, y, z, id) => chunk.setWorld(x, y, z, id, isAirOnly),
+      vine: (x, y, z, id) => { chunk.setWorld(x, y, z, id, isAirOnly); if (this.land && B.BLOCKS[id].survive === 'vine') vines.push({ x, y, z, id }); },
       ground: (x, y, z) => chunk.setWorld(x, y, z, B.DIRT, (p) => p === B.GRASS_BLOCK || p === B.PODZOL || p === B.MYCELIUM),
       ...(this.land && {
         floor: (x: number, z: number) => this.surfaceAt(x, z),
@@ -968,6 +970,14 @@ export class OverworldGenerator implements ChunkGenerator {
         if (t.x < minX || t.x > maxX || t.z < minZ || t.z > maxZ) continue;
         growTree(t, w);
       }
+    }
+    // Where one vine grew into another, or a later tree into both, what is left hanging on nothing goes: it would fall within a minute.
+    // (What hangs on the next chunk cannot be judged from here.)
+    vines.sort((a, b) => b.y - a.y);
+    for (const { x, y, z, id } of vines) {
+      if (chunk.getWorld(x, y, z) !== id) continue;
+      const [dx, dz] = vineBehind(id), behind = chunk.getWorld(x + dx, y, z + dz);
+      if (behind >= 0 && !vineHolds(id, behind, chunk.getWorld(x, y + 1, z))) chunk.setWorld(x, y, z, B.AIR, () => true);
     }
     // Bee nests hang on some of them, after every tree so that no other's leaves cover one.
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {

@@ -7,6 +7,9 @@ import { deepen } from '../../src/world/deepen';
 import type { GeneratedChunk } from '../../src/world/gen/ChunkGenerator';
 import { CURRENT_GENERATOR, OverworldGenerator, createGenerator } from '../../src/world/gen/TerrainGenerator';
 import { decodeChunk, encodeChunk } from '../../src/save/chunkCodec';
+import { seedFromString } from '../../src/world/gen/random';
+import { World } from '../../src/world/World';
+import { canSurvive } from '../../src/world/rules';
 import { hashSections, oldLand, shallowSave } from './helpers';
 
 /** The world from y -64 to 0 and the caves of Stage 8.6 (generator version 4). */
@@ -258,4 +261,23 @@ describe('worlds from before', () => {
     expect(top(3)).toEqual([3, 'blockbound:grass_block']);
     expect(top(CURRENT_GENERATOR)).toEqual([-61, 'blockbound:grass_block']);
   });
+});
+
+describe('vines of new land', () => {
+  it('hang on something, and do not fall by themselves', () => {
+    const g = new OverworldGenerator(seedFromString('doors'), CURRENT_GENERATOR), w = new World();
+    expect(biomeById(g.land!.near(8, 8).biome).name).toBe('blockbound:mangrove_swamp');
+    for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) { const r = g.generate(x, z); w.addChunk(new Chunk(x, z, r.sections, r.biomes)); }
+    let all = 0; const loose: string[] = [];
+    for (let z = -32; z < 48; z++) for (let x = -32; x < 48; x++) for (let y = 60; y < 100; y++) {
+      const id = w.getBlock(x, y, z);
+      if (B.BLOCKS[id].survive !== 'vine') continue;
+      all++;
+      if (!canSurvive(w, x, y, z, id)) loose.push(`${x} ${y} ${z}`);
+    }
+    expect(all).toBeGreaterThan(1000);
+    // (On the seam of two chunks one now and then has to be let be.)
+    for (const l of loose) expect(l.split(' ').some((v, i) => i !== 1 && (((+v % 16) + 16) % 16) % 15 === 0), l).toBe(true);
+    expect(loose.length / all).toBeLessThan(0.03);
+  }, 60_000);
 });

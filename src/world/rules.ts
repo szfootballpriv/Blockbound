@@ -49,6 +49,9 @@ function supportOk(id: number, below: number): boolean {
 }
 
 /** Full-face solid block a vine/snow layer can rest against. */
+/** A vine hangs on what is behind it, or on the same vine above. */
+export const vineHolds = (id: number, behind: number, above: number): boolean => above === id || sturdy(behind);
+export const vineBehind = (id: number): [number, number] => VINE_SUPPORT[id];
 function sturdy(id: number): boolean {
   return IS_OPAQUE[id] === 1 || B.getBlock(id).name.endsWith('_leaves');
 }
@@ -142,7 +145,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       return w.getBlock(x, y - 1, z) === PARTNER[id] || twins(id, w.getBlock(x, y - 1, z));
     case 'vine': {
       const [dx, dz] = VINE_SUPPORT[id];
-      return sturdy(w.getBlock(x + dx, y, z + dz)) || w.getBlock(x, y + 1, z) === id;
+      return vineHolds(id, w.getBlock(x + dx, y, z + dz), w.getBlock(x, y + 1, z));
     }
     case 'farmland': {
       // vanilla FarmBlock.canSurvive: nothing solid on top.

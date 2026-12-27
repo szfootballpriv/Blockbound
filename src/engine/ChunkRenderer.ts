@@ -273,7 +273,7 @@ export class ChunkRenderer {
   /** Dispatch dirty sections to the workers and upload finished meshes. */
   update(timeBudgetMs = 4): void {
     // An explosion touches many sections: what does not fit into this frame comes with the next.
-    const began = performance.now(), since = Math.min(500, began - this.updated);
+    const began = performance.now(), since = Math.min(2000, began - this.updated);
     this.updated = began;
     // Where pictures are slow there is more to do for each, or the land would come as slowly as they do.
     const share = Math.max(timeBudgetMs, since * 0.12);
