@@ -9,7 +9,7 @@ const lawn = (page: Page) => page.evaluate(() => {
   s.mobs.spawning = false;
   for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
   s.sim.time.day = 5000;
-  const x0 = Math.floor(g.physics.x), z0 = Math.floor(g.physics.z), y = 140;
+  const x0 = Math.floor(g.physics.x), z0 = Math.floor(g.physics.z), y = 200; // (above every tree)
   for (let x = -18; x <= 18; x++) for (let z = -18; z <= 18; z++) s.world.setBlock(x0 + x, y - 1, z0 + z, grass);
   s.teleport(p, x0 + 0.5, y, z0 + 14.5);
   return { x: x0, y, z: z0 };
