@@ -108,9 +108,18 @@ export async function standOnFlatGround(page: Page): Promise<{ x: number; y: num
       }
       if (ok) return { x: x + 0.5, y: h, z: z + 0.5 };
     }
-    return null;
+    // None at all: a clearing is made where the world begins.
+    const sw = g.server.world, id = window.__blockbound!.registry.blockId, x0 = Math.floor(s.x), z0 = Math.floor(s.z);
+    let y0 = sw.getHeight(x0, z0);
+    while (y0 > 63 && !solid(x0, y0 - 1, z0)) y0--;
+    for (let x = x0 - 3; x <= x0 + 3; x++) for (let z = z0 - 7; z <= z0 + 3; z++) {
+      for (let y = y0 + 12; y >= y0; y--) if (sw.getBlock(x, y, z) !== 0) sw.setBlock(x, y, z, 0);
+      sw.setBlock(x, y0 - 1, z, id('blockbound:grass_block'));
+    }
+    return { x: x0 + 0.5, y: y0, z: z0 + 0.5, made: true };
   });
   expect(spot).not.toBeNull();
+  if ('made' in spot!) await expect.poll(() => page.evaluate((s) => window.__blockbound!.game!.world.getBlock(Math.floor(s.x), s.y - 1, Math.floor(s.z)) === window.__blockbound!.registry.blockId('blockbound:grass_block') && window.__blockbound!.game!.world.getBlock(Math.floor(s.x), s.y, Math.floor(s.z)) === 0, spot!)).toBe(true);
   await page.evaluate((s) => {
     const g = window.__blockbound!.game!;
     Object.assign(g.physics, { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, flying: false });
