@@ -335,11 +335,18 @@ test('parrot: tame with seeds, sit, fly after its owner onto a shoulder, shaken 
   await rightClick(page);
   expect((await bird()).sit).toBe(false);
 
-  // Seven blocks off and three up: it flies over and settles on us.
+  // Seven blocks off and three up, with no trees in between: it flies over and settles on us.
+  await page.evaluate(() => {
+    const g = window.__blockbound!.game!, w = g.server.world, x0 = Math.floor(g.physics.x), y0 = Math.floor(g.physics.y), z0 = Math.floor(g.physics.z), grass = window.__blockbound!.registry.blockId('blockbound:grass_block')!;
+    for (let x = x0 - 2; x <= x0 + 10; x++) for (let z = z0 - 4; z <= z0 + 4; z++) {
+      for (let y = y0 + 14; y >= y0; y--) if (w.getBlock(x, y, z) !== 0) w.setBlock(x, y, z, 0);
+      w.setBlock(x, y0 - 1, z, grass);
+    }
+  });
   const away = () => page.evaluate((id) => {
     const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id);
     if (!m) return;
-    m.x = g.physics.x + 7; m.y = Math.max(g.physics.y + 3, g.world.getHeight(Math.floor(m.x), Math.floor(m.z)) + 2);
+    m.x = g.physics.x + 7; m.y = g.physics.y + 3;
     m.shoulderWait = 200;
     m.noAi = false;
   }, id);
