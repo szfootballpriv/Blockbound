@@ -112,9 +112,16 @@ test('a report reaches whoever runs the server, who can put it away', async () =
   await a.press('[data-action=edit]');
   await a.shot('settings');
   await a.press('[data-action=stop]');
+  // (The answer comes late: by then the owner has read the message and gone on, and stays where they are.)
+  await a.page.evaluate(() => {
+    const o = window.__blockbound!.online as unknown as { ask(op: string, ...more: unknown[]): Promise<unknown> }, ask = o.ask.bind(o);
+    o.ask = async (op, ...more) => { const r = await ask(op, ...more); if (op === 'stopServer') await new Promise((go) => setTimeout(go, 4000)); return r; };
+  });
   await a.press('[data-action=yes]');
   await expect(b.page.locator('[data-screen=message]')).toContainText(/stopped/i);
   for (const p of [a, b]) { await p.press('[data-screen=message] [data-action=ok]'); await p.page.waitForSelector('[data-screen=net-lobby]'); }
+  await a.page.waitForTimeout(4500);
+  await expect(a.page.locator('[data-screen=net-lobby]')).toBeVisible();
   expect(await b.ask('join', { id: s.id, view: 3 }).catch((e) => String(e))).toMatch(/not running|stopped/i);
 });
 

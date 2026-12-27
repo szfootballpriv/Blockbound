@@ -120,6 +120,13 @@ export class OnlineMenus {
     el.querySelector('input')?.focus();
   }
 
+  /** Do this to a server, then go on; but whoever went to another screen in the meantime (told that it stopped, say) is left there. */
+  private async done(op: 'restartServer' | 'stopServer' | 'deleteServer', id: string, then: () => unknown): Promise<void> {
+    const at = this.menus.root.firstElementChild;
+    await this.online.ask(op, { id }, 40_000);
+    if (!this.inGame && this.menus.root.firstElementChild === at) await then();
+  }
+
   // --- Coming in -------------------------------------------------------------------------------------
 
   /** From the title screen: connect, then log in or straight to the servers. */
@@ -517,9 +524,9 @@ export class OnlineMenus {
     });
     this.on(el, 'back', back);
     this.on(el, 'start', async () => { await this.online.ask('startServer', { id }); return back(); });
-    this.on(el, 'restart', () => this.confirm('Restart the Server?', 'The world is saved. Everyone playing comes back by themselves after a moment.', 'Restart', here, async () => { await this.online.ask('restartServer', { id }, 40_000); if (!this.inGame) return back(); }));
-    this.on(el, 'stop', () => this.confirm('Stop the Server?', 'The world is saved and everyone has to leave. Nobody can join until it is started again.', 'Stop', here, async () => { await this.online.ask('stopServer', { id }, 40_000); if (!this.inGame) return back(); }));
-    this.on(el, 'delete', () => this.confirm('Delete the Server?', `"${s.name}", its members and bans will be gone. The world stays under My Worlds.`, 'Delete', here, async () => { await this.online.ask('deleteServer', { id }, 40_000); if (!this.inGame) this.lobby('mine'); }));
+    this.on(el, 'restart', () => this.confirm('Restart the Server?', 'The world is saved. Everyone playing comes back by themselves after a moment.', 'Restart', here, () => this.done('restartServer', id, back)));
+    this.on(el, 'stop', () => this.confirm('Stop the Server?', 'The world is saved and everyone has to leave. Nobody can join until it is started again.', 'Stop', here, () => this.done('stopServer', id, back)));
+    this.on(el, 'delete', () => this.confirm('Delete the Server?', `"${s.name}", its members and bans will be gone. The world stays under My Worlds.`, 'Delete', here, () => this.done('deleteServer', id, () => this.lobby('mine'))));
   }
 
   /** Members, bans and reports. */
