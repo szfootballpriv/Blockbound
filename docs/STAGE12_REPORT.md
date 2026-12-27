@@ -86,7 +86,7 @@ These numbers count names. That a name is there does not say that every detail o
 | onlineStage12 | The test took a forest on the surface for a cave land | Test corrected |
 | animals | The test set the parrot inside a tree top | Test corrected |
 | stage2 | The test counted memory not yet swept up; its pond froze in a world that is now snowy | Test corrected; the limit is now 120 MB after a sweep instead of 450 |
-| onlineExplore | A key put into a vault was not taken within 20 seconds, in a world chosen at random. The cause is not known | Repeated in 11 more random worlds: the vault took every key in the 10 that got that far. In one the test looked for a dungeon's chest before the land had arrived; it now waits. (495 dungeons were made and looked at: each has a chest; and all 61 vaults of 14 trial chambers can be reached.) |
+| onlineExplore | A key put into a vault was not taken within 20 seconds, in a world chosen at random. The cause is not known | Repeated in 11 more random worlds: the vault took every key in the 10 that got that far. In one the test looked for a dungeon's chest before the land had arrived; it now waits, and passed three times out of three. (495 dungeons were made and looked at: each has a chest; and all 61 vaults of 14 trial chambers can be reached.) |
 
 All of them passed when repeated on the final version, with the groups the last changes touch (companions, new land on desktop and phone, playing online). The other groups were not run again after those last changes.
 
