@@ -1,6 +1,7 @@
 import { GAME_IDS, GAMES, TEAMS, TEAM_IDS, cleanChoice, seatsOf, type GameId, type MatchChoice } from '../mcc/games';
 import { clock, noStats } from '../mcc/stats';
 import type { MccPort } from '../mcc/port';
+import { playable } from '../mcc/games/index';
 import type { Ask, MatchCard, MatchViewM, StatsAnswer } from '../mcc/view';
 import { BOT_LEVELS } from '../pvp/kit';
 import { LEVEL_NAMES } from '../pvp/PvpSession';
@@ -47,7 +48,7 @@ export class MccMenus {
   home(): void {
     const v = this.port?.view, inside = !!this.port, mine = v?.match, el = this.menus.show(`
       <h2>MCC Minigames</h2>
-      <div class="mcc-games" data-testid="mcc-games">${GAME_IDS.map((id, i) => { const g = GAMES[id]; return `<button class="btn mcc-card" data-game="${id}" style="--accent:${ACCENT[id]}"><span class="pic"><img src="${itemIcon(`blockbound:${g.icon}`)}" alt=""></span><span class="nm">${i + 1}. ${esc(g.name)}</span><span class="ab">${esc(g.about)}</span><span class="live" data-live="${id}"></span></button>`; }).join('')}</div>
+      <div class="mcc-games" data-testid="mcc-games">${GAME_IDS.map((id, i) => { const g = GAMES[id]; return `<button class="btn mcc-card" data-game="${id}" style="--accent:${ACCENT[id]}"${playable(id) ? '' : ' disabled'}><span class="pic"><img src="${itemIcon(`blockbound:${g.icon}`)}" alt=""></span><span class="nm">${i + 1}. ${esc(g.name)}</span><span class="ab">${esc(g.about)}</span><span class="live" data-live="${id}">${playable(id) ? '' : 'Being built'}</span></button>`; }).join('')}</div>
       ${inside ? '<div class="mcc-list" data-testid="mcc-matches"></div>' : ''}
       <div class="btn-row mcc-row">
         ${mine?.phase === 'waiting' ? `<button class="btn" data-action="begin"${mine.you?.host ? '' : ' disabled'}>Begin Now</button><button class="btn" data-action="stop">Stop Waiting</button>` : ''}
@@ -71,7 +72,7 @@ export class MccMenus {
       const v = this.port.view, all = v?.matches ?? [], k = JSON.stringify([all, v?.match?.key]);
       if (k === key) return;
       key = k;
-      for (const id of GAME_IDS) { const n = all.filter((m) => m.game === id).reduce((s, m) => s + m.people, 0); el.querySelector(`[data-live="${id}"]`)!.textContent = n ? `${n} playing` : ''; }
+      for (const id of GAME_IDS) { const n = all.filter((m) => m.game === id).reduce((s, m) => s + m.people, 0); el.querySelector(`[data-live="${id}"]`)!.textContent = n ? `${n} playing` : playable(id) ? '' : 'Being built'; }
       list.innerHTML = all.length ? all.map((m) => this.card(m, v?.match?.key === m.key)).join('') : this.port.online ? '<div class="mcc-none">No match is running. Choose a game to open one.</div>' : '';
       for (const b of list.querySelectorAll<HTMLElement>('[data-key]')) b.addEventListener('click', () => void this.ask(b.dataset.do === 'join' ? { do: 'join', key: b.dataset.key! } : { do: 'watch', key: b.dataset.key! }).then((ok) => ok && this.actions.play()));
     };
@@ -86,6 +87,7 @@ export class MccMenus {
 
   /** One game: its rules, and how to play it. */
   setup(id: GameId): void {
+    if (!playable(id)) { this.actions.toast(`${GAMES[id].name} is still being built.`); if (this.port) this.actions.play(); return; }
     const g = GAMES[id], inside = !!this.port, online = !!this.port?.online;
     let c = this.choiceOf(id), team = '';
     const el = this.menus.show(`

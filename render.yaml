@@ -26,3 +26,7 @@ services:
         value: "12"
       - key: MAX_CHUNKS
         value: "500"
+      - key: MCC_MATCHES
+        value: "2"
+      - key: MCC_BOTS
+        value: "8"

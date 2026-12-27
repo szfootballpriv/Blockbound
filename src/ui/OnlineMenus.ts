@@ -4,6 +4,8 @@ import type { Online } from '../net/Online';
 import { HAIRS, LIMITS, SERVER_MODES, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type OwnSkin, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
 import { hairColour, shirtColour, skinColour } from '../engine/player/playerModel';
 import type { MatchSetup } from '../pvp/kit';
+import { GAMES, GAME_IDS } from '../mcc/games';
+import { playable } from '../mcc/games/index';
 import { itemIcon } from './icons';
 import { DIFFICULTY_NAMES, esc, type Menus } from './Menus';
 import { PlayerPreview } from './PlayerPreview';
@@ -30,7 +32,7 @@ const MODE_NAMES: Record<ServerMode, string> = { survival: 'Survival', lifesteal
 const NOTES: Partial<Record<ServerMode, string>> = {
   lifesteal: 'Kill a player and take one of their hearts. Everyone starts with 10, the most is 20, and at 0 you are banned.',
   hardcore: 'Hard difficulty and one life. Whoever dies can only watch.',
-  mcc: 'A lobby and the seven MCC games: Battle Box, Parkour Tag, Sky Battle, Parkour Warrior, TGTTOS, Survival Games and Hole in the Wall. Bots fill the free places.',
+  mcc: `A lobby with the MCC games${GAME_IDS.every(playable) ? ': Battle Box, Parkour Tag, Sky Battle, Parkour Warrior, TGTTOS, Survival Games and Hole in the Wall' : `. Ready to play: ${GAME_IDS.filter(playable).map((g) => GAMES[g].name).join(', ')}. The others are being built`}. Bots fill the free places.`,
 };
 const MODE_ICONS: Record<ServerMode, string> = { survival: 'blockbound:grass_block', lifesteal: 'blockbound:enchanted_golden_apple', hardcore: 'blockbound:wither_skeleton_skull', creative: 'blockbound:bricks', arena: 'blockbound:diamond_sword', mcc: 'blockbound:slime_ball' };
 const AUDIENCE: Record<Audience, string> = { everyone: 'Everyone', friends: 'Friends', nobody: 'Nobody' };

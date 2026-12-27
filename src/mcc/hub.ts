@@ -5,7 +5,7 @@ import { BOX_KITS, GAMES, TEAM_IDS, TEAMS, cleanChoice, type MatchChoice, type T
 import { DONE_TICKS, MccMatch, dress, type MatchHost, type Seat } from './match';
 import { drawn, plotOf, slotOf, MAX_SLOTS } from './world';
 import { PLANS } from './maps';
-import { newMatch } from './games/index';
+import { newMatch, playable } from './games/index';
 import { SHIRTS, type Outfit, type Shirt } from '../net/wire';
 import type { Outcome } from './stats';
 import type { Ask, MatchCard, MccView } from './view';
@@ -172,6 +172,7 @@ export class MccHub implements WorldRules {
   private play(p: ServerPlayer, raw: MatchChoice): string | null {
     const c = cleanChoice(raw);
     if (!c) return 'There is no such game.';
+    if (!playable(c.game)) return 'That game is still being built.';
     const now = this.matchOf(p.id);
     if (now && now.phase !== 'waiting') return 'You are in a match already.';
     // Somebody waiting for the same game with the same sides: go in with them.

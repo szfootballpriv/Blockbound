@@ -16,11 +16,13 @@ const folder = (name: string): string => fileURLToPath(new URL(`../${name}`, imp
 const site = env.SITE_DIR ?? (existsSync(folder('dist')) ? folder('dist') : folder('website'));
 
 RoomChunks.budget = num('MAX_CHUNKS', RoomChunks.budget);
+// A small host (Render's free plan, or one told to take few players) runs fewer minigames at a time.
+const small = !!env.RENDER || num('MAX_PLAYERS', 60) <= 8;
 try {
   const app = await startApp({
     port: num('PORT', 8080), host: env.HOST || undefined, database: env.DATABASE_URL || env.DATA_FILE || 'data/blockbound.db', site: existsSync(site) ? site : undefined,
     proxies: num('PROXIES', 0), origins: env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean), connectionsPerIp: num('CONNECTIONS_PER_IP', 20),
-    maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), mccMatches: num('MCC_MATCHES', 3), mccBots: num('MCC_BOTS', 24), maxView: num('MAX_VIEW', 10), farView: num('FAR_VIEW', 13), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS === '1', threads: num('THREADS', 0) || undefined,
+    maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), mccMatches: num('MCC_MATCHES', small ? 2 : 3), mccBots: num('MCC_BOTS', small ? 8 : 24), maxView: num('MAX_VIEW', 10), farView: num('FAR_VIEW', 13), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS === '1', threads: num('THREADS', 0) || undefined,
   });
   console.log(`BLOCKBOUND server ready on port ${app.port}${existsSync(site) ? ` (http://localhost:${app.port})` : ', without the game page (run "npm run build" first to serve it too)'}`);
   // Render's free disk is wiped with every start.
