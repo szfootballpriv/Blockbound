@@ -1053,6 +1053,9 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
 .skin-acts .btn, .skin-foot .btn { width: auto; flex: 1 1 auto; height: calc(16 * var(--px)); margin: 0; font-size: calc(7 * var(--px)); padding: 0 calc(4 * var(--px)); }
 .skin-foot { width: min(96vw, calc(400 * var(--px))); }
 .screen[data-screen=skins] .btn.go:not(:disabled), .skin-top .btn.go { background-color: #3f7d35; }
+.skin-news { font-size: calc(6.5 * var(--px)); line-height: 1.4; color: #c0c0c0; text-align: center; min-height: calc(9 * var(--px)); }
+.skin-news[data-news=seen] { color: #8dff7a; }
+.skin-news[data-news=waiting], .skin-news[data-news=refused] { color: #ffcf5a; }
 .screen[data-screen=skins] .net-error { min-height: calc(9 * var(--px)); font-size: calc(6.5 * var(--px)); line-height: calc(9 * var(--px)); color: #ff7070; text-align: center; }
 .screen[data-screen=skins] .net-error.good { color: #8dff7a; }
 

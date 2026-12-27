@@ -270,6 +270,15 @@ export class Accounts {
     });
     a.outfit = outfit;
   }
+  /** Logging in: is the skin they are said to wear really here? What is not is not said any more, so that the page that has it sends it again. */
+  async mendSkin(a: Account): Promise<void> {
+    const { own, ...rest } = a.outfit;
+    if (!own?.id) return;
+    const r = await this.db.one<{ id: string }>('SELECT id FROM skins WHERE account = ?', a.id);
+    if (r?.id === own.id || a.outfit.own !== own) return;
+    a.outfit = r ? { ...rest, own: { id: r.id, at: own.at } } : rest;
+    await this.db.run('UPDATE accounts SET outfit = ? WHERE id = ?', JSON.stringify(a.outfit), a.id);
+  }
   async skin(id: unknown): Promise<{ data: string; slim: boolean }> {
     const r = typeof id === 'string' ? await this.db.one<{ data: string; slim: number }>('SELECT data, slim FROM skins WHERE id = ? LIMIT 1', id) : undefined;
     return r ? { data: r.data, slim: !!r.slim } : refuse('missing', 'Nobody wears that skin any more.');

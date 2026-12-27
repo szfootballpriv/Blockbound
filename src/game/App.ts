@@ -296,9 +296,10 @@ export class App {
       game: () => this.pause(true),
       message: (username) => { if (this.game?.link) { this.menus.hide(); this.openChat(username); } else this.menus.message('Not Now', 'You can write to friends from here. For anyone else, join the server they are on.', 'Back', () => this.onlineMenus.lobby('friends')); },
     });
-    this.skinMenus = new SkinMenus(this.menus, this.wardrobe, { back: () => this.skinsBack(), outfit: () => this.online.me?.outfit });
+    this.skinMenus = new SkinMenus(this.menus, this.wardrobe, { back: () => this.skinsBack(), outfit: () => this.online.me?.outfit, news: () => this.netSkins.news });
     this.wardrobe.onWorn(() => this.dress());
-    this.online.onEnter = () => void this.netSkins.sync();
+    this.online.onEnter = () => void this.netSkins.enter();
+    this.netSkins.onNews = () => this.skinMenus.told();
     this.netSkins.onTrouble = (t) => this.hud.toast(`Your skin could not be sent: ${t}`);
     faces.skin = (own) => (this.wardrobe.others || own.id === this.online.me?.outfit.own?.id ? this.netSkins.get(own) : null);
     this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin });
@@ -758,6 +759,7 @@ export class App {
       this.menus.hide();
       this.ui.play(link ? 'ui.server.join' : 'ui.world.enter', 0.6);
       ready?.(game);
+      if (link && !this.wardrobe.others) this.hud.toast("You see everyone in the default look: Others' Skins is off. Switch it on under Skins.", 7000);
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
       // (The chat of a server is opened by `enterServer`, with what was said before.)

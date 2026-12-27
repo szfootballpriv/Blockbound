@@ -142,7 +142,44 @@ describe('the same skin on every device', () => {
     expect(sameSkin((await b.net.get(a.online.me.outfit.own!))!, s)).toBe(true);
     expect(told).toEqual([]);
     // What nobody has any more is not asked for over and over.
+    expect([a.net.news, b.net.news]).toEqual(['seen', 'plain']);
     expect(await b.net.get({ id: 'f'.repeat(32), at: 1 })).toBeNull();
     p.close(); q.close();
+  });
+  it('what the server has lost is sent again on logging in, and those who asked meanwhile get it after all', async () => {
+    const p = await NetPlayer.signUp(app.url, 'Loser'), q = await NetPlayer.signUp(app.url, 'Seeker'), a = device(p), s = skin(true), db = (app.hub as unknown as { db: { run(q: string, ...v: unknown[]): Promise<number> } }).db;
+    a.w.wear(a.w.keep(s, 'Mine').id);
+    await a.net.sync();
+    const { own } = a.online.me.outfit;
+    expect(await db.run('DELETE FROM skins WHERE id = ?', own!.id)).toBe(1);
+    // Both sides still speak of it as if it were there: that is how nobody ever saw it, and nothing was said.
+    expect(a.w.worn!.net).toBe(own!.id);
+    const b = device(q);
+    b.net.second = 100;
+    const looks = b.net.get(own!), r = await p.again(app.url), told: string[] = [];
+    expect(r.me.outfit.own).toBeUndefined();
+    a.online.me = r.me; a.online.ask = (op, d) => r.ask(op, d);
+    a.net.onTrouble = (t) => told.push(t);
+    await a.net.enter();
+    expect(a.net.news).toBe('seen');
+    expect(sameSkin((await looks)!, s)).toBe(true);
+    // And if it goes missing without the server knowing, the page finds out by asking for it as others do.
+    await db.run('DELETE FROM skins WHERE id = ?', own!.id);
+    await a.net.enter();
+    expect(a.net.news).toBe('seen');
+    expect(sameSkin(unpackSkin((await q.ask('skinOf', { id: own!.id })).data, true)!, s)).toBe(true);
+    expect(told).toEqual([]);
+    r.close(); q.close();
+  });
+  it('one put on while the world is still loading is the one others see', async () => {
+    const a = await NetPlayer.signUp(app.url, 'Hasty'), b = await NetPlayer.signUp(app.url, 'Waiter');
+    const { id } = await a.ask('createServer', { name: 'Wardrobe', visibility: 'public', rules: { mode: 'creative', difficulty: 'peaceful' } });
+    await b.join(id);
+    const joining = a.join(id), own = (await a.ask<OwnProfile>('skin', { data: packSkin(skin()) })).outfit.own!;
+    await joining;
+    const seen = () => (b as unknown as { got: { t: string; player: { name: string; outfit?: { own?: { id: string } } } }[] }).got.filter((m) => m.t === 'playerAdd' && m.player.name === 'Hasty').at(-1)?.player.outfit?.own?.id;
+    for (let i = 0; i < 60 && seen() !== own.id; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(seen()).toBe(own.id);
+    a.close(); b.close();
   });
 });

@@ -1,5 +1,6 @@
 import { playerModel } from '../engine/player/playerModel';
 import { skinOfModel, type Hit } from '../engine/player/skinModel';
+import type { SkinNews } from '../net/skins';
 import type { Outfit } from '../net/wire';
 import { SKIN_PARTS, SKIN_SIZE, faceRect, partSize, placeMap, skinFromImage, withArms, type Skin, type SkinFace, type SkinLayer, type SkinPart } from '../skin/skin';
 import { MOST_SKINS, SKIN_NAME, type Kept, type Wardrobe } from '../skin/wardrobe';
@@ -61,6 +62,16 @@ export async function readSkin(file: Blob): Promise<Skin> {
   return skinFromImage(width, height, g.getImageData(0, 0, width, height).data);
 }
 
+/** What is said of the skin one wears and those one plays with. */
+const NEWS: Record<SkinNews, string> = {
+  alone: 'Friends see your skin once you are logged in to Multiplayer.',
+  plain: 'You wear the default look, and friends see that.',
+  sending: 'Sending your skin to the server...',
+  waiting: 'The server is busy. Your skin is sent again in a moment.',
+  seen: 'Your friends see this skin online.',
+  refused: 'Your skin could not be sent.',
+};
+
 /** The Skins screens: everything the player has, what they wear, bringing one in, and drawing one. */
 export class SkinMenus {
   private view: SkinView | null = null;
@@ -69,7 +80,10 @@ export class SkinMenus {
   private colour = '#3f86d8';
   private used: string[] = [];
 
-  constructor(private menus: Menus, private wardrobe: Wardrobe, private act: { back(): void; outfit(): Outfit | undefined }) {}
+  constructor(private menus: Menus, private wardrobe: Wardrobe, private act: { back(): void; outfit(): Outfit | undefined; news(): SkinNews }) {}
+
+  /** There is news of whether others see it. */
+  told: () => void = () => undefined;
 
   /** The game's own character, as the player has it. */
   private plain(): Skin { return skinOfModel(playerModel('player', this.act.outfit())); }
@@ -90,6 +104,7 @@ export class SkinMenus {
           </div>
         </div>
       </div>
+      <div class="skin-news" data-testid="skin-news" role="status"></div>
       <div class="net-error" role="alert"></div>
       <div class="btn-row skin-foot">
         <button class="btn" data-action="new">Design New...</button><button class="btn" data-action="import">Import PNG...</button><button class="btn" data-action="others"></button><button class="btn" data-action="back">Done</button>
@@ -121,6 +136,14 @@ export class SkinMenus {
       el.querySelector('[data-action=others]')!.textContent = `Others' Skins: ${w.others ? 'ON' : 'OFF'}`;
       view.setSkin({ ...now(), px: now().px.slice() });
     };
+    this.told = () => {
+      const e = el.querySelector<HTMLElement>('.skin-news');
+      if (!e?.isConnected) return;
+      const n = this.act.news();
+      e.dataset.news = n;
+      e.textContent = NEWS[n];
+    };
+    this.told();
     if (view.ok) view.mount(el.querySelector('.skin-stage')!); else el.querySelector('.skin-stand')!.classList.add('hidden');
     this.selected ??= w.worn?.id ?? null;
     draw();

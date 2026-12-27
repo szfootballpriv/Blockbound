@@ -128,7 +128,7 @@ export class Hub {
       account: e.account, token: e.token, ip, wire, ping: 0, on: null, joining: 0, chat: new Bucket(5, 0.8), asks: new Bucket(40, 8), skins: new Bucket(8, 0.1), lastLine: '', repeats: 0, heard: [], close,
     };
     this.sessions.set(s.account.id, s);
-    await this.social.load(s.account.id);
+    await Promise.all([this.social.load(s.account.id), this.accounts.mendSkin(s.account).catch((e) => console.warn('A skin could not be looked for:', (e as Error).message))]);
     this.around(s.account.id);
     return s;
   }
@@ -586,6 +586,9 @@ export class Hub {
     const j = await room.join({ account: s.account, wire: s.wire, view: this.viewFor(d.view), rank: RANKS[roleOf(place)], layout: d.layout, ping: () => s.ping });
     if (s.joining !== mine || this.sessions.get(s.account.id) !== s) { room.leave(s.account.id); return refuse('stopped', 'You left before the world was ready.'); }
     s.on = { server, room, place };
+    // (Put on something else while the world was loading.)
+    const p = room.seats.get(s.account.id)?.p;
+    if (p && p.outfit !== s.account.outfit) room.dress(p, s.account.outfit);
     room.server.commands.house!.capacity = server.capacity;
     s.account.totals.joins++;
     place.visited = Date.now();
