@@ -460,21 +460,26 @@ test('performance: streaming, draw calls and bounded memory while travelling', a
   const t0 = Date.now();
   // Travel 40 chunks in 8 hops; the loaded set must stay bounded and meshes freed.
   const samples: { chunks: number; meshes: number; heap: number; geometries: number }[] = [];
+  // What is still held, not what waits to be swept: that comes and goes between 200 and 400 MB by chance.
+  const cdp = await page.context().newCDPSession(page);
   for (let i = 0; i < 8; i++) {
     await page.evaluate(() => { const g = window.__blockbound!.game!; g.physics.flying = true; g.physics.x += 80; g.physics.y = 140; });
     await waitIdle(page);
     samples.push(await page.evaluate(() => {
       const g = window.__blockbound!.game!;
-      const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
-      return { chunks: g.world.chunkCount, meshes: g.chunkRenderer.stats().meshes, heap: mem?.usedJSHeapSize ?? 0, geometries: window.__blockbound!.renderer.info().geometries };
+      return { chunks: g.world.chunkCount, meshes: g.chunkRenderer.stats().meshes, heap: 0, geometries: window.__blockbound!.renderer.info().geometries };
     }));
+    await cdp.send('HeapProfiler.collectGarbage');
+    samples.at(-1)!.heap = ((await cdp.send('Runtime.getHeapUsage')) as { usedSize: number }).usedSize;
   }
   const elapsed = Date.now() - t0;
   const r = 8 + 1 + 2; // render distance + load margin + unload hysteresis
   const maxChunks = Math.ceil(Math.PI * (r + 1) * (r + 1));
   for (const s of samples) expect(s.chunks).toBeLessThanOrEqual(maxChunks);
-  const heaps = samples.map((s) => s.heap).filter((h) => h > 0);
-  if (heaps.length) expect(Math.max(...heaps)).toBeLessThan(400 * 1048576);
+  const heaps = samples.map((s) => s.heap);
+  expect(Math.min(...heaps)).toBeGreaterThan(0);
+  expect(Math.max(...heaps)).toBeLessThan(120 * 1048576);
+  expect(heaps.at(-1)!, 'nothing piles up on the way').toBeLessThan(heaps[0] * 1.3);
   const geos = samples.map((s) => s.geometries);
   expect(Math.max(...geos)).toBeLessThan(Math.min(...geos) * 2 + 200); // geometries are disposed, not leaked
   // Frame statistics with the view settled.
