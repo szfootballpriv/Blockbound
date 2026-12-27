@@ -25,3 +25,21 @@ Everything is decided by the server: who is out, finished, tagged, scored, and w
 
 ## Statistics
 Per player and game: played, won, lost, eliminations, finishes, best times, and the latest matches. Offline in the browser; online in tables of their own. A match counts once, whatever happens to the connection.
+
+## What the real games do (looked up 27 Dec; rules and feel only)
+
+The pages themselves could not be opened from here; this is what the search results said of
+[Battle Box](https://mcchampionship.com/pages/battle-box/), [Parkour Tag](https://mcchampionship.com/pages/parkour-tag),
+[Sky Battle](https://mccisland.wiki/Sky_Battle), [Parkour Warrior](https://mcchampionship.fandom.com/wiki/Parkour_Warrior),
+[TGTTOS](https://mccisland.wiki/TGTTOS), [Survival Games](https://mcchampionship.fandom.com/wiki/Survival_Games) and
+[Hole in the Wall](https://mccisland.wiki/Hole_in_the_Wall). Our maps are drawn from nothing; none is a copy.
+
+| Game | Theirs | What we take |
+|---|---|---|
+| Battle Box | 9 rounds of one minute, one life, fill the 3x3 or hold most of it at the end, 5 kits that vary by map | the minute, the one life, most-at-the-end, kits |
+| Parkour Tag | one hunter of each team hunts the other team's three runners; coins for time survived, a tag is worth less the later it comes; a bonus for the hunter who is done first | exactly this shape: two arenas side by side, a new hunter each round |
+| Sky Battle | islands all as far from the middle; stone sword, bow and two arrows, blocks, pickaxe; chests of five tiers (tier 0 at home, one best chest in the middle); TNT, creeper eggs, rods, cobwebs; border closes | the start, the tiers, places of chests fixed and loot not |
+| Parkour Warrior | stages of three obstacles, a bonus path at the start of each stage (bronze, silver, gold), three endings of different difficulty, medals | stages, bonus paths, medals, three endings |
+| TGTTOS | six rounds on six maps; some with blocks, some bare races; pushing allowed; a fall sends one back; now and then a modifier for a round | a map a round, both sorts, pushing, modifiers |
+| Survival Games | grace period without PvP, chests in buildings, a few airdrops under a beam, unlimited levels at enchanting tables, border to the middle, last stand | all of it |
+| Hole in the Wall | 24 on one platform, 3.5 to 4 minutes; walls that stop short, turn up on the other side, come back, rush; tricks more and more often; platform shrinks and walls speed up | all of it, with our own patterns |

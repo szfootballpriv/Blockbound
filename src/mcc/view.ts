@@ -52,6 +52,8 @@ export interface MatchViewM {
   /** Battle Box: what lies on the nine places of the middle. */
   square?: (TeamId | 'none' | 'white')[];
   results?: ResultRow[];
+  /** People walk through one another. */
+  ghosts?: true;
   seats: number; people: number; bots: number; closed?: true;
 }
 

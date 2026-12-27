@@ -12,7 +12,7 @@ export const woolOf = (t: TeamId): number => woolIds.get(t)!;
 
 /** Two sides, nine blocks of wool: the first to have all nine in its colour, or whoever is left. */
 export class BattleBox extends MccMatch {
-  get roundTicks(): number { return 90 * 20; }
+  get roundTicks(): number { return 60 * 20; }
   /** The nine places, as [x, y, z] in the world. */
   square: [number, number, number][] = [];
   private held: Record<string, number> = {};

@@ -259,16 +259,20 @@ function hatModel(item: string): ModelDef {
   };
 }
 
+/** Leather in any colour: lit edges, body and shade of it. */
+function dyed(dye: number): Pal { const c: RGB = [dye >> 16 & 255, dye >> 8 & 255, dye & 255]; return { L: mix(c, [255, 255, 255], 0.28), B: c, D: mix(c, [0, 0, 0], 0.34) }; }
+
 /** What a worn item looks like, and a name for that look; null for what does not show. */
-export function wornModel(slot: ArmorSlot, item: string | null | undefined, trim?: string): { key: string; make: () => ModelDef } | null {
+export function wornModel(slot: ArmorSlot, item: string | null | undefined, trim?: string, dye = -1): { key: string; make: () => ModelDef } | null {
   const d = item ? getItem(item) : undefined, m = d?.armor?.material;
   if (m === 'elytra') return null;
-  if (m) return { key: `${slot}:${m}${trim ? `:${trim}` : ''}`, make: () => armorModel(slot, m, trim) };
+  if (m !== 'leather') dye = -1;
+  if (m) return { key: `${slot}:${m}${trim ? `:${trim}` : ''}${dye >= 0 ? `#${dye}` : ''}`, make: () => armorModel(slot, m, trim, dye) };
   return d?.hat && slot === 'head' ? { key: `hat:${item}`, make: () => hatModel(item!) } : null;
 }
 
 /** One armor piece of one material, as a model with the player's skeleton (so the same pose fits it); `trim`: its pattern and what of, "rib:gold". */
-export function armorModel(slot: ArmorSlot, material: ArmorMaterial, trim?: string): ModelDef {
+export function armorModel(slot: ArmorSlot, material: ArmorMaterial, trim?: string, dye = -1): ModelDef {
   const [pattern, stuff] = trim ? trim.split(':') : [], colour = stuff ? trimColour(stuff, material) : 0, tint: RGB = [colour >> 16, colour >> 8 & 255, colour & 255];
   const piece = PIECE_PARTS[slot];
   const parts: PartDef[] = PARTS.map((pt) => ({
@@ -276,7 +280,7 @@ export function armorModel(slot: ArmorSlot, material: ArmorMaterial, trim?: stri
     // Sleeves a hair wider than the chestplate: in one plane they would flicker through each other.
     cubes: piece.parts.includes(pt.name) ? pt.cubes.map((c) => ({ ...c, inflate: piece.inflate + (pt.name.startsWith('arm') ? 0.04 : 0) })) : [],
   }));
-  const pal = PAL[material];
+  const pal = dye >= 0 ? dyed(dye) : PAL[material];
   return {
     parts,
     paint(part, _cube, face, u, v, w, h, p) {

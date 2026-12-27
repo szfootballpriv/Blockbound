@@ -202,6 +202,22 @@ export function liveIcons(): void {
  * Inner HTML for a slot holding `s`: the icon, the count and, for worn
  * tools, a durability bar (vanilla: 13 px wide, green to red).
  */
+/** Leather in the colour it was dyed: its picture's light and shade, in that colour. */
+function dyedIcon(item: string, dye: number): string {
+  const key = `${item}#${dye}`, hit = cache.get(key);
+  if (hit) return hit;
+  const c = tileCanvas(flatIcon(getItem(item)!) ?? '', 0xffffff, 1), g = c.getContext('2d')!, d = g.getImageData(0, 0, S, S), out = document.createElement('canvas');
+  for (let i = 0; i < d.data.length; i += 4) { const l = (d.data[i] + d.data[i + 1] + d.data[i + 2]) / 3 / 108; for (let k = 0; k < 3; k++) d.data[i + k] = Math.min(255, (dye >> (16 - 8 * k) & 255) * l + 6); }
+  g.putImageData(d, 0, 0);
+  out.width = out.height = 64;
+  const o = out.getContext('2d')!;
+  o.imageSmoothingEnabled = false;
+  o.drawImage(c, 8, 8, 48, 48);
+  const url = out.toDataURL();
+  cache.set(key, url);
+  return url;
+}
+
 export function stackHtml(s: ItemStack | null): string {
   if (!s) return '';
   let bar = '';
@@ -212,7 +228,7 @@ export function stackHtml(s: ItemStack | null): string {
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
   const at = s.lodestone, live = liveLook(s.item, at);
-  const icon = s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, isSpent(s) ? 'elytra_broken' : s.loaded ? loadedLook(s.loaded) : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : live);
+  const icon = s.dye !== undefined ? dyedIcon(s.item, s.dye) : s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, isSpent(s) ? 'elytra_broken' : s.loaded ? loadedLook(s.loaded) : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : live);
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
   return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;

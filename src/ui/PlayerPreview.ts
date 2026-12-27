@@ -117,7 +117,7 @@ export class PlayerPreview {
     ARMOR_SLOTS.forEach((slot: ArmorSlot, i) => {
       const s = armor[i];
       if (slot === 'chest') this.setWings(s?.item === ELYTRA, !!s && glints(s));
-      const look = wornModel(slot, s?.item, s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined), m = look?.key ?? null;
+      const look = wornModel(slot, s?.item, s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined, s?.dye), m = look?.key ?? null;
       if (m && m === this.worn[i]) (this.armor.get(m)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       if (m === this.worn[i]) return;
       const old = this.worn[i] ? this.armor.get(this.worn[i]!) : undefined;

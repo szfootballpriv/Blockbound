@@ -320,7 +320,7 @@ export class PlayerRenderer {
   /** Give a body the armor and items it carries. */
   private dress(r: Replica): void {
     ARMOR_SLOTS.forEach((slot, i) => {
-      const worn = wornModel(slot, r.look.armor[i], r.look.trims?.[i] || undefined), key = worn?.key ?? null;
+      const worn = wornModel(slot, r.look.armor[i], r.look.trims?.[i] || undefined, r.look.dyes?.[i]), key = worn?.key ?? null;
       if (key === r.armorKey[i]) return;
       r.armorKey[i] = key;
       const old = r.armor[i];

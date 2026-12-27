@@ -11,7 +11,7 @@ const SHOWS = 48, REACH = 96;
 export class WorldBorder {
   readonly group = new THREE.Group();
   private walls: THREE.Mesh[] = [];
-  private uniforms = { uTime: { value: 0 }, uEye: { value: new THREE.Vector3() } };
+  private uniforms = { uTime: { value: 0 }, uEye: { value: new THREE.Vector3() }, uColour: { value: new THREE.Color(0.125, 0.627, 1) } };
   private geometry = new THREE.PlaneGeometry(2 * SHOWS, 2 * REACH);
   private material = new THREE.ShaderMaterial({
     uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
@@ -25,6 +25,7 @@ export class WorldBorder {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uEye;
+      uniform vec3 uColour;
       varying vec3 vAt;
       void main() {
         // Sixteen dots to a block's side, as everything here has them.
@@ -32,7 +33,7 @@ export class WorldBorder {
         float stripe = fract((along + up) * 0.25 - uTime * 0.35), fine = fract((along - up) * 0.5 + uTime * 0.15);
         float light = (stripe < 0.4 ? 0.62 : 0.2) + (fine < 0.125 ? 0.25 : 0.0);
         float d = distance(vAt, uEye), a = clamp(1.0 - d / ${SHOWS.toFixed(1)}, 0.0, 1.0);
-        gl_FragColor = vec4(vec3(0.125, 0.627, 1.0) * light, a * a * 0.95);
+        gl_FragColor = vec4(uColour * light, a * a * 0.95);
       }`,
   });
 
@@ -48,12 +49,15 @@ export class WorldBorder {
     this.group.visible = false;
   }
 
-  update(x: number, y: number, z: number, time: number, limit: number): void {
-    const gap = [limit - x, x + limit, limit - z, z + limit];
+  /** `cx`, `cz`: its middle. `closing`: it comes nearer, and is red (as vanilla's). */
+  update(ex: number, y: number, ez: number, time: number, limit: number, cx = 0, cz = 0, closing = false): void {
+    const x = ex - cx, z = ez - cz, gap = [limit - x, x + limit, limit - z, z + limit].map(Math.abs);
+    this.group.position.set(cx, 0, cz);
+    if (closing) this.uniforms.uColour.value.setRGB(1, 0.188, 0.094); else this.uniforms.uColour.value.setRGB(0.125, 0.627, 1);
     this.group.visible = limit !== Infinity && Math.min(...gap) < SHOWS;
     if (!this.group.visible) return;
     this.uniforms.uTime.value = time % 1000;
-    this.uniforms.uEye.value.set(x, y, z);
+    this.uniforms.uEye.value.set(ex, y, ez);
     this.walls.forEach((m, i) => {
       m.visible = gap[i] < SHOWS;
       if (!m.visible) return;

@@ -28,6 +28,7 @@ function lookOf(p: ServerPlayer): PlayerLook {
   if (p.stats.effects.has('invisibility')) look.invisible = true;
   if (p.stats.effects.has('glowing')) look.glowing = true;
   if (inv.armor.some((s) => s?.trim)) look.trims = [0, 1, 2, 3].map((i) => { const t = inv.armor[i]?.trim; return t ? `${t.pattern}:${t.material}` : ''; });
+  if (inv.armor.some((s) => s?.dye !== undefined)) look.dyes = [0, 1, 2, 3].map((i) => inv.armor[i]?.dye ?? -1);
   const main = !!inv.selectedStack()?.loaded, off = !!inv.offhand?.loaded;
   for (const s of [inv.selectedStack(), inv.offhand]) if (s && getItem(s.item)?.loads && loadTicks(s) !== CROSSBOW_LOAD_TICKS) look.load = loadTicks(s);
   const shines = [inv.selectedStack(), inv.offhand, ...inv.armor].reduce((n, s, i) => (s && (isEnchanted(s) || getItem(s.item)?.glint) ? n | (1 << i) : n), 0);

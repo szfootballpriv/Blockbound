@@ -28,6 +28,14 @@ import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
 import { keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
+import { MccSession, mccMeta, ownAnswers } from '../mcc/MccSession';
+import { drawn } from '../mcc/world';
+import { PLANS } from '../mcc/maps';
+import { TEAMS, type GameId, type MatchChoice } from '../mcc/games';
+import type { MccPort } from '../mcc/port';
+import type { MatchViewM, MccView } from '../mcc/view';
+import { MccHud } from '../ui/MccHud';
+import { MccMenus } from '../ui/MccMenus';
 import { ARENA_NAMES } from '../pvp/arena';
 import { cleanSetup, type KitLayout, type MatchSetup } from '../pvp/kit';
 import { drillSetup, type Drill } from '../pvp/training';
@@ -40,7 +48,7 @@ import { getItem } from '../inventory/items';
 import { CRAFTS, craftItem, type CraftType } from '../mobs/crafts';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
-import { ARENA, type DimensionType } from '../world/dimensions';
+import { isGround, type DimensionType } from '../world/dimensions';
 import { FLAT } from '../world/constants';
 import { NetSkins } from '../net/skins';
 import { Wardrobe } from '../skin/wardrobe';
@@ -89,6 +97,10 @@ export class App {
   readonly menus: Menus;
   readonly pvpMenus: PvpMenus;
   readonly matchHud: MatchHud;
+  readonly mccHud: MccHud;
+  readonly mccMenus: MccMenus;
+  /** The way to the minigames, when the open world is theirs. */
+  mcc: MccPort | null = null;
   readonly clips: ClipRecorder;
   readonly gallery = new Gallery();
   private galleryMenu!: GalleryMenu;
@@ -214,6 +226,7 @@ export class App {
       singleplayer: () => void this.menus.worldList(),
       multiplayer: () => void this.onlineMenus.open(),
       pvp: () => this.pvpMenus.setupScreen(),
+      minigames: () => this.mccMenus.home(),
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
@@ -238,7 +251,11 @@ export class App {
       sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
-    this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root], () => this.sound.output);
+    this.mccHud = new MccHud(uiRoot);
+    this.mccMenus = new MccMenus(this.menus, {
+      enter: (choice) => this.once(() => this.startMcc(choice)), back: () => this.menus.mainMenu(), play: () => this.resume(), toast: (t) => this.hud.toast(t),
+    }, ownAnswers());
+    this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root, this.mccHud.root], () => this.sound.output);
     this.setClips();
     this.galleryMenu = new GalleryMenu(this.menus, this.gallery, {
       settings: () => this.settings, changed: (key) => this.onSettingsChanged(this.settings, key), canClip: () => ClipRecorder.possible,
@@ -436,6 +453,78 @@ export class App {
     });
   }
 
+  // --- The minigames -------------------------------------------------------------------------
+
+  /** To their lobby on this device, and into a match. */
+  async startMcc(choice?: MatchChoice): Promise<void> {
+    await this.startWorld(mccMeta(), (game) => {
+      const s = new MccSession(game, (v) => this.onMcc(v), (t) => this.hud.toast(t));
+      this.enterMcc(s);
+      if (!choice) return;
+      void s.ask({ do: 'kit', kit: this.mccMenus.kitWish });
+      void s.ask({ do: 'play', choice }).then((why) => { if (why) this.hud.toast(why); });
+    });
+  }
+  /** The world that is open is theirs: this is the way to them. */
+  private enterMcc(port: MccPort): void {
+    this.mcc = this.mccMenus.port = port;
+    this.mccSeen = null;
+    this.mccPad = { tag: null, since: 0, done: null };
+    this.mccHud.me = this.game!.playerId;
+    this.mccHud.setVisible(true);
+    this.game!.hour = 6000;
+  }
+  private leaveMcc(): void { this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
+  /** The match whose results are still to be shown. */
+  private mccSeen: MatchViewM | null = null;
+  private mccPad: { tag: string | null; since: number; done: string | null } = { tag: null, since: 0, done: null };
+
+  /** News of the minigames, a few times a second. */
+  private onMcc(v: MccView): void {
+    const g = this.game, m = v.match;
+    if (!g) return;
+    const playing = v.at !== 'lobby' && !!m, colours = new Map(playing ? m.rows.map((r) => [r.id, TEAMS[r.team].css]) : []);
+    g.others.nameColour = playing ? (id) => colours.get(id) ?? '#ffffff' : null;
+    g.ghosts = !playing || !!m.ghosts;
+    const plan = PLANS.find((p) => p.id === (playing ? m.map : 'lobby'));
+    g.hour = plan?.hour ?? 6000;
+    if (!playing || !m.ring) g.ring = null;
+    else if (!g.ring || g.ring.start !== m.ring.start || g.ring.x !== m.ring.x || g.ring.z !== m.ring.z) g.ring = { ...m.ring, tick: v.tick, at: performance.now() };
+    // The bags are packed anew when a round begins or ends.
+    if (m && (m.phase === 'count' || m.phase === 'done') && g.state === 'inventory' && this.inventoryScreen.isOpen) this.closeInventory();
+    if (m?.phase === 'done' && m.results && m.you) this.mccSeen = m;
+    else if (v.at === 'lobby' && this.mccSeen && !m && (g.state === 'playing' || g.state === 'inventory')) {
+      const seen = this.mccSeen;
+      this.mccSeen = null;
+      this.openMcc(() => this.mccMenus.result(seen, g.playerId));
+    }
+  }
+  /** One of their screens, over the game. */
+  private openMcc(show: () => void): void {
+    const g = this.game;
+    if (!g) return;
+    if (g.state === 'inventory') this.closeInventory();
+    g.setState('paused');
+    this.kbm.unlock();
+    this.touch.reset();
+    show();
+  }
+  /** Once a frame. */
+  private frameMcc(g: Game, now: number): void {
+    const v = this.mcc!.view;
+    if (!v) return;
+    const next = this.touchMode ? 'Tap: next player' : this.pad.active ? `${this.pad.name('a')}: next player` : 'Click: next player', open = this.touchMode ? 'tap \u22EF to choose a game' : this.pad.active ? `press ${this.pad.name('y')} to choose a game` : `press ${keyName(keyOf(this.settings.keys, 'inventory'))} to choose a game`;
+    this.mccHud.help = { next, open };
+    this.mccHud.update(v, now);
+    const m = v.match, own = m?.you, team = own?.team, won = m && own && m.phase === 'done' ? m.results?.find((r) => r.id === g.playerId)?.place === 1 : m?.call.kind === 'draw' ? null : m?.call.kind === 'won';
+    if (m && v.at !== 'lobby') this.ui.fight(m.phase === 'count' ? 'countdown' : m.phase === 'play' ? 'fight' : m.phase === 'over' ? 'over' : 'done', m.left, team ? won : null); else this.ui.noFight();
+    // Standing on a game's plate in the lobby opens it.
+    if (v.at !== 'lobby' || m || g.state !== 'playing') return;
+    const p = g.physics, pad = drawn(PLANS[0]).marks.pad.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.9 && Math.abs(q.y - p.y) < 1.5)?.tag ?? null, s = this.mccPad;
+    if (pad !== s.tag) { s.tag = pad; s.since = now; s.done = null; }
+    if (pad && !s.done && now - s.since > 350) { s.done = pad; this.openMcc(() => this.mccMenus.setup(pad as GameId)); }
+  }
+
   private onMatch(s: MatchState): void {
     const g = this.game;
     // The bags are packed anew for each round.
@@ -589,7 +678,7 @@ export class App {
 
   private openChat(to?: string, text = ''): void {
     const g = this.game;
-    if (!g || this.session || (g.state !== 'playing' && g.state !== 'paused')) return;
+    if (!g || this.session || (this.mcc && !g.link) || (g.state !== 'playing' && g.state !== 'paused')) return;
     g.setState('inventory'); // the player stands still, and the world goes on
     this.kbm.unlock();
     this.touch.reset();
@@ -660,7 +749,7 @@ export class App {
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
       // (The chat of a server is opened by `enterServer`, with what was said before.)
-      if (!link && !this.session) { game.onSay = (line) => this.chat.addRich(line); this.chat.setVisible(true, true); this.touch.setChat(true); }
+      if (!link && !this.session && !this.mcc) { game.onSay = (line) => this.chat.addRich(line); this.chat.setVisible(true, true); this.touch.setChat(true); }
       if (link) game.setBorder(this.online.rules?.border);
       this.hud.setHardcore(this.oneLife(game));
       this.hud.setCombat(link ? this.online.combat : null);
@@ -728,6 +817,15 @@ export class App {
       });
       return;
     }
+    if (this.mcc) {
+      const at = this.mcc.view?.at ?? 'lobby', back = () => this.pause(true);
+      this.menus.pause(g.meta.name, {
+        mcc: { first: 'Games...', second: 'Statistics...' }, what: at === 'match' ? 'Match' : at === 'watching' ? 'Match' : 'Minigames',
+        restart: () => this.mccMenus.home(), setup: () => void this.mccMenus.stats(),
+        leave: () => { if (at === 'lobby') void this.quitToTitle(false).then(() => this.mccMenus.home()); else { this.mccSeen = null; void this.mcc?.ask({ do: 'leave' }).then((why) => { if (why) { this.hud.toast(why); back(); } else this.resume(); }); } },
+      });
+      return;
+    }
     const training = !!this.session?.drill;
     this.menus.pause(g.meta.name, this.session ? {
       restart: () => this.rematch(),
@@ -741,7 +839,7 @@ export class App {
   /** The list of waypoints, at a key. (A fight has none.) */
   private openWaypoints(): void {
     const g = this.game;
-    if (!g || this.session || (g.link && this.online.rules?.arena)) return;
+    if (!g || this.session || this.mcc || (g.link && this.online.rules?.arena)) return;
     g.setState('paused');
     this.kbm.unlock();
     this.touch.reset();
@@ -798,6 +896,7 @@ export class App {
     const g = this.game;
     // Spectators have no inventory to open.
     if (!g || g.state !== 'playing' || g.spectating) return;
+    if (this.mcc && this.mcc.view?.at === 'lobby') { this.openMcc(() => this.mccMenus.home()); return; }
     // The server answers with the 2x2 crafting menu (synchronously in singleplayer).
     g.send({ t: 'openInventory' });
     this.showInventory();
@@ -954,11 +1053,12 @@ export class App {
   async quitToTitle(showMenu = true): Promise<void> {
     const g = this.game;
     if (!g) return;
-    this.menus.loading(g.link ? 'Leaving the server...' : this.session ? 'Leaving the arena...' : 'Saving world...', 1);
+    this.menus.loading(g.link ? 'Leaving the server...' : this.session ? 'Leaving the arena...' : this.mcc ? 'Leaving the minigames...' : 'Saving world...', 1);
     this.chat.setVisible(false);
     this.touch.setChat(false);
     this.titles.clear();
     this.session = null;
+    this.leaveMcc();
     this.ui.noFight();
     this.resultAt = 0;
     this.matchHud.setVisible(false);
@@ -1047,6 +1147,10 @@ export class App {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
     }
+    if (this.mcc && g.state === 'playing' && g.spectating && this.mcc.view?.match) {
+      const next = this.input.consume('attack') || this.input.consume('tap'), back = this.input.consume('use');
+      if (next || back) void this.mcc.ask({ do: 'next', back });
+    }
     this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.commandEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
@@ -1058,6 +1162,7 @@ export class App {
       this.ui.fight(v.state.phase, v.state.ticks, v.state.winner ? v.state.winner === g.playerId : null);
       if (this.resultAt && now >= this.resultAt) this.showResult();
     }
+    if (this.mcc) this.frameMcc(g, now);
     if (g.link) {
       if (this.online.match) this.showMatch(this.online.match, now); else this.ui.noFight();
       this.chat.showList(this.input.list && g.state === 'playing');
@@ -1084,7 +1189,7 @@ export class App {
       this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, loadedLook(held.loaded)) : null);
     }
     // Not in a match: there is nowhere to go back to.
-    this.hud.setCoords(this.settings.showCoords && !g.told.reduced_debug_info && !this.showDebug && g.world.dimension.id !== ARENA.id ? g.physics : null);
+    this.hud.setCoords(this.settings.showCoords && !g.told.reduced_debug_info && !this.showDebug && !isGround(g.world.dimension.id) ? g.physics : null);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

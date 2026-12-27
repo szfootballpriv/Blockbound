@@ -968,6 +968,16 @@ export class Game {
   wingless = 0;
   /** They tried to open them all the same. */
   onWingless: (seconds: number) => void = () => undefined;
+  /** The minigames: the border round a match (see `Ring`), when the server's tick `at` was here; people one walks through; and an hour that stays. */
+  ring: { x: number; z: number; from: number; to: number; start: number; end: number; tick: number; at: number } | null = null;
+  ghosts = false;
+  hour: number | null = null;
+  private ringNow(): { x: number; z: number; half: number; closing: boolean } | null {
+    const r = this.ring;
+    if (!r) return null;
+    const t = r.tick + (performance.now() - r.at) / 50, f = Math.max(0, Math.min(1, (t - r.start) / Math.max(1, r.end - r.start)));
+    return { x: r.x, z: r.z, half: r.from + (r.to - r.from) * f, closing: f > 0 && f < 1 };
+  }
   setBorder(limit: number | undefined): void { this.border = this.world.border = limit ?? Infinity; }
 
   private opens(): boolean {
@@ -1544,7 +1554,7 @@ export class Game {
     const env = this.env;
     env.rain = w.rain;
     env.thunder = w.thunder;
-    env.dayTime = this.dayTime + this.partialTick;
+    env.dayTime = this.hour ?? this.dayTime + this.partialTick;
     env.flash = this.lightning.flash > 0 ? Math.min(1, this.lightning.flash - this.partialTick) : 0;
 
     // Is the eye inside a fluid? Fluid fills its cell up to its surface, or fully under more of it.
@@ -1602,7 +1612,8 @@ export class Game {
     if (this.world.dimension.starless) Object.assign(this.endGlow, endFlash(env.dayTime));
     this.renderer.setEnvironment(env);
     const s = this.settings();
-    this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
+    const ring = this.ringNow();
+    if (ring) this.edge.update(eye.x, eye.y, eye.z, this.time, ring.half, ring.x, ring.z, ring.closing); else this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
     this.beams.group.visible = s.waypoints === 'beams';
     if (this.beams.group.visible) this.beams.update(eye.x, eye.z, this.time);
     this.clouds.group.visible = s.clouds && !env.enclosed && submerged === 'none' && env.blindness === 0;
@@ -1739,7 +1750,7 @@ export class Game {
       this.ear.carts(this.mobs.rolling(), this.mount?.id ?? null, c, this.env.submerged === 'water');
       this.ear.buzz((type, most) => this.mobs.nearest(type, most, c.x, c.y, c.z, 16));
     }
-    if (!this.timeHeld && (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still)) this.dayTime++;
+    if (!this.timeHeld && (this.link ? !['arena', 'mcc'].includes(this.link.info.server.rules.mode) : !this.server.sim.still)) this.dayTime++;
     setLiveView({ x: this.physics.x, z: this.physics.z, yaw: this.yaw, dimension: this.world.dimension.id, spawn: this.compassAt, time: this.dayTime });
     tickLive();
     liveIcons();
@@ -1792,7 +1803,7 @@ export class Game {
     const fed = creative || this.stats.food > 6, canSprint = fed && !using && !this.effects.get('blindness');
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
-      if (this.mode !== 'spectator') this.pushFromMobs(p);
+      if (this.mode !== 'spectator' && !this.ghosts) this.pushFromMobs(p);
       among(this.backsUnder(p), () => tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
         jump: playing && (this.input.jump || this.jumpQueued),

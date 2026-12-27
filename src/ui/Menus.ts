@@ -65,6 +65,8 @@ export interface MenuActions {
   multiplayer(): void;
   /** Set up a match against the bot. */
   pvp(): void;
+  /** The seven MCC games. */
+  minigames(): void;
   skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
@@ -153,7 +155,7 @@ export class Menus {
       </div>
       <button class="btn" data-action="singleplayer">Singleplayer</button>
       <button class="btn" data-action="multiplayer">Multiplayer</button>
-      <button class="btn" data-action="pvp">PvP Bot</button>
+      <div class="btn-row"><button class="btn half" data-action="pvp">PvP Bot</button><button class="btn half" data-action="minigames">MCC Minigames</button></div>
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="skins">Skins...</button></div>
       <div class="btn-row"><button class="btn half" data-action="mods">Mods...</button><button class="btn half" data-action="gallery">Gallery...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
@@ -162,6 +164,7 @@ export class Menus {
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
+    el.querySelector('[data-action=minigames]')!.addEventListener('click', () => this.actions.minigames());
     el.querySelector('[data-action=skins]')!.addEventListener('click', () => this.actions.skins());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
     this.extras(el, () => this.mainMenu(), false);
@@ -368,7 +371,7 @@ export class Menus {
   private clipButton(): string { const s = this.settings().clips; return s && this.actions.canClip() ? `<button class="btn" data-action="clip">Save Clip (Last ${clipName(s)})</button>` : ''; }
 
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
-  pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void; /** What it is called, where not a match. */ what?: string }): void {
+  pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void; /** What it is called, where not a match. */ what?: string; /** Minigames: what the first two do there. */ mcc?: { first: string; second: string } }): void {
     const el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
@@ -377,7 +380,7 @@ export class Menus {
       ${EXTRAS}
       ${match ? '<button class="btn" data-action="controls">Controls...</button>' : '<div class="btn-row"><button class="btn half" data-action="controls">Controls...</button><button class="btn half" data-action="waypoints">Waypoints...</button></div>'}
       ${this.clipButton()}
-      ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart ${match.what ?? 'Match'}</button><button class="btn half" data-action="setup">Change Setup</button></div>
+      ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">${match.mcc?.first ?? `Restart ${match.what ?? 'Match'}`}</button><button class="btn half" data-action="setup">${match.mcc?.second ?? 'Change Setup'}</button></div>
       <button class="btn" data-action="leave">Leave ${match.what ?? 'Match'}</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));

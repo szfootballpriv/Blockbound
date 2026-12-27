@@ -11,6 +11,8 @@ export interface MapPlan {
   kill: number;
   /** Chunks from its middle that belong to it. */
   chunks: number;
+  /** The time of day on it (6000: noon). */
+  hour?: number;
   draw(c: Canvas): void;
 }
 

@@ -499,7 +499,7 @@ export abstract class MccMatch {
       ...(this.sided && this.phase !== 'waiting' ? { teams: [...new Set(this.inIt.map((s) => s.team))].sort((a, b) => TEAM_IDS.indexOf(a) - TEAM_IDS.indexOf(b)).map((t) => ({ id: t, score: this.sideScore(t), up: this.inIt.filter((s) => s.team === t && s.up).length })) } : {}),
       ...(you ? { you: { team: you.team, up: you.up, seat: true, ...(this.hostId === id ? { host: true as const } : {}), ...(this.info.id === 'battle_box' ? { kit: you.kit } : {}) } } : {}),
       feed: this.feed, ...(this.ring ? { ring: this.ring } : {}), ...(this.results ? { results: this.results } : {}),
-      seats: this.mode.teams * this.mode.size, people: this.people, bots: this.inIt.length - this.people, ...(this.choice.closed ? { closed: true as const } : {}), ...this.extra(you),
+      seats: this.mode.teams * this.mode.size, people: this.people, bots: this.inIt.length - this.people, ...(this.choice.closed ? { closed: true as const } : {}), ...(this.ghosts ? { ghosts: true as const } : {}), ...this.extra(you),
     };
   }
 }
