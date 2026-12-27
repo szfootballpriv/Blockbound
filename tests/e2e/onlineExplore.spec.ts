@@ -1,4 +1,5 @@
 import { expect as slowExpect, test } from '@playwright/test';
+import * as B from '../../src/world/blocks';
 import type { ServerInfo } from '../../src/net/wire';
 import { OverworldGenerator } from '../../src/world/gen/OverworldGenerator';
 import { CURRENT_GENERATOR } from '../../src/world/gen/TerrainGenerator';
@@ -82,7 +83,11 @@ test('structures for two', async () => {
   await a.page.waitForTimeout(1500);
   for (const p of both) {
     await p.page.evaluate(() => window.__blockbound!.game!.selectSlot(0));
-    await expect.poll(async () => { await p.page.evaluate(([x, y, z]) => (window.__blockbound!.game!.link as any).send({ t: 'placeBlock', x, y, z, face: 2 }), lock); return keys(p); }, { intervals: [1000] }).toBe(1);
+    await expect.poll(async () => { await p.page.evaluate(([x, y, z]) => (window.__blockbound!.game!.link as any).send({ t: 'placeBlock', x, y, z, face: 2 }), lock); return keys(p); }, { intervals: [1000] }).toBe(1).catch((e) => {
+      const q = body(p), v = s.blockEntities.keptAt(...lock)!, kept = v.data as Extract<typeof v.data, { kind: 'vault' }>;
+      const about = [...s.mobs.mobs.values()].filter((m) => Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z) < 12).map((m) => m.type);
+      throw new Error(`${p.name} at ${[q.x, q.y, q.z].map((n) => n.toFixed(1))}, vault ${lock} ${B.BLOCKS[w.getBlock(...lock)].name}, opened by ${kept.given.length}, hand ${JSON.stringify(q.inventory.slots[q.inventory.selected])}, mobs ${about}, seed ${s.land.seed}\n${e.message}`);
+    });
     await p.page.waitForTimeout(6000);
   }
   for (const p of both) await p.page.evaluate(([x, y, z]) => (window.__blockbound!.game!.link as any).send({ t: 'placeBlock', x, y, z, face: 2 }), lock);
