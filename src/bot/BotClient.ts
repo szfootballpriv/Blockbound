@@ -70,6 +70,8 @@ export class BotClient {
   /** Who is on its side, by player id, and the bots among them: they call out whom they are fighting. */
   mates: ReadonlySet<string> = new Set();
   partners: readonly BotClient[] = [];
+  /** Bodies do not push one another here (races). */
+  passes = false;
   /** Whom it is fighting (entity id), as it calls out to its side. */
   fighting: number | null = null;
 
@@ -218,6 +220,7 @@ export class BotClient {
 
   /** Bodies push one another apart, as in Game.pushFromMobs. */
   private pushed(p: PhysicsState): void {
+    if (this.passes) return;
     const ht = poseHeight(p.crouching);
     for (const b of this.rivals.values()) {
       if (b.flags & PLAYER_DEAD || Math.abs(p.x - b.x) >= PLAYER_WIDTH || Math.abs(p.z - b.z) >= PLAYER_WIDTH || b.y >= p.y + ht || b.y + 1.8 <= p.y) continue;

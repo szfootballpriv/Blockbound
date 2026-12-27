@@ -1,0 +1,137 @@
+import type { BotLevel } from '../pvp/kit';
+
+/** The seven minigames, always in this order. */
+export const GAME_IDS = ['battle_box', 'parkour_tag', 'sky_battle', 'parkour_warrior', 'tgttos', 'survival_games', 'hole_in_the_wall'] as const;
+export type GameId = (typeof GAME_IDS)[number];
+
+export type TeamId = 'red' | 'blue' | 'green' | 'yellow' | 'orange' | 'purple' | 'cyan' | 'pink' | 'white' | 'grey' | 'brown' | 'sky';
+export const TEAM_IDS: readonly TeamId[] = ['red', 'blue', 'green', 'yellow', 'orange', 'purple', 'cyan', 'pink', 'white', 'grey', 'brown', 'sky'];
+/** The colour of names and signs, of the clothes, and what the wool is called. */
+export const TEAMS: Readonly<Record<TeamId, { name: string; css: string; dye: number; wool: string }>> = {
+  red: { name: 'Red', css: '#ff6b5e', dye: 0xc8322a, wool: 'red_wool' },
+  blue: { name: 'Blue', css: '#6fa8ff', dye: 0x3050c8, wool: 'blue_wool' },
+  green: { name: 'Green', css: '#7be36a', dye: 0x4f8f2a, wool: 'lime_wool' },
+  yellow: { name: 'Yellow', css: '#ffe15c', dye: 0xe8c030, wool: 'yellow_wool' },
+  orange: { name: 'Orange', css: '#ffab4d', dye: 0xe87820, wool: 'orange_wool' },
+  purple: { name: 'Purple', css: '#c98bff', dye: 0x8032b8, wool: 'purple_wool' },
+  cyan: { name: 'Cyan', css: '#5fe0e0', dye: 0x168a96, wool: 'cyan_wool' },
+  pink: { name: 'Pink', css: '#ff9ad0', dye: 0xe07aa8, wool: 'pink_wool' },
+  white: { name: 'White', css: '#ffffff', dye: 0xf0f0f0, wool: 'white_wool' },
+  grey: { name: 'Grey', css: '#b4b4bc', dye: 0x565a60, wool: 'gray_wool' },
+  brown: { name: 'Brown', css: '#c89a6a', dye: 0x7a4c28, wool: 'brown_wool' },
+  sky: { name: 'Sky', css: '#9fd4ff', dye: 0x58b0e0, wool: 'light_blue_wool' },
+};
+
+/** Ways to play a game: how many sides there are and how many are on each. One a side: everyone for themselves. */
+export interface Mode { id: string; name: string; teams: number; size: number }
+export interface MapInfo { id: string; name: string; about: string }
+
+export interface GameInfo {
+  id: GameId;
+  name: string;
+  /** The item its card shows. */
+  icon: string;
+  about: string;
+  rules: readonly string[];
+  modes: readonly Mode[];
+  maps: readonly MapInfo[];
+  /** So many rounds unless chosen otherwise, and what can be chosen. */
+  rounds: number;
+  roundChoices: readonly number[];
+}
+
+export const GAMES: Readonly<Record<GameId, GameInfo>> = {
+  battle_box: {
+    id: 'battle_box', name: 'Battle Box', icon: 'red_wool',
+    about: 'Two teams fight for nine blocks of wool in the middle.',
+    rules: ['Fill the 3 x 3 wool square in the middle with your colour to win the round.', 'Whoever falls is out until the next round.', 'Knock out the other team, or hold more of the square when time runs out.', 'Wool breaks fastest with shears.'],
+    modes: [{ id: '4v4', name: '4 v 4', teams: 2, size: 4 }, { id: '2v2', name: '2 v 2', teams: 2, size: 2 }, { id: '1v1', name: '1 v 1', teams: 2, size: 1 }],
+    maps: [{ id: 'crossfire', name: 'Crossfire', about: 'Quartz walls and copper bridges over a pool.' }, { id: 'overgrown', name: 'Overgrown', about: 'A ruined court with vines, steps and tall grass.' }],
+    rounds: 5, roundChoices: [3, 5, 7, 9],
+  },
+  parkour_tag: {
+    id: 'parkour_tag', name: 'Parkour Tag', icon: 'feather',
+    about: 'One hunter from each team chases the other team through a maze of jumps.',
+    rules: ['Each round every team sends one hunter after the runners of the other team.', 'A hunter tags a runner by hitting them. Tagged runners are out for the round.', 'Runners earn a point for every 10 seconds they last, and three for lasting to the end.', 'The hunter earns two points for each tag. Everyone takes a turn as hunter.'],
+    modes: [{ id: '4v4', name: '4 v 4', teams: 2, size: 4 }, { id: '3v3', name: '3 v 3', teams: 2, size: 3 }, { id: '2v2', name: '2 v 2', teams: 2, size: 2 }],
+    maps: [{ id: 'rooftops', name: 'Rooftops', about: 'Brick houses, awnings and scaffolds of a small town.' }, { id: 'canopy', name: 'Canopy', about: 'Platforms and branches between giant trees.' }],
+    rounds: 4, roundChoices: [2, 4, 6, 8],
+  },
+  sky_battle: {
+    id: 'sky_battle', name: 'Sky Battle', icon: 'iron_sword',
+    about: 'Everyone starts on an island of their own. The last one up wins.',
+    rules: ['Open the chests on your island, then bridge to the middle where the best things are.', 'Falling into the void puts you out.', 'The border closes in and drives everyone together.', 'The last player or team left wins the round.'],
+    modes: [{ id: 'solo', name: 'Solo', teams: 8, size: 1 }, { id: 'duos', name: 'Duos', teams: 4, size: 2 }, { id: 'squads', name: '4 v 4', teams: 2, size: 4 }],
+    maps: [{ id: 'blossom', name: 'Blossom', about: 'Cherry trees on stone isles round a shrine.' }, { id: 'foundry', name: 'Foundry', about: 'Copper works, chains and a furnace tower.' }, { id: 'frost', name: 'Frostfall', about: 'Icebergs round a frozen keep.' }],
+    rounds: 3, roundChoices: [1, 3, 5],
+  },
+  parkour_warrior: {
+    id: 'parkour_warrior', name: 'Parkour Warrior', icon: 'golden_boots',
+    about: 'A long course in stages that get harder and harder. The fastest wins.',
+    rules: ['Every stage ends at a checkpoint. If you fall you go back to the last one.', 'Players do not get in each other\'s way.', 'Finish as fast as you can. Your best time is kept.', 'When time runs out, whoever got further is ahead.'],
+    modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }],
+    maps: [{ id: 'ascent', name: 'The Ascent', about: 'Eight stages up and around a mountain of colour.' }, { id: 'depths', name: 'The Depths', about: 'Eight stages through glowing caves.' }],
+    rounds: 1, roundChoices: [1],
+  },
+  tgttos: {
+    id: 'tgttos', name: 'To Get to the Other Side', icon: 'chicken_spawn_egg',
+    about: 'Race to the other side, however you can.',
+    rules: ['Get to the platform on the other side before the others.', 'The earlier you are there, the more points you get.', 'You have wool to build with, and falling puts you back at the start.', 'Every round is on another map. Whoever is not there in time gets nothing.'],
+    modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }],
+    maps: [{ id: 'cliffs', name: 'Cliffs', about: 'Rock pillars over a deep gorge.' }, { id: 'treetops', name: 'Treetops', about: 'From crown to crown.' }, { id: 'glacier', name: 'Glacier', about: 'Slippery floes, one after the other.' }, { id: 'terraces', name: 'Terraces', about: 'Up a hill of ledges.' }, { id: 'broken_bridge', name: 'Broken Bridge', about: 'What is missing of it you have to build.' }],
+    rounds: 5, roundChoices: [1, 3, 5],
+  },
+  survival_games: {
+    id: 'survival_games', name: 'Survival Games', icon: 'bow',
+    about: 'Find gear on a large map and be the last one standing.',
+    rules: ['Everyone starts in a ring round the middle, with nothing.', 'Chests are in the middle, in the houses and out in the land.', 'Nobody can be hurt in the first 15 seconds.', 'Chests are filled again halfway. The border closes in until one is left.'],
+    modes: [{ id: 'solo', name: 'Solo', teams: 12, size: 1 }, { id: 'duos', name: 'Duos', teams: 6, size: 2 }],
+    maps: [{ id: 'crossroads', name: 'Crossroads', about: 'Forest, desert, snow and swamp around a ruined citadel.' }],
+    rounds: 1, roundChoices: [1, 2, 3],
+  },
+  hole_in_the_wall: {
+    id: 'hole_in_the_wall', name: 'Hole in the Wall', icon: 'slime_ball',
+    about: 'Walls rush at you. Fit through the holes or be pushed off.',
+    rules: ['Stand where the hole is when the wall gets to you.', 'Walls come from all four sides, faster and faster, with fewer and smaller holes.', 'Some holes have to be jumped through, some ducked under.', 'Whoever falls into the slime is out. The last one up wins the round.'],
+    modes: [{ id: 'solo', name: 'Solo', teams: 8, size: 1 }],
+    maps: [{ id: 'arcade', name: 'Arcade', about: 'A bright stage under coloured lights.' }],
+    rounds: 3, roundChoices: [1, 3, 5],
+  },
+};
+
+export const gameOf = (id: unknown): GameInfo | undefined => (typeof id === 'string' && Object.hasOwn(GAMES, id) ? GAMES[id as GameId] : undefined);
+export const seatsOf = (m: Mode): number => m.teams * m.size;
+
+/** What somebody chooses who opens a match. */
+export interface MatchChoice {
+  game: GameId;
+  mode: string;
+  /** A map, or 'random'. */
+  map: string;
+  rounds: number;
+  /** Bots take the places nobody has when it begins. */
+  bots: boolean;
+  level: BotLevel;
+  /** Nobody comes in who is not of the party of whoever opened it. */
+  closed: boolean;
+}
+
+const LEVELS: readonly BotLevel[] = ['easy', 'normal', 'hard', 'expert'];
+export function cleanChoice(d: unknown): MatchChoice | null {
+  const o = (d && typeof d === 'object' ? d : {}) as Record<string, unknown>, g = gameOf(o.game);
+  if (!g) return null;
+  return {
+    game: g.id, mode: g.modes.find((m) => m.id === o.mode)?.id ?? g.modes[0].id, map: g.maps.find((m) => m.id === o.map)?.id ?? 'random',
+    rounds: g.roundChoices.includes(o.rounds as number) ? o.rounds as number : g.rounds, bots: o.bots !== false, level: LEVELS.includes(o.level as BotLevel) ? o.level as BotLevel : 'normal', closed: o.closed === true,
+  };
+}
+
+/** The kits of Battle Box, and which one somebody likes. */
+export const BOX_KITS = ['warrior', 'archer', 'medic', 'builder'] as const;
+export type BoxKit = (typeof BOX_KITS)[number];
+export const BOX_KIT_NAMES: Record<BoxKit, { name: string; icon: string; about: string }> = {
+  warrior: { name: 'Warrior', icon: 'iron_sword', about: 'Iron sword and a shield' },
+  archer: { name: 'Archer', icon: 'bow', about: 'Bow, 16 arrows, stone sword' },
+  medic: { name: 'Medic', icon: 'splash_healing_potion', about: 'Stone sword and 3 healing potions to throw' },
+  builder: { name: 'Builder', icon: 'shears', about: 'Stone axe, much more wool, quick shears' },
+};

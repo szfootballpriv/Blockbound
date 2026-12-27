@@ -28,6 +28,8 @@ export interface ItemStack {
   patterns?: BannerPatterns;
   /** What a piece of armor is trimmed with. */
   trim?: Trim;
+  /** The colour leather was dyed (0xrrggbb); missing = as it comes. */
+  dye?: number;
   /** The lodestone a compass points to. */
   lodestone?: LodestoneAt;
   /** What a decorated pot was made of, by side: 'brick' or the name of a sherd; missing = bricks. */
@@ -63,7 +65,7 @@ export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.repl
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
   return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded
-    && (a.prior ?? 0) === (b.prior ?? 0) && sameEnchants(a.ench, b.ench) && a.hive === b.hive && sameParts(a, b);
+    && (a.prior ?? 0) === (b.prior ?? 0) && a.dye === b.dye && sameEnchants(a.ench, b.ench) && a.hive === b.hive && sameParts(a, b);
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
@@ -76,6 +78,7 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.hive) c.hive = s.hive; // never changed in place, nor are these
   if (s.patterns) c.patterns = s.patterns;
   if (s.trim) c.trim = s.trim;
+  if (s.dye !== undefined) c.dye = s.dye;
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
   if (s.contents) c.contents = s.contents;
@@ -137,7 +140,8 @@ export function sanitize(s: ItemStack): ItemStack {
   const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
-  return { item: s.item, count, ...(contents?.some((c) => c) ? { contents } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  const dye = def.armor?.material === 'leather' && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
+  return { item: s.item, count, ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

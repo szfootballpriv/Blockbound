@@ -105,7 +105,7 @@ import { admire, lovedByPiglins, pocketed, piglinHoard, piglinHurt, piglinSlot, 
 import { HOMESICK_TICKS, hoglinHurt, outOfPlace, tickBlaze, tickGhast, tickStrider, tickZombified, tuskThrow } from './nether';
 import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
-import { ARENA, END, NETHER } from '../../world/dimensions';
+import { END, NETHER, isGround } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
 import type { Haunts } from './haunts';
 import { NetherStructures } from '../../world/gen/nether/structures';
@@ -3330,7 +3330,7 @@ export class MobManager implements MobEnv {
   }
 
   chunkGenerated(chunk: Chunk): number {
-    if (this.world.dimension.id === ARENA.id) return 0; // nobody but the fighters
+    if (isGround(this.world.dimension.id)) return 0; // nobody but the fighters
     // Those a structure came with stay for good.
     for (const b of chunk.born ?? []) this.settleIn(b);
     if (chunk.born?.length) chunk.dirty = chunk.modified = true;

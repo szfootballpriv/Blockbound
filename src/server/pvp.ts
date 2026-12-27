@@ -43,6 +43,12 @@ export interface WorldRules {
   frozen: boolean;
   /** Two on the same side: neither can hurt the other (vanilla teams without friendly fire). By id. */
   allied?(a: string, b: string): boolean;
+  /** The same of one player only, where several matches share a world. */
+  frozenFor?(p: ServerPlayer): boolean;
+  /** False: they keep their hands to themselves (they are in no match, or out of it). */
+  mayAct?(p: ServerPlayer): boolean;
+  /** Something another player did or shot is about to hit them. */
+  touched?(p: ServerPlayer, by: string): void;
   /** A player hurt another; `fell`: blocks fallen, when it was a smash with a mace. */
   struck?(by: ServerPlayer, dealt: number, at?: ServerPlayer, fell?: number): void;
   /** A blow that would kill them does not. */

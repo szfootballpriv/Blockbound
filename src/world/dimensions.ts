@@ -42,8 +42,12 @@ export const END: DimensionType = {
   id: 'blockbound:the_end', name: 'The End', minY: 0, maxY: 256, hasSkyLight: false, hasCeiling: false, scale: 1, ultraWarm: false, natural: false, piglinSafe: false, ambientLight: 0.32, starless: true,
 };
 export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena', minY: 0 };
+/** The minigames: a lobby and maps in empty air (src/mcc). */
+export const MCC: DimensionType = { ...OVERWORLD, id: 'blockbound:mcc', name: 'MCC', minY: 0 };
+/** Worlds made for matches, where nothing comes by itself. */
+export const isGround = (id: string): boolean => id === ARENA.id || id === MCC.id;
 
-export const DIMENSION_TYPES: Readonly<Record<string, DimensionType>> = Object.fromEntries([OVERWORLD, NETHER, END, ARENA].map((d) => [d.id, d]));
+export const DIMENSION_TYPES: Readonly<Record<string, DimensionType>> = Object.fromEntries([OVERWORLD, NETHER, END, ARENA, MCC].map((d) => [d.id, d]));
 
 export function dimensionType(id: string): DimensionType {
   const d = DIMENSION_TYPES[id];

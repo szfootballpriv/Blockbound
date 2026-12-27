@@ -1,6 +1,6 @@
 import type { SoundName } from '../audio/names';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
-import { ARENA, END, OVERWORLD } from '../world/dimensions';
+import { END, OVERWORLD, isGround } from '../world/dimensions';
 import { Maps } from './maps';
 import { Waypoints } from './waypoints';
 import type { Dimensions } from './Dimensions';
@@ -996,7 +996,7 @@ export class GameServer {
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') { this.unheard(p, msg); return; }
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
-    if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
+    if (this.rules && FROZEN_MESSAGES.has(msg.t) && (this.rules.frozen || this.rules.frozenFor?.(p) || this.rules.mayAct?.(p) === false)) { this.unheard(p, msg); return this.reject(p, msg.t, 'not yet'); }
     switch (msg.t) {
       case 'move':
         this.sees(p, msg);
@@ -1156,7 +1156,7 @@ export class GameServer {
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
     if (p.sleeping || p.riding !== null) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed, or carried
     // Before a round begins everyone stays where they were put.
-    if (this.rules?.frozen && Math.hypot(msg.x - p.x, msg.z - p.z) > 0.5) { this.teleport(p, p.x, p.y, p.z); return; }
+    if ((this.rules?.frozen || this.rules?.frozenFor?.(p)) && Math.hypot(msg.x - p.x, msg.z - p.z) > 0.5) { this.teleport(p, p.x, p.y, p.z); return; }
     if (this.guard) {
       if (p.stats.dead) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // a body stays where it fell
       const from = { x: p.x, y: p.y, z: p.z }, put = this.guard.check(p, msg);
@@ -1442,6 +1442,7 @@ export class GameServer {
     if (from && this.rules?.allied) {
       const by = from as { id?: unknown; inventory?: unknown; owner?: unknown }, who = by.inventory && typeof by.id === 'string' ? by.id : typeof by.owner === 'string' ? by.owner : null;
       if (who !== null && who !== p.id && this.rules.allied(who, p.id)) return none;
+      if (who !== null && who !== p.id) this.rules.touched?.(p, who);
     }
     const blocked = !!from && !pierces && SHIELDED.has(cause) && shieldFaces(p, from);
     if (cause === 'fallingAnvil' && p.inventory.armor[0]) { this.wearPiece(p, 0, Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
@@ -3361,7 +3362,7 @@ export class GameServer {
     const home = this.players.has(id) || !dims || dims.travelling(id) ? this as GameServer : dims.of(id)?.server ?? this, p = home.players.get(id);
     if (!p || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return;
     home.fx('blink', p.x, p.y, p.z);
-    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful' && this.world.dimension.id !== ARENA.id) home.mobs.spawn('endermite', p.x, p.y, p.z);
+    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful' && !isGround(this.world.dimension.id)) home.mobs.spawn('endermite', p.x, p.y, p.z);
     // Where it was a moment before it broke; a little aside or up when there is no room there.
     const spots = [0, 0.3, 0.6, 1].flatMap((up) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => ({ x: t.lastX + dx, y: t.lastY + up, z: t.lastZ + dz })));
     const to = spots.find((s) => fitsPose(this.world, s, false)) ?? spots[0];

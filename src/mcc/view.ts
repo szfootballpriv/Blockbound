@@ -1,0 +1,83 @@
+import type { BoxKit, GameId, MatchChoice, TeamId } from './games';
+import type { GameStats, PastMatch } from './stats';
+
+/** What a player's screen shows of the minigames; the same offline and online. */
+
+export type Phase = 'waiting' | 'ready' | 'count' | 'play' | 'over' | 'done';
+
+export interface Row {
+  id: string; name: string; bot?: true; team: TeamId;
+  score: number; kills: number;
+  /** Still in this round. */
+  up: boolean;
+  /** The connection is gone; the place is kept for a while. */
+  away?: true;
+  /** What else there is to say: a time, a place, a stage, "Hunter". */
+  note?: string;
+}
+export interface TeamRow { id: TeamId; score: number; up: number }
+
+/** A match as the lobby lists it. */
+export interface MatchCard { key: string; game: GameId; map: string; mode: string; phase: Phase; people: number; bots: number; seats: number; closed?: true; round: number; rounds: number }
+
+/** The border: where it is now, and where it will be at a tick of the server. */
+export interface Ring { x: number; z: number; from: number; to: number; start: number; end: number }
+
+/** A wall on its way: see walls.ts for what the numbers mean. */
+export interface WallView { id: number; shape: number; side: 0 | 1 | 2 | 3; start: number; speed: number; colour: number }
+
+export interface ResultRow { id: string; name: string; bot?: true; team: TeamId; place: number; score: number; kills: number; note?: string }
+
+export interface MatchViewM {
+  key: string; game: GameId; map: string; mode: string; phase: Phase;
+  /** Ticks left of what is going on, or null. */
+  left: number | null;
+  round: number; rounds: number;
+  /** The words across the middle, and under them. `kind`: how they are shown. */
+  call: { kind: 'count' | 'go' | 'won' | 'lost' | 'draw' | 'info' | 'out' | ''; big: string; sub: string; n: number };
+  /** The line at the top that says what to do. */
+  task: string;
+  rows: Row[];
+  /** Sides, where there are sides of several. */
+  teams?: TeamRow[];
+  you?: { team: TeamId; up: boolean; seat: boolean; /** They opened it, and may begin early. */ host?: true; kit?: BoxKit };
+  /** Small words: who was put out by whom, who has finished. */
+  feed: { n: number; text: string }[];
+  /** The run of somebody in a race: stage, how many, ticks since the start. */
+  run?: { stage: number; stages: number; ticks: number; best?: number };
+  ring?: Ring;
+  walls?: WallView[];
+  /** Where their middle and floor are. */
+  walled?: { x: number; y: number; z: number };
+  /** Battle Box: what lies on the nine places of the middle. */
+  square?: (TeamId | 'none' | 'white')[];
+  results?: ResultRow[];
+  seats: number; people: number; bots: number; closed?: true;
+}
+
+export interface MccView {
+  /** The server's tick this was said at. */
+  tick: number;
+  /** Where they are. */
+  at: 'lobby' | 'match' | 'watching';
+  /** Real players in this minigame world, and how many of them are in the lobby. */
+  here: number; inLobby: number;
+  matches: MatchCard[];
+  match?: MatchViewM;
+}
+
+/** What a player asks of the minigames. */
+export type Ask =
+  | { do: 'play'; choice: MatchChoice }
+  | { do: 'join'; key: string }
+  | { do: 'begin' }
+  | { do: 'leave' }
+  | { do: 'watch'; key: string }
+  | { do: 'next'; back?: boolean }
+  | { do: 'kit'; kit: string }
+  | { do: 'team'; team: string }
+  | { do: 'stats'; who?: string }
+  | { do: 'records'; game: string; map: string };
+
+export interface StatsAnswer { name: string; games: Partial<Record<GameId, GameStats>>; past: PastMatch[] }
+export interface RecordsAnswer { rows: { name: string; ticks: number; at: number }[] }

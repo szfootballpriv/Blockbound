@@ -23,7 +23,8 @@ import { NetherGenerator } from './NetherGenerator';
 import { EndGenerator } from './EndGenerator';
 import { FlatGenerator } from './FlatGenerator';
 import { FLAT, isFlat } from '../constants';
-import { ARENA, END, NETHER, OVERWORLD } from '../dimensions';
+import { ARENA, END, MCC, NETHER, OVERWORLD } from '../dimensions';
+import { MccGenerator } from '../../mcc/world';
 
 export type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 export { OverworldGenerator } from './OverworldGenerator';
@@ -37,6 +38,7 @@ const GENERATORS: Record<string, (seed: number, version: number, explored?: stri
   [NETHER.id]: (seed, version) => new NetherGenerator(seed, version % FLAT),
   [END.id]: (seed) => new EndGenerator(seed),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
+  [MCC.id]: (seed) => new MccGenerator(seed),
 };
 
 export function createGenerator(dimension: string, seed: number, version = CURRENT_GENERATOR, explored?: string): ChunkGenerator {
