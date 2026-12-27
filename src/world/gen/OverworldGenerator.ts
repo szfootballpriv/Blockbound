@@ -1271,6 +1271,8 @@ export class OverworldGenerator implements ChunkGenerator {
           const c = this.climateAt(x, z);
           const cat = BIO.biomeById(c.biome).category;
           if (cat === 'ocean' || cat === 'river' || cat === 'beach' || c.amp > 0) continue;
+          // Well inside a land, not on an island or by a river (vanilla spawn_target of the overworld's noise settings).
+          if (this.land) { const l = this.land.near(x, z); if (l.c < -0.11 || Math.abs(l.w) < 0.16) continue; }
           const s = this.surfaceAt(x, z);
           if (s > SEA_LEVEL && s < 130 && !this.isCarvedAt(x, s, z)) return { x, z };
         }

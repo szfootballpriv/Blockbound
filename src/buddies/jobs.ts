@@ -78,7 +78,7 @@ export class Worker {
   // --- Looking for things ---------------------------------------------------------------
 
   /** The nearest of these blocks there is, best to get at first. `bare`: only what can be seen from somewhere (as ore is in the wall of a cave). */
-  *seek(ids: ReadonlySet<number>, chunks: number, o: { bare?: boolean; near?: Spot; r?: number; ok?: (x: number, y: number, z: number) => boolean } = {}): Doing<Spot | null> {
+  *seek(ids: ReadonlySet<number>, chunks: number, o: { bare?: boolean; dry?: boolean; near?: Spot; r?: number; ok?: (x: number, y: number, z: number) => boolean } = {}): Doing<Spot | null> {
     const { me } = this, w = me.world, c = o.near ?? me, cx = floor(c.x / CHUNK_SIZE), cz = floor(c.z / CHUNK_SIZE);
     const mark = new Uint8Array(B.BLOCK_COUNT);
     for (const id of ids) mark[id] = 1;
@@ -97,7 +97,7 @@ export class Worker {
           for (let i = 0; i < 4096; i++) {
             if (!mark[s[i]]) continue;
             const x = (cx + dx) * 16 + (i & 15), y = y0 + (i >> 8), z = (cz + dz) * 16 + ((i >> 4) & 15), d = hypot(x + 0.5 - c.x, (y - c.y) * 1.3, z + 0.5 - c.z);
-            if (d >= least || this.shunned(x, y, z) || feet.some((p) => y < p.y && y > p.y - 4 && abs(x + 0.5 - p.x) < 2 && abs(z + 0.5 - p.z) < 2) || (o.bare && !this.bare(x, y, z)) || (o.ok && !o.ok(x, y, z))) continue;
+            if (d >= least || this.shunned(x, y, z) || feet.some((p) => y < p.y && y > p.y - 4 && abs(x + 0.5 - p.x) < 2 && abs(z + 0.5 - p.z) < 2) || (o.bare && !this.bare(x, y, z, o.dry)) || (o.ok && !o.ok(x, y, z))) continue;
             least = d; best = { x, y, z };
           }
         }
@@ -106,9 +106,10 @@ export class Worker {
     }
     return best;
   }
-  private bare(x: number, y: number, z: number): boolean {
+  /** `dry`: not only from under deep water, where nobody has the breath to dig. */
+  private bare(x: number, y: number, z: number, dry = false): boolean {
     const w = this.me.world;
-    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (!B.IS_OPAQUE[w.getBlockOr(x + dx, y + dy, z + dz, B.STONE)]) return true;
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (!B.IS_OPAQUE[w.getBlockOr(x + dx, y + dy, z + dz, B.STONE)] && !(dry && [0, 1, 2].every((k) => B.FLUID_KIND[w.getBlockOr(x + dx, y + dy + k, z + dz, B.STONE)] === B.FLUID_WATER))) return true;
     return false;
   }
 
@@ -227,7 +228,7 @@ export class Worker {
   }
 
   /** Fell a tree from the ground up: all of it, and a sapling in its place. */
-  *fell(at: Spot): Doing {
+  *fell(at: Spot, enough: () => boolean = () => false): Doing {
     const { me } = this, w = me.world, trunk: Spot[] = [], seen = new Set<string>(), open: Spot[] = [at];
     let leaves = 0;
     while (open.length && trunk.length < 120) {
@@ -245,7 +246,10 @@ export class Worker {
     trunk.sort((a, b) => a.y - b.y);
     const root = trunk[0], kind = B.getBlock(w.getBlock(root.x, root.y, root.z)).name.replace(/^blockbound:|_log.*$/g, '');
     let got = 0;
+    // (Half a small tree is not left standing in the air; the great ones of a dark forest grow into each other, and nobody fells all that for a few logs.)
+    const great = trunk.length > 24;
     for (const t of trunk) {
+      if (great && got && enough()) break;
       if (!TRUNKS.has(w.getBlock(t.x, t.y, t.z))) continue;
       if (!(yield* this.upClose(t, 'soft', 2, 4.4, 3000))) { this.avoid(t.x, t.y, t.z); continue; }
       if (yield* me.dig(t.x, t.y, t.z)) got++;
@@ -290,9 +294,9 @@ export class Worker {
         // For a whole load of it an axe is made first.
         if (n - me.count(item) >= 20 && !me.creative && !this.toolOf('axe', 0) && [...TRUNKS_ITEMS].reduce((k, i) => k + me.count(i), 0) >= 4) yield* this.tool('axe', this.toolOf('pickaxe', 0) && me.count('blockbound:cobblestone') >= 3 ? 1 : 0);
         const t = yield* this.seek(d.blocks, 5, { r: 90 });
-        if (t) { if (!(yield* this.fell(t))) { this.avoid(t.x, t.y, t.z); if (++fails > 12) return false; } else fails = 0; continue; }
+        if (t) { if (!(yield* this.fell(t, () => me.count(item) + this.items(item, 9) >= n))) { this.avoid(t.x, t.y, t.z); if (++fails > 12) return false; } else fails = 0; continue; }
       } else {
-        const s = yield* this.seek(d.blocks, deep ? 3 : 5, { bare: deep || d.where === 'water' || !d.tool, r: deep ? 34 : 80 });
+        const s = yield* this.seek(d.blocks, deep ? 3 : 5, { bare: deep || d.where === 'water' || !d.tool, dry: deep, r: deep ? 34 : 80 });
         if (s) {
           if (yield* this.digAt(s)) { fails = 0; if (this.items(item, 4) > 0 && this.items(item, 4) + me.count(item) >= n) yield* this.collect(5); else if (turn % 3 === 2 || !this.dense(s, d.blocks)) yield* this.collect(4, undefined, 60); } else { this.avoid(s.x, s.y, s.z); if (++fails > 25) { yield* this.explore(); if (fails > 60) return false; } }
           continue;
@@ -303,7 +307,7 @@ export class Worker {
       if (fails > 40) break;
     }
     // Nobody leaves half a vein behind.
-    if (deep && !me.creative) for (let k = 0; k < 12; k++) { const s = yield* this.seek(d.blocks, 1, { r: 5.5, bare: true }); if (!s || !(yield* this.digAt(s))) break; }
+    if (deep && !me.creative) for (let k = 0; k < 12; k++) { const s = yield* this.seek(d.blocks, 1, { r: 5.5, bare: true, dry: true }); if (!s || !(yield* this.digAt(s))) break; }
     yield* this.collect(6);
     if (trees && item && me.count(item) === start && !(yield* this.seek(TRUNKS, 5, { r: 90 }))) this.treeless = me.ticks + 2400;
     return me.count(item) >= n || (!!end?.() && me.count(item) > start);

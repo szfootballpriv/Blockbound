@@ -48,8 +48,8 @@ export class Body {
   pitch = 0;
   ticks = 0;
   /** What it does with its legs this tick. */
-  want: { forward: number; strafe: number; jump: boolean; sneak: boolean; sprint: boolean; dive: boolean; rise: boolean } = Body.still();
-  static still() { return { forward: 0, strafe: 0, jump: false, sneak: false, sprint: false, dive: false, rise: false }; }
+  want: { forward: number; strafe: number; jump: boolean; sneak: boolean; sprint: boolean; dive: boolean; rise: boolean; /** Not to be made to swim up: it keeps this height. */ level: boolean } = Body.still();
+  static still() { return { forward: 0, strafe: 0, jump: false, sneak: false, sprint: false, dive: false, rise: false, level: false }; }
   /** Where it means to look; it turns that way as fast as a wrist does. */
   private look = { yaw: 0, pitch: 0 };
   /** Blocks it put down only to get somewhere. */
@@ -317,7 +317,7 @@ export class Body {
   prey: number | null = null;
   /** What a careful player keeps clear of: beasts that could kill it, monsters, lava, and the edges of deep holes. */
   private wary(also?: Able['shun']): NonNullable<Able['shun']> {
-    const w = this.world, foes: [number, number, number, number, number][] = [];
+    const w = this.world, foes: [number, number, number, number, number][] = [], st = this.player.stats, gills = st.effects.has('water_breathing');
     for (const m of this.server.mobs.mobs.values()) {
       if (!m.alive || m.removed || m.id === this.prey || m.lifeless || abs(m.x - this.x) > 48 || abs(m.z - this.z) > 48) continue;
       if (m.def.wild && m.def.attack >= 4 && !m.baby) foes.push([m.x, m.y, m.z, /lion|tiger|leopard|bear|crocodile|hippo|gorilla|shark|rhino|jaguar|anaconda|orca/.test(m.type) ? 12 : 6, 9]);
@@ -326,6 +326,8 @@ export class Body {
     }
     return (x, y, z) => {
       let c = also ? also(x, y, z) : 0;
+      // Deep down or under a roof there is no breath to be had: a few strokes, rather than a journey.
+      if (!gills && WAY[w.getBlock(x, y + 1, z)] === WATER) { let k = 2; while (k < 8 && WAY[w.getBlock(x, y + k, z)] === WATER) k++; if (k > 6 || WAY[w.getBlock(x, y + k, z)] !== FREE) c += 25; }
       for (const [fx, fy, fz, r, k] of foes) if (abs(y - fy) < 6) { const d = hypot(x + 0.5 - fx, z + 0.5 - fz); if (d < r) c += (r - d) * k; }
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const a = WAY[w.getBlock(x + dx, y, z + dz)], b = WAY[w.getBlock(x + dx, y - 1, z + dz)];
@@ -345,6 +347,8 @@ export class Body {
   private stood = { x: 0, z: 0 };
   /** It means to jump over that. */
   private bold = false;
+  /** How far ahead what it does now takes it: a step up beside a deep hole ends on that step. */
+  private span = Infinity;
   /** Nobody who can play runs over an edge: on the ground hold back, in the air steer back. */
   private mind(): void {
     const p = this.physics, w = this.want;
@@ -354,6 +358,7 @@ export class Body {
     const s = sin(this.yaw), c = cos(this.yaw), dx = -s * w.forward - c * w.strafe, dz = -c * w.forward + s * w.strafe, d = hypot(dx, dz);
     if (d < 0.05 && hypot(p.vx, p.vz) < 0.05) return;
     for (const k of w.jump ? [0.6, 1.2, 1.9] : [0.45, 0.9]) {
+      if (k > this.span) break;
       const x = p.x + p.vx * 2 + (d > 0.05 ? dx / d * k : 0), z = p.z + p.vz * 2 + (d > 0.05 ? dz / d * k : 0);
       if (!this.deadly(x, z)) continue;
       w.sneak = true; w.sprint = false; w.jump = false;
@@ -462,6 +467,7 @@ export class Body {
     for (let i = 0; i < 160; i++) {
       this.bold = s.how === 'jump';
       const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz);
+      if (s.how === 'up') this.span = d + 0.35;
       const near = d < (last ? 0.3 : line ? 0.55 : 0.36);
       const cell = floor(p.y + 0.13);
       if (s.how === 'swim') { if (near && abs(p.y - s.y) < 1.1) break; }
@@ -478,10 +484,20 @@ export class Body {
       this.want.sprint = !o.walk && (s.how === 'jump' || (s.how === 'walk' && d > 1.4 && turn < 0.4)) && p.vx * p.vx + p.vz * p.vz > 0.004;
       if (s.how === 'up') this.want.jump = p.onGround ? d < 1.45 && p.y < s.y - 0.1 && turn < 0.8 && go > 0 : p.inWater;
       else if (s.how === 'jump') { const gone = hypot(p.x - sx, p.z - sz); this.want.jump = p.onGround && gone > 0.35 && turn < 0.5; if (gone > 0.35 && !p.onGround) this.want.sprint = true; }
-      else if (s.how === 'swim') { this.want.jump = s.y >= p.y - 0.3; this.want.dive = s.y < p.y - 0.3; }
+      else if (s.how === 'swim') {
+        // Through a gap no higher than itself it keeps its height, or its head is against the edge of it for ever.
+        const roof = (x: number, z: number) => { const a = WAY[w.getBlock(x, s.y + 2, z)]; return a !== FREE && a !== WATER; };
+        const low = abs(p.y - s.y) < 1.2 && (roof(s.x, s.z) || (!!next && next.y === s.y && roof(next.x, next.z)));
+        this.want.level = low;
+        this.want.jump = low ? p.y < s.y + 0.04 : s.y >= p.y - 0.3; this.want.dive = low ? p.y > s.y + 0.12 : s.y < p.y - 0.3;
+      }
       else if (s.how === 'climb') { this.want.jump = s.y > p.y; if (near) this.want.forward = 0; }
       else if (p.horizontalCollision && p.onGround && i % 6 === 5) this.want.jump = true;
-      if (p.inWater && s.how !== 'swim') this.want.jump = true;
+      if (p.inWater && s.how !== 'swim') { 
+        // Up to the height it is to be at and no further: it would float past, and never have been there.
+        const there = p.y > s.y + 0.3 || ((s.how === 'sink' || s.how === 'drop') && s.y < p.y - 0.2), stay = p.y >= s.y && WAY[w.getBlock(s.x, s.y, s.z)] === WATER;
+        this.want.dive = there; this.want.level = stay; this.want.jump = !there && !stay;
+      }
       const togo = d + abs(p.y - s.y) * 0.5;
       if (togo < best - 0.05) { best = togo; stuck = 0; } else if (++stuck > (s.how === 'swim' || s.how === 'climb' ? 50 : 24)) return false;
       yield;
@@ -543,7 +559,7 @@ export class Body {
 
   // --- A tick ----------------------------------------------------------------------------
 
-  begin(): void { this.want = Body.still(); this.bold = false; this.rested++; }
+  begin(): void { this.want = Body.still(); this.bold = false; this.span = Infinity; this.rested++; }
 
   /** After all is decided: turn, move, and tell the server. */
   end(): void {
@@ -555,7 +571,7 @@ export class Body {
     this.pitch = max(-1.55, min(1.55, this.pitch));
     if (!this.creative) p.flying = false;
     // Nobody who can swim goes under without meaning to.
-    if (p.inWater && !w.dive && (this.wetEyes || w.forward > 0)) w.jump = true;
+    if (p.inWater && !w.dive && !w.level && (this.wetEyes || w.forward > 0)) w.jump = true;
     if (p.inLava) w.jump = true;
     this.mind();
     if (pl.sleeping || pl.riding !== null) { this.say({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: true, flying: false, tp: this.teleportId }); return; }

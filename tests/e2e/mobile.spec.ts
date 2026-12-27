@@ -137,6 +137,9 @@ test('survival hold-to-break collects the block', async ({ page }) => {
   const { width, height } = vp(page);
   await look(page, 0, -35);
   const t = (await state(page)).target!;
+  // (A hillside may be bare stone, which takes a hand 7.5 s and drops nothing.)
+  await page.evaluate((t) => window.__blockbound!.game!.server.world.setBlock(t.x, t.y, t.z, window.__blockbound!.registry.blockId('blockbound:grass_block')), t);
+  await expect.poll(() => blockAt(page, t.x, t.y, t.z)).toBe('blockbound:grass_block');
   // Hold until it breaks (0.3 s to become a hold, 0.9 s to dig grass by hand),
   // then let go before the block below goes too.
   await touch.down(4, width * 0.75, height * 0.45);

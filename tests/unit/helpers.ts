@@ -23,8 +23,8 @@ export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType, /
   return w;
 }
 
-export function generatedWorld(seed: number, radius = 1): World {
-  const g = new OverworldGenerator(seed);
+export function generatedWorld(seed: number, radius = 1, version?: number): World {
+  const g = new OverworldGenerator(seed, version);
   const w = new World();
   for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) {
     const r = g.generate(cx, cz);

@@ -96,7 +96,8 @@ export async function standOnFlatGround(page: Page): Promise<{ x: number; y: num
     const s = g.meta.spawn!;
     const ground = ['grass_block', 'dirt', 'stone', 'sand', 'gravel', 'snow_block', 'sandstone'].map((n) => `blockbound:${n}`);
     const solid = (x: number, y: number, z: number) => ground.includes(window.__blockbound!.registry.blockName(w.getBlock(x, y, z)));
-    for (let r = 0; r < 24; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+    // (In thick forest the next clearing can be some way off.)
+    for (let r = 0; r < 64; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
       const x = Math.floor(s.x) + dx, z = Math.floor(s.z) + dz;
       const h = w.getHeight(x, z);
       if (h <= 0) continue;

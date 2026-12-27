@@ -159,8 +159,8 @@ test('fire: flint and steel lights planks with a right click, fire spreads and s
 
   // Left click on the burning block's face puts the fire out.
   await look(page, 0, -35);
-  await relight();
-  expect(await isFire()).toBe(true);
+  // (The tick set for the fire before it can put the fresh one out at once.)
+  await expect.poll(async () => { await relight(); return isFire(); }).toBe(true);
   await page.mouse.click(640, 360);
   await page.waitForTimeout(300);
   expect(await isFire()).toBe(false);

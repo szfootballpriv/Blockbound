@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { tidyName } from '../../src/buddies/names';
+import { CURRENT_GENERATOR } from '../../src/world/gen/TerrainGenerator';
 import * as B from '../../src/world/blocks';
+import { at } from '../../src/buddies/route';
 import { company } from './crew';
 
 /** Companions in a world of one's own: they come, do as they are told by hand like any player, and are kept with the world. */
@@ -68,6 +70,43 @@ describe('what they do', () => {
     c.run(200);
     expect(c.max.player.x).toBeGreaterThan(18);
   });
+  it('gets up a step into a gap no higher than itself, on land and in water', () => {
+    for (const wet of [false, true]) {
+      const c = company(), { body } = c.max, y = 80;
+      // A corridor two high going west, a step up in the middle of it, all of stone nobody digs.
+      for (let x = -12; x <= 12; x++) for (let dy = -2; dy <= 5; dy++) for (let z = 7; z <= 9; z++) {
+        const f = x > 0 ? y : y + 1, open = z === 8 && dy + y >= f && dy + y < (x > 0 ? f + 3 : f + 2);
+        c.world.setBlock(x, y + dy, z, !open ? B.blockIdByName('blockbound:bedrock') : wet && x > 0 && dy === 0 ? B.WATER : B.AIR);
+      }
+      body.server.teleport(c.max.player, 6.5, y, 8.5); c.run(10);
+      const go = body.go(at(-6, y + 1, 8), { dig: 'none', tries: 3 });
+      let done = false;
+      const act = (c.max as unknown as { act(): void }); act.act = () => { if (!done) done = !!go.next().done; };
+      c.run(300, () => done);
+      expect([Math.floor(body.x), body.y], wet ? 'out of water' : 'on land').toEqual([-6, y + 1]);
+    }
+  });
+  it('gets up a step with a deep hole behind it, and does not fall in', () => {
+    const c = company(), { body } = c.max, y = 90;
+    for (let x = -1; x <= 8; x++) for (let dy = -1; dy <= 3; dy++) for (let z = 7; z <= 9; z++) c.world.setBlock(x, y + dy, z, x === 0 && dy < 1 || x > 0 && dy < 0 || z !== 8 && x > 0 ? B.blockIdByName('blockbound:bedrock') : B.AIR);
+    body.server.teleport(c.max.player, 1.31, y, 8.5); c.run(10);
+    const go = body.go(at(0, y + 1, 8), { dig: 'none', tries: 1 });
+    let done = false;
+    (c.max as unknown as { act(): void }).act = () => { if (!done) done = !!go.next().done; };
+    c.run(100, () => done); c.run(20);
+    expect([Math.floor(body.x), body.y]).toEqual([0, y + 1]);
+  });
+  it('does not drown shut in under rock: out of breath it comes to the player', () => {
+    const c = company(), { body } = c.max, y = 90;
+    for (let x = 20; x <= 24; x++) for (let dy = -2; dy <= 3; dy++) for (let z = 20; z <= 24; z++) c.world.setBlock(x, y + dy, z, x === 22 && z === 22 && (dy === 0 || dy === 1) ? B.WATER : B.blockIdByName('blockbound:bedrock'));
+    body.server.teleport(c.max.player, 22.5, y, 22.5);
+    let low = 20;
+    c.watch.tick = () => { low = Math.min(low, c.max.player.stats.health); };
+    const off = () => Math.hypot(body.x - c.me.x, body.y - c.me.y, body.z - c.me.z);
+    c.run(700, () => off() < 6);
+    expect(off()).toBeLessThan(6);
+    expect(low).toBeGreaterThan(10);
+  });
   it('gets wood, a stone pickaxe and iron from nothing, and brings them', () => {
     const c = company({ seed: 11 });
     c.ask('get me a stone pickaxe', 7000);
@@ -80,6 +119,18 @@ describe('what they do', () => {
     // Nothing was made of nothing: the ore is gone from the ground, and it says what it did.
     expect(c.lines.some((l) => /iron ingot/.test(l))).toBe(true);
   }, 60_000);
+  it.each([5, 777, 42, 1333])('does so in the land of new worlds too (seed %i)', (seed) => {
+    const c = company({ seed, version: CURRENT_GENERATOR });
+    c.ask('bring me 5 wood', 3000);
+    c.run(400, () => c.me.inventory.slots.reduce((k, s) => k + (s && /_log$/.test(s.item) ? s.count : 0), 0) >= 5);
+    expect(c.me.inventory.slots.reduce((k, s) => k + (s && /_log$/.test(s.item) ? s.count : 0), 0), c.lines.join(' / ')).toBeGreaterThanOrEqual(5);
+    c.ask('get me a stone pickaxe', 7000);
+    c.run(400, () => has(c.me, 'stone_pickaxe') === 1);
+    expect(has(c.me, 'stone_pickaxe'), c.lines.join(' / ')).toBe(1);
+    c.ask('get 2 iron', 9000);
+    c.run(400, () => has(c.me, 'iron_ingot') === 2);
+    expect(has(c.me, 'iron_ingot'), c.lines.join(' / ')).toBe(2);
+  }, 90_000);
   it('builds a house in Creative that has walls, a roof, a door and light', () => {
     const c = company({ mode: 'creative', names: ['Max', 'Leo'] });
     c.ask('everyone build a small house', 3000);
@@ -245,8 +296,17 @@ describe('keeping alive, like somebody who knows the game', () => {
   it('digs a tunnel worth the name', () => {
     const d = company({ seed: 11 });
     give(d, ['iron_pickaxe', 1], ['iron_shovel', 1]);
+    d.me.yaw = Math.PI; // (inland)
     d.ask('dig a tunnel 12 long', 3000);
     expect(d.max.player.y).toBeLessThan(60);
+    // The other way lies the sea: when it breaks in, that is the end of it, and nobody drowns.
+    const e = company({ seed: 11 });
+    give(e, ['iron_pickaxe', 1], ['iron_shovel', 1]);
+    let low = 20;
+    e.watch.tick = () => { low = Math.min(low, e.max.player.stats.health); };
+    e.ask('dig a tunnel 40 long', 6000);
+    expect(e.lines.join(' / ')).toMatch(/dug \d+ blocks, then water came in/);
+    expect(low).toBeGreaterThan(14);
   }, 20_000);
   it('gets up on a pillar from a beast that is too strong, waits there, and comes to no harm', () => {
     const c = company(), p = c.max.player;

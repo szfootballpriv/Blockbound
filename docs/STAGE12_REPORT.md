@@ -79,17 +79,34 @@ TESTS
 
 ## 5. Multiplayer and server
 
-ONLINE
+The server makes the land and decides everything; the page shows it. Tested with real connections and with two separate browsers:
+
+- **Two players in one new world:** two pieces of land, block for block the same on both screens and on the server, and as the seed has them (up to 2 in 100 may differ, where water had begun to flow). Both are told of the same cave biome and see the same creature in it.
+- Village, dungeon chest, trial, vault and maps for two, now in the new land: a chest gives nothing twice, a vault opens once for each.
+- **Old servers:** a creative, a survival and an arena server were made by the live server program, once in a file and once in a PostgreSQL database (what yours uses), then opened by this one. Accounts, roles, what was carried, 37 diamonds in a chest and 369,820 blocks each were the same, but for some water that had flowed on (11 or 12 blocks). Redstone and the End worked there.
+- Page and server have to be of the same version, as always. Both update by themselves, some minutes apart.
 
 ## 6. Old worlds
 
 - **Worlds from before keep their own land.** Their newly walked parts are made by the same rules as before, so there is no edge between old and new. The old rules were checked against fingerprints taken before this stage.
 - They do get the new creatures, items, recipes and potions, but not the new biomes, geodes, reefs or camps. For those, make a new world.
-- An older version of the game cannot open a world made by this one.
+- **Tried:** a world was made and saved by the live version, then opened by this one in the same browser. All 234,608 blocks looked at were the same, and so were the chest, everything carried, the cow with a name and the time of day. Redstone worked, the portal led to the End and back, and after saving and opening again only three grass blocks had grown.
+- A new world is not meant to be opened with an older version of the game.
 
 ## 7. Speed
 
-SPEED
+Measured on the test computer: 4 processor cores, 16 GB, no graphics card, Node 22 and headless Chromium, nothing else running. "Live" is the version that is online now.
+
+| | Live | Stage 12 |
+| --- | --- | --- |
+| Making a piece of land (16 × 16), middle / mean | 11.5 to 11.9 / 13.8 to 14.6 ms | 10.1 to 11.6 / 11.6 to 14.3 ms |
+| Server, four players walking: step of the rules, mean; share of one core; memory | 9.8 ms; 24 %; 293 MB | STEPW |
+| Server, four players flying over new land | 22.4 ms; 83 %; 345 MB | STEPF |
+| Triangles about the player at three places, 6 pieces of land far | 0.78 to 1.03 million | 0.95 to 1.41 million |
+
+- **The new land is up to a third heavier to draw** where it is thick with forest, because its forests have as many trees as Java's. Whether you feel that on your devices could not be measured here. A smaller render distance helps most.
+- **Memory of the server:** the many new blocks had doubled the size of the block tables. What looks alike is now kept once, which halved them again.
+- The host gives 512 MB and a much slower core.
 
 ## 8. Known faults and limits
 

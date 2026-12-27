@@ -64,13 +64,16 @@ export interface Goal {
   guess(x: number, y: number, z: number): number;
 }
 const { abs, max, floor, hypot } = Math;
+/** Up is slower than along: what is above counts this much more, or everything on the level is looked at first and the way out of a cave is never found. */
+const RISE = 3;
+const height = (dy: number, r = 0): number => dy > 0 ? max(0, dy - r) * RISE : max(0, -dy - r);
 /** Within `r` blocks of a place, on much the same height. */
 export const near = (px: number, py: number, pz: number, r: number): Goal => {
   const gx = floor(px), gy = floor(py + 0.01), gz = floor(pz);
-  return { test: (x, y, z) => hypot(x - gx, z - gz) <= r && abs(y - gy) <= max(1, r), guess: (x, y, z) => max(0, hypot(x - gx, z - gz) - r) + max(0, abs(y - gy) - max(1, r)) };
+  return { test: (x, y, z) => hypot(x - gx, z - gz) <= r && abs(y - gy) <= max(1, r), guess: (x, y, z) => max(0, hypot(x - gx, z - gz) - r) + height(gy - y, max(1, r)) };
 };
 /** In this very cell. */
-export const at = (gx: number, gy: number, gz: number): Goal => ({ test: (x, y, z) => x === gx && y === gy && z === gz, guess: (x, y, z) => hypot(x - gx, z - gz) + abs(y - gy) });
+export const at = (gx: number, gy: number, gz: number): Goal => ({ test: (x, y, z) => x === gx && y === gy && z === gz, guess: (x, y, z) => hypot(x - gx, z - gz) + height(gy - y) });
 /** Where a block can be reached with the hand, without standing in it (or, to dig it: on nothing else). */
 export const touching = (gx: number, gy: number, gz: number, reach = 4.2): Goal => {
   const far = (x: number, y: number, z: number) => hypot(x - gx, y + 1.62 - gy - 0.5, z - gz);
@@ -129,7 +132,7 @@ export function* findRoute(w: BlockSource, from: { x: number; y: number; z: numb
     }
     return top;
   };
-  let digs: [number, number, number][] = [], put: [number, number, number] | null = null;
+  let digs: [number, number, number][] = [], put: [number, number, number] | null = null, slow = 1;
   /** What it takes to make a cell of its body free: ticks, or Infinity. */
   const open = (x: number, y: number, z: number, head = false): number => {
     const id = w.getBlockOr(x, y, z, 65535);
@@ -147,7 +150,7 @@ export function* findRoute(w: BlockSource, from: { x: number; y: number; z: numb
     if (WAY[above] === WATER) more += 40;
     if (FALLS[above]) more += 30;
     digs.push([x, y, z]);
-    return t + more;
+    return t * slow + more;
   };
   const stands = (x: number, y: number, z: number): number => { const f = way(w, x, y - 1, z); return f === FULL ? 0 : f === HOT ? 40 : way(w, x, y, z) === LOW || way(w, x, y, z) === CLIMB ? 0 : Infinity; };
 
@@ -167,6 +170,8 @@ export function* findRoute(w: BlockSource, from: { x: number; y: number; z: numb
     }
     const here = way(w, x, y, z), wet = here === WATER, climbing = here === CLIMB;
     const held = !wet;
+    // Afloat it digs five times slower, and with its head under water five times slower again.
+    slow = !wet ? 1 : (way(w, x, y - 1, z) === FULL ? 1 : 5) * (way(w, x, y + 1, z) === WATER ? 5 : 1);
     for (const [dx, dz] of SIDES) {
       const nx = x + dx, nz = z + dz;
       // On the level, down, over a gap or across it.
@@ -224,7 +229,7 @@ export function* findRoute(w: BlockSource, from: { x: number; y: number; z: numb
       if (c < Infinity) {
         let k = 2; while (k < 6 && way(w, x, y - k, z) === FREE) k++;
         const b = way(w, x, y - k, z);
-        if ((b === FULL && k - 2 <= can.fall) || (b === LOW && k - 1 <= can.fall) || b === WATER) go(x, y - (b === FULL ? k - 1 : k), z, c + 6, 8, 0);
+        if ((b === FULL && k - 2 <= can.fall) || (b === LOW && k - 1 <= can.fall) || b === WATER) go(x, y - (b === FULL ? k - 1 : k), z, c + 6 + (wet ? 200 : 0) /* (a shaft under water fills as it goes down) */, 8, 0);
       }
     }
   };

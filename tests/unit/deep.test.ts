@@ -189,6 +189,20 @@ describe('caves', () => {
   });
 });
 
+describe('where a new world begins', () => {
+  // vanilla spawn_target: continentalness from -0.11 up, ridges 0.16 from the middle or more.
+  it('is well inside a land, never on an island in the sea', () => {
+    for (const seed of [73, 1, 4, 6, 7, 1234, 2026, 777, 42, -5, 99, 31337]) {
+      const g = new OverworldGenerator(seed, CURRENT_GENERATOR), s = g.findSpawnColumn();
+      expect(biomeById(g.climateAt(s.x, s.z).biome).category, String(seed)).not.toMatch(/ocean|river|beach/);
+      expect(g.surfaceAt(s.x, s.z)).toBeGreaterThanOrEqual(SEA_LEVEL);
+      let dry = 0;
+      for (let k = 0; k < 16; k++) for (const d of [32, 64]) if (g.surfaceAt(Math.round(s.x + Math.sin(k * Math.PI / 8) * d), Math.round(s.z + Math.cos(k * Math.PI / 8) * d)) >= SEA_LEVEL) dry++;
+      expect(dry, `seed ${seed}: land round ${s.x},${s.z}, of 32 places`).toBeGreaterThan(16);
+    }
+  });
+});
+
 describe('worlds from before', () => {
   it.each([1, 2, 3])('of version %s: the land above y 0 is what it was, with the deep under it', (version) => {
     // (That the land itself has not moved: worldgen-stage2 and legacy-generator, with fingerprints from before.)

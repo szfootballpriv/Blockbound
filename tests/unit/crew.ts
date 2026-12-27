@@ -8,8 +8,8 @@ import { flatWorld, generatedWorld } from './helpers';
 import { setup } from './realms';
 
 /** A player in a world of their own with companions, and all that is said there. */
-export function company(o: { names?: string[]; world?: World; seed?: number; radius?: number; mode?: 'survival' | 'creative'; hardcore?: boolean; at?: [number, number]; saved?: SavedBuddy[] } = {}) {
-  const world = o.world ?? (o.seed !== undefined ? generatedWorld(o.seed, o.radius ?? 6) : flatWorld(o.radius ?? 5, 64));
+export function company(o: { names?: string[]; world?: World; seed?: number; /** Which land; the old one of Stage 2 if not said. */ version?: number; radius?: number; mode?: 'survival' | 'creative'; hardcore?: boolean; at?: [number, number]; saved?: SavedBuddy[] } = {}) {
+  const world = o.world ?? (o.seed !== undefined ? generatedWorld(o.seed, o.radius ?? 6, o.version) : flatWorld(o.radius ?? 5, 64));
   const r = setup({ mode: o.mode, worlds: [world, flatWorld(3, 64, NETHER)] });
   const [x, z] = o.at ?? (() => {
     // Dry, open ground near the middle.

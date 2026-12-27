@@ -240,8 +240,12 @@ export class Buddy {
     const { body } = this, w = body.world;
     this.battle.rest();
     const up: Goal = { guess: () => 0, test: (x, y, z) => WAY[w.getBlock(x, y + 1, z)] === FREE };
-    if (body.wetEyes) for (const dig of ['none', 'land', undefined] as const) if (yield* body.go(up, { dig, tries: 1, most: 700 })) break;
-    for (let i = 0; i < 80 && this.player.stats.air < 280 && !body.wetEyes; i++) { if (body.physics.inWater) body.want.jump = true; yield; }
+    const spent = () => this.player.stats.air <= 0 && body.wetEyes;
+    if (body.wetEyes) for (const dig of ['none', 'land', undefined] as const) if ((yield* body.go(up, { dig, tries: 1, most: 700, until: spent })) || spent()) break;
+    // Shut in under rock with no breath left: to the player's side, as a pet comes, rather than drown.
+    if (spent() && this.join()) { yield; return true; }
+    // The head stays out until it has its breath back: whoever goes under again after one gasp gets nowhere.
+    for (let i = 0, under = 0; i < 160 && this.player.stats.air < 290 && under < 30; i++) { under = body.wetEyes ? under + 1 : 0; if (body.physics.inWater) body.want.jump = true; yield; }
     return true;
   }
 
@@ -392,7 +396,11 @@ export class Buddy {
         if (!body.creative) yield* work.tool('pickaxe', 0);
         let n = 0;
         if (o.way === 'down') n = yield* work.excavate(cells);
-        else for (let i = 0; i < cells.length; i += 6) { n += yield* work.excavate(cells.slice(i, i + 6)); if (i % 36 === 0) yield* work.light(); }
+        else for (let i = 0; i < cells.length; i += 6) {
+          // Water has broken in: whoever goes on digs with their head under it.
+          if (!body.creative && cells.slice(max(0, i - 6), i + 6).filter((s) => WAY[body.world.getBlock(s.x, s.y, s.z)] === WATER).length > 4) { this.say(`${n ? `dug ${n} blocks, then ` : ''}water came in, so i stopped`); return; }
+          n += yield* work.excavate(cells.slice(i, i + 6)); if (i % 36 === 0) yield* work.light();
+        }
         this.say(n ? `dug ${n} blocks` : "i can't dig here");
         return;
       }
@@ -463,10 +471,13 @@ export class Buddy {
       if (!this.owner) return true;
       if (this.crew.ticks - start > 600) this.mention('back', 400, any([`got ${got > 1 ? got : 'the'} ${display(w.item, got)}, coming back`, `${got} ${display(w.item, got)}, on my way back`]));
       const back = this.owner;
-      if (this.apart || this.distance(back) > 48) { yield* body.go(near(back.x, back.y, back.z, 6), { dig: 'soft', tries: 5 }); if (this.apart || this.distance(back) > 12) { this.join(); yield* work.wait(10); } }
+      if (this.apart || this.distance(back) > 48 || abs(back.y - body.y) > 10) { yield* body.go(near(back.x, back.y, back.z, 6), { dig: 'soft', tries: 5 }); if (this.apart || this.distance(back) > 12) { this.join(); yield* work.wait(10); } }
       let given = 0;
       if (body.creative) { for (let left = w.n; left > 0 && given < w.n;) { const k = min(left, getItem(w.item)?.maxStack ?? 64); if (!body.hold(w.item)) break; const i = body.inv.selected; body.say({ t: 'creativeSetSlot', slot: i, stack: { item: w.item, count: k } }); body.aim(back.x, back.y + 1.2, back.z); yield* work.wait(3); if (this.distance(back) > 5) yield* body.go(near(back.x, back.y, back.z, 3), { tries: 3 }); Object.assign(this.player, { yaw: body.yaw, pitch: body.pitch }); body.say({ t: 'drop', all: true }); given += k; left -= k; } }
-      else given = yield* work.give(back, (s) => s.item === w.item, got);
+      else for (let k = 0; k < 2 && !given; k++) {
+        if (k) { if (this.owner !== back || !this.join()) break; yield* work.wait(10); }
+        given = yield* work.give(back, (s) => s.item === w.item, got);
+      }
       this.say(given ? any([`here you go, ${given > 1 ? `${given} ` : ''}${display(w.item, given)}`, `${given > 1 ? given : 'one'} ${display(w.item, given)} for you`, `here's your ${display(w.item, given)}`]) : `i can't get to you, i have your ${display(w.item, got)}`);
       if (given && given < w.n && !ok) this.say(`that's all i could find of ${w.n}`);
     }
