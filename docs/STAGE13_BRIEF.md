@@ -375,3 +375,24 @@ Stage 14: MCC Tournaments & Competitive Features.
 
 ---
 Later the same day the user added: "After stage 13 do everything Java has". So the gaps in PARITY.md come next, before Stage 14.
+
+---
+
+# Addition (27 December): MCC-style visual presentation & event feedback
+
+Implement a polished MCC-inspired visual presentation system across all seven minigames.
+
+1. Centre-screen notifications
+   - When a player kills, tags, eliminates or defeats another player, display the eliminated player's username prominently in the centre of the screen.
+   - Smooth animations, readable typography, appropriate team colours and clear visual hierarchy.
+   - Show the event type, such as TAGGED, ELIMINATED, KNOCKED OUT or KILLED.
+   - Notifications must appear immediately and disappear smoothly without obstructing gameplay.
+2. Event announcements, animated: round starts and countdowns; kills, tags and eliminations; team victories and round wins; checkpoint achievements and course completions; final placements and game victories; important tournament-style moments.
+3. Score pop-ups: points earned immediately after an event; score increases animated clearly; team and individual score updates; important achievements visually noticeable.
+4. Presentation: a consistent visual identity across all seven games: animated game titles and introductions; team-coloured UI elements; countdown animations; smooth transitions between rounds; victory screens and podium presentations; spectator notifications and match announcements.
+5. Sound and effects: pair important events with suitable sounds, particles and visual effects; use the existing Stage 8.5 audio system; avoid excessive effects or overlapping sounds.
+6. Technical requirements: synchronise notifications correctly across multiplayer clients; never show duplicate kill or tag notifications; correct player names, teams and scores; desktop, mobile and controller layouts; UI readable and not covering important gameplay areas; test every notification and animation in all seven minigames.
+
+IMPORTANT: this should feel like a polished MCC-style competitive experience, not a collection of basic text messages. Use original visual assets and animations rather than copying copyrighted MCC graphics.
+
+The user's picture with it (27 December), a Battle Box round on MCC Island, shows: the name of whoever one has just killed right under the crosshair in their team's colour, with a sword and their team's shield before it; gold coins flying up; a ring of sparks where they stood; at the top who is still alive on each side ("skull skull person VS person"), the time, and one's own kills and deaths; on the right a panel with game, map, rounds as [W] [L] [/], the score of every team with dotted lines, and one's own place and points; at the bottom left the feed ("... was slain by ... [+45]").

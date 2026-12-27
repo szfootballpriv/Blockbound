@@ -43,3 +43,27 @@ The pages themselves could not be opened from here; this is what the search resu
 | TGTTOS | six rounds on six maps; some with blocks, some bare races; pushing allowed; a fall sends one back; now and then a modifier for a round | a map a round, both sorts, pushing, modifiers |
 | Survival Games | grace period without PvP, chests in buildings, a few airdrops under a beam, unlimited levels at enchanting tables, border to the middle, last stand | all of it |
 | Hole in the Wall | 24 on one platform, 3.5 to 4 minutes; walls that stop short, turn up on the other side, come back, rush; tricks more and more often; platform shrinks and walls speed up | all of it, with our own patterns |
+
+## Battle Box: bots that play as a side (27 Dec)
+
+The user: the bots only rushed to fill the wool, and rounds were over far too soon. Looked up:
+in [Battle Box Arena](https://mccisland.wiki/Battle_Box_Arena) the middle is locked for the first ten seconds; players' own
+advice ([one](https://mcchampionship.com/threads/what-is-your-battle-box-strategy.581/), [two](https://mcchampionship.com/threads/any-tips.4298/))
+is to poke with bows first, go in together, come round a side, web the middle against a rush, and stay together when fewer.
+
+- The middle lies under glass for ten seconds of every round; then everybody is told that it is open.
+- `cover.ts` finds the places of a map with something between them and the other side, and a step out of it to shoot from.
+- `boxTeam.ts` is what a side does together: poke from cover, gather, push, hold, stop the others at the wool, fill. One or two fill, and the rest keep watch.
+  It only knows what one of its bots sees or hears. A real player who goes forward is followed.
+- `boxBrain.ts` is what each one makes of it: goes back when hurt, heals mates, throws webs, comes round the side, by level.
+
+Rounds between bots only, before and after (seconds, mean of all rounds measured):
+
+| Level | Before | After | First wool before | First wool after |
+|---|---|---|---|---|
+| Easy | not measured | 39 to 43 | not measured | 29 to 34 |
+| Normal | 23 | 36 to 49 | 4 | 31 to 39 |
+| Hard | 16 | 31 to 36 | 4 | 28 to 31 |
+| Expert | not measured | 31 to 35 | not measured | 27 to 29 |
+
+At the end the table counts kills in Battle Box (the rounds are on top already); the other games keep their points.

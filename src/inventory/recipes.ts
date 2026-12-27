@@ -1,5 +1,6 @@
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
+import { PAINTS } from '../world/colourBlocks';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS, NEW_WOODS } from '../world/buildingBlocks';
 import { arrowItem } from './potions';
@@ -601,6 +602,7 @@ export function fuelTicks(item: string): number {
     cuts(s, `cut_${s}`, `chiseled_${s}`, `cut_${s}_slab`);
   }
   for (const c of [...NEW_TERRACOTTA, 'white', 'light_gray', 'brown', 'red', 'orange', 'yellow']) shaped(`${c}_terracotta`, ['###', '#X#', '###'], { '#': 'terracotta', X: `${c}_dye` }, `${c}_terracotta`, 8);
+  for (const c of PAINTS) shapeless(`${c}_concrete_powder`, [`${c}_dye`, 'sand', 'sand', 'sand', 'sand', 'gravel', 'gravel', 'gravel', 'gravel'], `${c}_concrete_powder`, 8);
   shapeless('packed_mud', ['mud', 'wheat'], 'packed_mud'); four('packed_mud', 'mud_bricks'); family('mud_brick', 'mud_bricks', true, true);
   shaped('prismarine', ['SS', 'SS'], { S: 'prismarine_shard' }, 'prismarine');
   shaped('prismarine_bricks', ['SSS', 'SSS', 'SSS'], { S: 'prismarine_shard' }, 'prismarine_bricks');

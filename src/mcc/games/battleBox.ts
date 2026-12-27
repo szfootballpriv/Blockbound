@@ -5,7 +5,7 @@ import { AIR, blockByName } from '../../world/blocks';
 import { BOX_KITS, BOX_KIT_NAMES, TEAMS, TEAM_IDS, type BoxKit, type TeamId } from '../games';
 import { boxKit, boxKitShown, spread } from '../boxKits';
 import { MccMatch, dress, stack, type Seat } from '../match';
-import type { MatchViewM } from '../view';
+import type { How, MatchViewM } from '../view';
 import { BoxBrain } from '../bots/boxBrain';
 
 const woolIds = new Map<TeamId, number>(), colourOf = new Map<number, TeamId>();
@@ -14,6 +14,10 @@ export const woolOf = (t: TeamId): number => woolIds.get(t)!;
 
 /** So long a side has to take its kits: before the first round, and before the others. */
 const FIRST_PICK = 16 * 20, PICK = 11 * 20;
+/** So long the middle is shut: first the fight, then the wool (as in MCC Island's Battle Box Arena). */
+export const LOCKED = 10 * 20;
+/** What everything is worth to each of those who did it, as at MCC. */
+export const BOX_POINTS = { kill: 15, round: 50, draw: 25 } as const;
 /** Once everybody has one it goes on after this. */
 const PICKED = 5 * 20;
 /**
@@ -31,6 +35,7 @@ export class BattleBox extends MccMatch {
   /** The nine places, as [x, y, z] in the world. */
   square: [number, number, number][] = [];
   private held: Record<string, number> = {};
+  private last: Record<string, number> = {};
   /** Who has which kit this round, and how many things that came to. */
   private readonly kits = new Map<Seat, { kit: BoxKit; things: number }>();
 
@@ -39,6 +44,8 @@ export class BattleBox extends MccMatch {
     this.square = [];
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.square.push([x + dx, c.y, z + dz]);
     this.count();
+    this.last = {};
+    this.open = false;
     // What one had is there again; whoever is gone has left theirs on the wall.
     for (const s of [...this.kits.keys()]) if (s.quit) this.kits.delete(s);
     for (const m of this.stands()) this.show(m.team, m.kit);
@@ -140,9 +147,7 @@ export class BattleBox extends MccMatch {
   protected override opening(): [string, string] { return ['Choose your kit', this.round === 1 ? 'Click one on the wall: one of each for a side' : `Round ${this.round}`]; }
 
   protected override onPlay(): void {
-    const w = this.server.world, glass: [number, number, number, number][] = [];
-    for (const q of this.zones('gate')) for (let y = q.y0; y <= q.y1; y++) for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) { const id = w.getBlock(x, y, z); if (id !== AIR) glass.push([x, y, z, id]); }
-    for (const [x, y, z, id] of glass) { this.server.setQuietly(x, y, z, AIR); if ((x + y) % 2 === 0) this.server.breakFx(x, y, z, id); }
+    this.openGates();
     for (const m of this.marks('potion')) this.server.entities.spawnItem(m.x, m.y + 0.1, m.z, stack('splash_healing_potion'), [0, 0, 0], 0);
   }
 
@@ -151,6 +156,10 @@ export class BattleBox extends MccMatch {
 
   // --- The wool ------------------------------------------------------------------------
 
+  /** Can one get at the middle yet? */
+  open = false;
+  /** So many of the nine a side has. */
+  holding(t: TeamId): number { return this.held[t] ?? 0; }
 
   private count(): void {
     const w = this.server.world;
@@ -161,27 +170,38 @@ export class BattleBox extends MccMatch {
   standsOn(i: number): TeamId | 'none' | 'white' { const [x, y, z] = this.square[i], b = this.server.world.getBlock(x, y, z); return b === AIR ? 'none' : colourOf.get(b) ?? 'white'; }
 
   protected override onTick(): void {
+    if (!this.open && this.played >= LOCKED) { this.open = true; this.openGates('lid'); this.server.sound('block.beacon.activate', this.square[4][0], this.square[4][1], this.square[4][2], 2, 1.4); this.big('The middle is open', 'Fill it with your wool'); }
     const before = JSON.stringify(this.held);
     this.count();
     // Nobody runs out of wool.
     for (const s of this.inIt) { const p = s.up ? this.body(s) : undefined, w = p?.inventory.slots.find((o) => o?.item === `blockbound:${TEAMS[s.team].wool}`); if (p && w && w.count < 64) { w.count = 64; this.server.markInv(p); } }
     if (JSON.stringify(this.held) !== before) this.host.changed();
-    for (const t of this.sidesOf()) if (this.held[t] === 9) { this.tell(`${TEAMS[t].name} filled the middle`); this.endRound([t]); return; }
+    for (const t of this.sidesOf()) if (this.held[t] === 9) { this.big('Middle filled', TEAMS[t].name, t); this.finishRound([t]); return; }
+    // One more block and it is theirs.
+    for (const t of this.sidesOf()) { const n = this.held[t] ?? 0; if (n === 8 && (this.last[t] ?? 0) < 8) this.big(`${TEAMS[t].name} needs one more`, '', t); this.last[t] = n; }
   }
   /** Nobody left at all: what lies there decides. One side left: they still have the wool to do. */
-  protected override onOut(): void { const left = this.sidesUp(); if (!left.length) this.onTime(); else if (left.length === 1 && !this.inIt.some((s) => s.team !== left[0])) this.endRound(left); }
+  protected override onOut(): void { const left = this.sidesUp(); if (!left.length) this.onTime(); else if (left.length === 1 && !this.inIt.some((s) => s.team !== left[0])) this.finishRound(left); }
+  private finishRound(won: TeamId[]): void { this.endRound(won, BOX_POINTS.round); }
   /** Time: whoever holds more of the square. */
   protected onTime(): void {
     const [a, b] = this.sidesOf(), n = (t: TeamId) => this.held[t] ?? 0;
-    this.endRound(n(a) === n(b) ? [] : [n(a) > n(b) ? a : b]);
+    if (n(a) === n(b)) for (const s of this.inIt) this.pay(s, BOX_POINTS.draw, 'Draw');
+    this.finishRound(n(a) === n(b) ? [] : [n(a) > n(b) ? a : b]);
   }
   /** First to more than half. */
   protected override decided(): boolean { const need = Math.floor(this.rounds / 2) + 1, [a, b] = this.sidesOf().map((t) => this.sideScore(t)); return Math.max(a, b) >= need || new Set(this.inIt.map((s) => s.team)).size < 2; }
-  protected override rank(a: Seat, b: Seat): number { return b.score - a.score || b.kills - a.kills || a.deaths - b.deaths; }
+  /** Rounds decide here; points are for the people. */
+  override sideScore(t: TeamId): number { return this.won.filter((w) => w === t).length; }
+  protected override rank(a: Seat, b: Seat): number { return this.sideScore(b.team) - this.sideScore(a.team) || b.kills - a.kills || b.score - a.score || a.deaths - b.deaths; }
+  protected override killPoints(): number { return BOX_POINTS.kill; }
+  protected override word(how: 'hurt' | 'fell', by: Seat | undefined): How { return how === 'hurt' ? 'killed' : super.word(how, by); }
+  protected override outWord(): string { return 'You died'; }
 
   task(s: Seat | undefined): string {
     if (!s) return 'Fill the middle with wool';
-    if (this.phase === 'count') return this.kits.has(s) ? 'The glass goes on 3, 2, 1' : 'Click a kit on the wall';
+    if (this.phase === 'count') return this.kits.has(s) ? 'The glass goes on 3, 2, 1' : 'Choose your kit from the wall';
+    if (s.up && !this.open) return this.phase === 'play' ? `Middle opens in ${Math.max(1, Math.ceil((LOCKED - this.played) / 20))}` : 'Get ready';
     return s.up ? `Fill the middle with ${TEAMS[s.team].name.toLowerCase()} wool` : 'You are out until the next round';
   }
   protected override note(s: Seat): string | undefined { const k = this.kitOf(s); return k && BOX_KIT_NAMES[k].name; }

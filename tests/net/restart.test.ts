@@ -22,7 +22,7 @@ async function start(database: string): Promise<{ url: string; port: number; pro
   let out = '';
   proc.stdout!.on('data', (d) => { out += d; });
   proc.stderr!.on('data', (d) => { out += d; });
-  const port = Number((await until(() => /ready on port (\d+)/.exec(out), 15_000, `the server to start: ${out}`))[1]);
+  const port = Number((await until(() => /ready on port (\d+)/.exec(out), 15_000, 'the server to start').catch((e: Error) => { throw new Error(`${e.message}. It said: ${out}`); }))[1]);
   return {
     url: `ws://127.0.0.1:${port}/ws`, port, proc,
     end: (signal) => new Promise((done) => { proc.on('exit', (code) => { running.delete(proc); if (code) console.error(out); done(code); }); proc.kill(signal); }),

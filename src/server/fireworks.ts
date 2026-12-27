@@ -29,6 +29,9 @@ function make(s: GameServer, of: Rocket | undefined, x: number, y: number, z: nu
   return t;
 }
 
+/** Up from a place, for everybody to see. */
+export function launch(s: GameServer, of: Rocket, x: number, y: number, z: number): void { make(s, of, x, y, z); }
+
 function spend(s: GameServer, p: ServerPlayer): void {
   if (p.gameMode === 'creative') return;
   p.inventory.removeFromSlot(p.inventory.selected, 1);

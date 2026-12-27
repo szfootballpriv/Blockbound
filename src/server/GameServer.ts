@@ -1101,6 +1101,7 @@ export class GameServer {
         return;
       case 'anvilName': if (p.menu instanceof AnvilMenu) { p.menu.rename(msg.name); p.sent.menuDirty = true; } return;
       case 'useItem':
+        if (this.rules?.used) { const h = msg.hand === 'off' ? p.inventory.offhand : p.inventory.slots[p.inventory.selected]; if (h && this.rules.used(p, h.item)) { this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing'); return; } }
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'stopUse':
@@ -1441,7 +1442,7 @@ export class GameServer {
     if ((cause === 'fall' && !this.gamerules.get('fall_damage')) || (cause === 'drown' && !this.gamerules.get('drowning_damage')) || (FIRE_CAUSES.has(cause) && !this.gamerules.get('fire_damage'))) return none;
     // vanilla Player.canHarmPlayer: nothing a team-mate does by hand or shoots.
     if (from && this.rules?.allied) {
-      const by = from as { id?: unknown; inventory?: unknown; owner?: unknown }, who = by.inventory && typeof by.id === 'string' ? by.id : typeof by.owner === 'string' ? by.owner : null;
+      const by = from as { id?: unknown; inventory?: unknown; owner?: unknown; sentBy?: unknown }, who = by.inventory && typeof by.id === 'string' ? by.id : typeof by.owner === 'string' ? by.owner : typeof by.sentBy === 'string' ? by.sentBy : null;
       if (who !== null && who !== p.id && this.rules.allied(who, p.id)) return none;
       if (who !== null && who !== p.id) this.rules.touched?.(p, who);
     }
@@ -4013,7 +4014,8 @@ export class GameServer {
     const [tx, ty, tz] = empty ? [x, y, z] : [x + n[0], y + n[1], z + n[2]];
     if (B.IS_SOLID[this.world.getBlock(tx, ty, tz)] || !this.world.isLoadedAt(tx, tz)) return false;
     // Mob physics settles it onto partial blocks (farmland, slabs) on its first tick.
-    this.mobs.spawnFinalized(type as MobType, tx + 0.5, ty, tz + 0.5, p.yaw + Math.PI, 'egg');
+    const hatched = this.mobs.spawnFinalized(type as MobType, tx + 0.5, ty, tz + 0.5, p.yaw + Math.PI, 'egg');
+    this.rules?.hatched?.(p, hatched);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
@@ -4252,6 +4254,7 @@ export class GameServer {
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
+    this.rules?.placed?.(p, tx, ty, tz, def.id);
     if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name) && !this.mobs.buildGolem(tx, ty, tz) && !this.mobs.buildSnowGolem(tx, ty, tz)) buildCopperGolem(this, tx, ty, tz);
     const statue = stack.data ? B.stOf(def.id, 'statue') : undefined;
     if (statue) this.world.setBlock(tx, ty, tz, B.stBlock({ ...statue, wet: B.stOf(this.world.getBlock(tx, ty, tz), 'statue')!.wet, pose: STATUE_POSES[stack.data! & 3] }));

@@ -253,6 +253,8 @@ export class App {
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
     this.mccHud = new MccHud(uiRoot);
+    this.mccHud.onHunt = () => void this.mcc?.ask({ do: 'hunt' }).then((why) => { if (why) this.hud.toast(why); });
+    this.mccHud.show.onSound = (name, volume, pitch) => this.ui.play(name, volume, pitch);
     this.mccHud.onKit = (kit) => void this.mcc?.ask({ do: 'kit', kit }).then((why) => { if (why) this.hud.toast(why); });
     this.mccMenus = new MccMenus(this.menus, {
       enter: (choice) => this.once(() => this.startMcc(choice)), back: () => this.menus.mainMenu(), play: () => this.resume(), toast: (t) => this.hud.toast(t),
@@ -475,7 +477,7 @@ export class App {
     this.mccHud.setVisible(true);
     this.game!.hour = 6000;
   }
-  private leaveMcc(): void { this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
+  private leaveMcc(): void { this.hud.root.classList.remove('staged'); this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
   /** The match whose results are still to be shown. */
   private mccSeen: MatchViewM | null = null;
   private mccPad: { tag: string | null; since: number; done: string | null } = { tag: null, since: 0, done: null };
@@ -486,11 +488,17 @@ export class App {
     if (!g) return;
     const playing = v.at !== 'lobby' && !!m, colours = new Map(playing ? m.rows.map((r) => [r.id, TEAMS[r.team].css]) : []);
     g.others.nameColour = playing ? (id) => colours.get(id) ?? '#ffffff' : null;
+    g.others.outline(playing ? m.outline : undefined);
     g.ghosts = !playing || !!m.ghosts;
     const plan = PLANS.find((p) => p.id === (playing ? m.map : 'lobby'));
     g.hour = plan?.hour ?? 6000;
     if (!playing || !m.ring) g.ring = null;
     else if (!g.ring || g.ring.start !== m.ring.start || g.ring.x !== m.ring.x || g.ring.z !== m.ring.z) g.ring = { ...m.ring, tick: v.tick, at: performance.now() };
+    g.stage = playing && m.stage && m.phase === 'done' ? { ...m.stage, since: g.stage?.since ?? performance.now() } : null;
+    this.hud.root.classList.toggle('staged', !!g.stage);
+    // (Side by side on the podium: one name above the other.)
+    const beside = new Map(g.stage ? (m!.results ?? []).map((r, i, all) => [r.id, all.slice(0, i).filter((o) => o.team === r.team).length % 4 * 0.3]) : []);
+    g.others.nameLift = g.stage ? (id) => beside.get(id) ?? 0 : null;
     // The bags are packed anew when a round begins or ends.
     if (m && (m.phase === 'count' || m.phase === 'done') && g.state === 'inventory' && this.inventoryScreen.isOpen) this.closeInventory();
     if (m?.phase === 'done' && m.results && m.you) this.mccSeen = m;

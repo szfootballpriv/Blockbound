@@ -5,8 +5,12 @@ import { GAMES, TEAMS, TEAM_IDS, type BoxKit, type GameInfo, type MatchChoice, t
 import { drawn, PLOT } from './world';
 import { planOf, plotFor, type MapPlan } from './maps';
 import type { Canvas, Mark, Zone } from './maps/Canvas';
-import type { MatchViewM, Phase, ResultRow, Ring, Row } from './view';
+import { AIR } from '../world/blocks';
+import { Ground } from './bots/legs';
+import type { How, MatchViewM, News, Phase, ResultRow, Ring, Row, Who } from './view';
+import { Podium } from './podium';
 import type { Outcome } from './stats';
+import type { Mob } from '../server/mobs/Mob';
 
 /** Somebody's place in a match. It stays theirs for a while when the connection is lost. */
 export interface Seat {
@@ -53,12 +57,15 @@ export interface MatchHost {
 }
 
 export const COUNT_TICKS = 100, NEXT_COUNT = 60, OVER_TICKS = 90, DONE_TICKS = 240;
+/** News is kept for so long: longer than anybody needs to hear of it. */
+const NEWS_TICKS = 160;
 /** So long after a hit a fall is still the doing of whoever hit. */
 const CREDIT = 200;
 /** So long a place is kept for somebody whose connection was lost. */
 export const AWAY_TICKS = 45 * 20;
 
 export const stack = (item: string, count = 1, more: Partial<ItemStack> = {}): ItemStack => ({ item: `blockbound:${item}`, count, ...more });
+export const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 export const packed = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
 /** Everyone wears the colour of their side: boots, and in some games leggings with them. No more than that, as at MCC. */
@@ -85,8 +92,12 @@ export abstract class MccMatch {
   canvas!: Canvas;
   /** The middle of its map in the world. */
   ox = 0; oz = 0;
-  call: MatchViewM['call'] = { kind: '', big: '', sub: '', n: 0 };
-  feed: { n: number; text: string }[] = [];
+  call: MatchViewM['call'] = { kind: '', big: '', sub: '', n: 0, at: 0 };
+  /** What has happened lately; `to`: only for them. */
+  private lately: (News & { to?: string })[] = [];
+  private told = 0;
+  /** Whose the rounds were. */
+  readonly won: (TeamId | '')[] = [];
   ring: Ring | undefined;
   /** Blocks that are not as the map has them, and what belongs there. */
   readonly changedBlocks = new Map<string, { x: number; y: number; z: number; was: number }>();
@@ -137,11 +148,19 @@ export abstract class MccMatch {
   /** Once a tick of the count. */
   protected onCount(): void { /* nothing */ }
   /** What is said when the count begins. */
-  protected opening(): [string, string] { return this.round === 1 ? [this.info.name, this.info.maps.find((m) => m.id === this.map)?.name ?? ''] : [`Round ${this.round}`, this.rounds > 1 ? `of ${this.rounds}` : '']; }
+  protected opening(): [string, string] { return this.round === 1 ? [this.info.name, this.mapName] : [`Round ${this.round}`, this.rounds > 1 ? `of ${this.rounds}` : '']; }
+  get mapName(): string { return this.info.maps.find((m) => m.id === this.map)?.name ?? ''; }
   /** May they use their hands for this (by the name of the message)? */
   acts(s: Seat, _what: string): boolean { return this.phase === 'play' && s.up; }
   /** A click on a block that means something here. True: it is dealt with. */
   clicked?(s: Seat, x: number, y: number, z: number): boolean;
+  /** They used what they hold (by the name of the item). True: that is all it does. */
+  used?(s: Seat, item: string): boolean;
+  /** They put a block down, or hatched something. */
+  placed?(s: Seat, x: number, y: number, z: number, id: number): void;
+  hatched?(s: Seat, m: Mob): void;
+  /** Why they cannot be the hunter, or null. */
+  volunteer(_s: Seat): string | null { return 'There are no hunters in this game.'; }
   /** Why they cannot have that kit, or null. */
   chooseKit(_s: Seat, _kit: BoxKit): string | null { return 'There are no kits in this game.'; }
   /** The round has been laid out, and the count begins. */
@@ -181,6 +200,7 @@ export abstract class MccMatch {
     this.ox = plotFor(plan.id) * PLOT;
     this.oz = this.slot * PLOT;
     this.canvas = drawn(plan);
+    this.grounds = null;
   }
   marks(name: string): Mark[] { return (this.canvas.marks[name] ?? []).map((m) => ({ ...m, x: m.x + this.ox, z: m.z + this.oz })); }
   /** Is a place in one of the map's zones of this name? */
@@ -193,7 +213,18 @@ export abstract class MccMatch {
   zones(name: string): Zone[] { return (this.canvas.zones[name] ?? []).map((q) => ({ ...q, x0: q.x0 + this.ox, x1: q.x1 + this.ox, z0: q.z0 + this.oz, z1: q.z1 + this.oz })); }
   /** Was this put here in the course of the round? */
   wasPlaced(x: number, y: number, z: number): boolean { const c = this.changedBlocks.get(packed(x, y, z)); return !!c && c.was !== this.server.world.getBlock(x, y, z); }
-  noteBlock(x: number, y: number, z: number, was: number): void { const k = packed(x, y, z); if (!this.changedBlocks.has(k)) this.changedBlocks.set(k, { x, y, z, was }); }
+  /** Where its bots can stand and go. */
+  private grounds: Ground | null = null;
+  protected groundOf(low: number, high: number, drop: number): Ground { if (!this.grounds || this.grounds.low !== low) this.grounds = new Ground(this.server.world, low, high, drop); return this.grounds; }
+  /** The glass before those who wait goes. */
+  protected openGates(zone = 'gate'): void {
+    const w = this.server.world, glass: [number, number, number, number][] = [];
+    for (const q of this.zones(zone)) for (let y = q.y0; y <= q.y1; y++) for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) { const id = w.getBlock(x, y, z); if (id !== AIR) glass.push([x, y, z, id]); }
+    for (const [x, y, z, id] of glass) { this.server.setQuietly(x, y, z, AIR); if ((x + y) % 2 === 0) this.server.breakFx(x, y, z, id); }
+  }
+  noteBlock(x: number, y: number, z: number, was: number): void {
+    this.grounds?.forget(x, z);
+    const k = packed(x, y, z); if (!this.changedBlocks.has(k)) this.changedBlocks.set(k, { x, y, z, was }); }
 
   /** The map as it was drawn. True: nothing had to be put right any more. */
   protected sweep(): boolean {
@@ -201,6 +232,7 @@ export abstract class MccMatch {
     let left = 0;
     for (const c of [...this.changedBlocks.values()]) if (w.getBlock(c.x, c.y, c.z) !== c.was) { left++; this.server.setQuietly(c.x, c.y, c.z, c.was); }
     for (const e of [...this.server.entities.all()]) if (this.owns(e.x, e.z)) this.server.entities.remove(e);
+    for (const m of [...this.server.mobs.mobs.values()]) if (this.owns(m.x, m.z)) this.server.mobs.remove(m);
     if (!left) this.changedBlocks.clear();
     return !left;
   }
@@ -271,6 +303,7 @@ export abstract class MccMatch {
         return;
       case 'done':
         this.tend();
+        this.podium?.tick(this.timer);
         if (--this.timer <= 0) this.close();
         return;
     }
@@ -300,6 +333,7 @@ export abstract class MccMatch {
     s.down = null;
     p.stats.health = p.stats.maxHealth;
     const [w] = this.marks('watch'), at = w ?? { x: this.ox, y: this.plan.kill + 40, z: this.oz };
+    if (this.podium) { this.podium.stand(s, p); return; }
     if (p.gameMode === 'spectator' || !s.up || this.phase === 'over' || this.phase === 'done') this.server.teleport(p, at.x, at.y, at.z);
     else { const b = this.place(s, this.inIt.indexOf(s)); this.server.teleport(p, b.x, b.y, b.z, b.yaw); }
   }
@@ -307,13 +341,32 @@ export abstract class MccMatch {
   private credit(s: Seat, how: 'hurt' | 'fell'): void {
     const by = s.by && this.tick - s.by.tick <= CREDIT ? this.seat(s.by.id) : undefined;
     s.by = null;
-    if (by && by !== s) { by.kills++; this.onKill(by, s); }
-    this.tell(this.words(s, by && by !== s ? by : undefined, how));
+    this.putOut(s, by && by !== s ? by : undefined, this.word(how, by && by !== s ? by : undefined));
   }
-  protected onKill(_by: Seat, _s: Seat): void { /* nothing */ }
-  protected words(s: Seat, by: Seat | undefined, how: 'hurt' | 'fell'): string {
-    return by ? (how === 'fell' ? `${by.name} knocked ${s.name} off` : `${by.name} eliminated ${s.name}`) : how === 'fell' ? `${s.name} fell` : `${s.name} was eliminated`;
+  /** What it is worth to put somebody out. */
+  protected killPoints(_by: Seat, _s: Seat): number { return 0; }
+  /** The word for it. */
+  protected word(how: 'hurt' | 'fell', by: Seat | undefined): How { return how === 'fell' ? (by ? 'knocked out' : 'fell') : 'eliminated'; }
+
+  /** Somebody was put out, by another or not: it counts, is paid for, and everybody hears of it. */
+  protected putOut(s: Seat, by: Seat | undefined, how: How): void {
+    const pts = by ? this.killPoints(by, s) : 0, p = this.body(s);
+    if (by) { by.kills++; if (pts) this.gain(by, pts); }
+    const left = this.leftAfter(s);
+    this.news({ what: 'out', who: this.who(s), how, ...(by ? { by: this.who(by) } : {}), ...(pts ? { pts } : {}), ...(left === undefined ? {} : { left }) });
+    if (p && p.y > this.plan.kill) this.server.fxAt('koRing', p.x, p.y, p.z, undefined, TEAMS[s.team].css.slice(1));
   }
+  /** How many are still up of those one is up against, once this one is out. */
+  protected leftAfter(s: Seat): number | undefined { return this.sided && this.mode.size > 1 ? this.inIt.filter((o) => o.up && o !== s && o.team === s.team).length : this.inIt.filter((o) => o.up && o !== s).length; }
+  protected gain(s: Seat, pts: number): void { s.score += pts; }
+  /** Points for somebody, and what for. (Without a reason nothing is shown but the number.) */
+  protected pay(s: Seat, pts: number, why?: string): void {
+    if (pts <= 0) return;
+    this.gain(s, pts);
+    if (!s.bot) this.news({ what: 'points', pts, ...(why ? { text: why } : {}) }, s);
+  }
+  /** Points for several, in equal parts. */
+  protected split(all: readonly Seat[], pts: number, why?: string): void { for (const s of all) this.pay(s, Math.round(pts / all.length), why); }
 
   /** Out for this round: they look on from above. */
   eliminate(s: Seat): void {
@@ -325,9 +378,20 @@ export abstract class MccMatch {
       this.spill(s, p);
       this.lookOn(p);
     }
-    if (!s.bot && this.phase === 'play') this.sayTo(s, 'out', 'Out!', 'You can fly around and watch');
+    if (!s.bot && this.phase === 'play') this.sayTo(s, 'out', this.outWord(), 'Fly around and watch the others');
+    if (this.phase === 'play') this.few(s);
     this.host.changed();
     this.onOut();
+  }
+  /** What goes across the screen of whoever is out. */
+  protected outWord(): string { return 'Eliminated'; }
+  /** A side has nobody left, or only one: everybody should know. */
+  protected few(s: Seat): void {
+    const left = this.inIt.filter((o) => o.up && o.team === s.team), others = this.inIt.filter((o) => o.up);
+    if (this.sided && this.mode.size > 1) {
+      if (left.length === 1 && this.inIt.filter((o) => o.team === s.team).length > 2) this.big(`Last one for ${TEAMS[s.team].name}`, left[0].name, s.team);
+      else if (!left.length) this.big(`${TEAMS[s.team].name} is out`, '', s.team);
+    } else if (others.length === 2 && this.inIt.length > 3) this.big('Final two', others.map((o) => o.name).join(' against '));
   }
   /** What they carried falls to the ground, where that matters. */
   protected spill(_s: Seat, _p: ServerPlayer): void { /* nothing */ }
@@ -354,7 +418,8 @@ export abstract class MccMatch {
     this.onRound();
     this.inIt.forEach((s, i) => { const p = this.body(s); if (p) this.put(s, p, i); else { s.kept = null; } });
     this.hold(this.holds);
-    this.say('info', ...this.opening());
+    // The first time the game introduces itself; what else there is to say comes with the line that says what to do.
+    if (this.round === 1) this.say('title', this.info.name, this.mapName); else this.say('info', ...this.opening());
     this.host.changed();
   }
 
@@ -390,13 +455,15 @@ export abstract class MccMatch {
     this.phase = 'over';
     this.timer = OVER_TICKS;
     this.lastWon = won;
-    const last = this.round >= this.rounds || this.decided();
-    for (const s of this.inIt) if (!s.bot) this.sayTo(s, won.length !== 1 ? 'draw' : s.team === won[0] ? 'won' : 'lost', won.length !== 1 ? 'Draw' : this.sided ? `${TEAMS[won[0]].name} wins the round` : `${this.inIt.find((o) => o.team === won[0])?.name ?? 'Nobody'} wins the round`, last ? '' : 'The next one is about to begin');
+    this.won.push(won.length === 1 ? won[0] : '');
+    const team = won.length === 1 ? won[0] : undefined, big = !team ? 'Draw' : this.sided ? `${TEAMS[team].name} wins the round` : `${this.inIt.find((o) => o.team === team)?.name ?? 'Nobody'} wins the round`, sub = this.rounds > 1 ? `Round ${this.round} of ${this.rounds}` : '';
+    this.say(team ? 'info' : 'draw', big, sub, team);
+    for (const s of this.inIt) if (!s.bot) this.sayTo(s, !team ? 'draw' : s.team === team ? 'won' : 'lost', big, sub, team);
     this.host.changed();
   }
   protected lastWon: readonly TeamId[] = [];
-  /** What a round won is worth: to a side it counts once, whoever is on it. */
-  protected reward(s: Seat, points: number): void { s.score += points; }
+  /** What a round won is worth to each of those who won it. */
+  protected reward(s: Seat, points: number): void { this.pay(s, points, 'Round won'); }
   /** Nobody can catch up any more. */
   protected decided(): boolean { return false; }
 
@@ -404,7 +471,7 @@ export abstract class MccMatch {
     const before = this.plan;
     this.sweep();
     if (this.manyMaps) this.useMap(this.round);
-    if (this.plan !== before) { this.phase = 'ready'; this.timer = 0; this.holdLand(); this.say('info', 'Next map', this.info.maps.find((m) => m.id === this.map)?.name ?? ''); this.host.changed(); return; }
+    if (this.plan !== before) { this.phase = 'ready'; this.timer = 0; this.holdLand(); this.say('info', 'Next map', this.mapName); this.host.changed(); return; }
     // (What flowed or fell while it was put right is put right as well before anybody moves.)
     for (let i = 0; i < 20 && !this.sweep(); i++);
     this.nextRound();
@@ -427,15 +494,18 @@ export abstract class MccMatch {
     this.results = order.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true as const } : {}), team: s.team, place: places.get(s)!, score: s.score, kills: s.kills, ...(this.note(s) ? { note: this.note(s) } : {}) }));
     const first = order.filter((s) => places.get(s) === 1), tied = this.sided ? new Set(first.map((s) => s.team)).size > 1 : first.length > 1;
     const head = tied ? 'Draw' : this.sided ? `${TEAMS[first[0].team].name} wins!` : `${first[0].name} wins!`;
+    this.say(tied ? 'draw' : 'info', head, this.info.name, tied ? undefined : first[0].team);
     for (const s of this.inIt) {
       const won = !tied && places.get(s) === 1;
-      if (!s.bot) { this.sayTo(s, tied && places.get(s) === 1 ? 'draw' : won ? 'won' : 'lost', won ? 'Victory!' : head, won ? '' : `You came in at number ${places.get(s)}`); this.report(s, places.get(s)!, won, tied && places.get(s) === 1); }
+      if (!s.bot) { this.sayTo(s, tied && places.get(s) === 1 ? 'draw' : won ? 'won' : 'lost', won ? 'Victory!' : head, won ? '' : `You came ${nth(places.get(s)!)}`, tied ? undefined : first[0].team); this.report(s, places.get(s)!, won, tied && places.get(s) === 1); }
       const p = this.body(s);
-      if (p && s.up) { p.stats.health = p.stats.maxHealth; this.server.closeMenu(p, false); }
+      if (p) { p.stats.health = p.stats.maxHealth; this.server.closeMenu(p, false); }
     }
+    this.podium = new Podium(this, order.map((s) => ({ seat: s, place: places.get(s)! })));
     this.host.changed();
   }
 
+  podium: Podium | null = null;
   private reported = new Set<string>();
   /** Told once of each player, whatever happens after. */
   private report(s: Seat, place: number, won: boolean, draw = false): void {
@@ -473,6 +543,7 @@ export abstract class MccMatch {
     const k = s.kept;
     s.kept = null;
     if (this.phase === 'waiting' || this.phase === 'ready') return;
+    if (this.podium) { this.podium.stand(s, p); return; }
     if (!s.up) { p.y = this.plan.kill - 1; this.lookOn(p); return; }
     this.put(s, p, this.inIt.indexOf(s));
     if (k) {
@@ -503,9 +574,22 @@ export abstract class MccMatch {
 
   private calls = 0;
   private own = new Map<string, MatchViewM['call']>();
-  say(kind: MatchViewM['call']['kind'], big: string, sub: string): void { this.call = { kind, big, sub, n: ++this.calls }; this.own.clear(); this.host.changed(); }
-  sayTo(s: Seat, kind: MatchViewM['call']['kind'], big: string, sub: string): void { this.own.set(s.id, { kind, big, sub, n: ++this.calls }); this.host.changed(); }
-  tell(text: string): void { this.feed = [...this.feed, { n: (this.feed.at(-1)?.n ?? 0) + 1, text }].slice(-6); this.host.changed(); }
+  say(kind: MatchViewM['call']['kind'], big: string, sub: string, team?: TeamId): void { this.call = { kind, big, sub, n: ++this.calls, at: this.tick, ...(team ? { team } : {}) }; this.own.clear(); this.host.changed(); }
+  sayTo(s: Seat, kind: MatchViewM['call']['kind'], big: string, sub: string, team?: TeamId): void { this.own.set(s.id, { kind, big, sub, n: ++this.calls, at: this.tick, ...(team ? { team } : {}) }); this.host.changed(); }
+  who(s: Seat): Who { return { id: s.id, name: s.name, team: s.team }; }
+  /** Something happened: for everybody, or only for one. */
+  news(o: Omit<News, 'n' | 'at'>, to?: Seat): void {
+    this.lately = this.lately.filter((q) => this.tick - q.at < NEWS_TICKS).slice(-60);
+    this.lately.push({ n: ++this.told, at: this.tick, ...o, ...(to ? { to: to.id } : {}) });
+    this.host.changed();
+  }
+  tell(text: string): void { this.news({ what: 'line', text }); }
+  /** Something one of a side says to its own people. */
+  toSide(team: TeamId, by: Seat, text: string): void { for (const s of this.inIt) if (s.team === team && !s.bot) this.news({ what: 'line', text: `${by.name}: ${text}` }, s); }
+  /** A moment that everybody should notice. */
+  big(text: string, sub = '', team?: TeamId): void { this.news({ what: 'big', text, ...(sub ? { sub } : {}), ...(team ? { team } : {}) }); }
+  /** Somebody is through, as the how-manieth. */
+  protected through(s: Seat, place: number, ticks: number, pts: number, best = false): void { if (pts) this.gain(s, pts); this.news({ what: 'finish', who: this.who(s), place, ticks, ...(pts ? { pts } : {}), ...(best ? { best: true } : {}) }); }
 
   view(id: string): MatchViewM {
     const you = this.seat(id), rows = (this.sided ? this.inIt : this.standings()).map((s): Row => {
@@ -515,9 +599,9 @@ export abstract class MccMatch {
     return {
       key: this.key, game: this.info.id, map: this.map, mode: this.mode.id, phase: this.phase, left: this.phase === 'ready' ? null : this.timer, round: this.round, rounds: this.rounds,
       call: this.own.get(id) ?? this.call, task: this.task(you), rows,
-      ...(this.sided && this.phase !== 'waiting' ? { teams: [...new Set(this.inIt.map((s) => s.team))].sort((a, b) => TEAM_IDS.indexOf(a) - TEAM_IDS.indexOf(b)).map((t) => ({ id: t, score: this.sideScore(t), up: this.inIt.filter((s) => s.team === t && s.up).length })) } : {}),
-      ...(you ? { you: { team: you.team, up: you.up, seat: true, ...(this.hostId === id ? { host: true as const } : {}), ...(you.kit ? { kit: you.kit } : {}) } } : {}),
-      feed: this.feed, ...(this.ring ? { ring: this.ring } : {}), ...(this.results ? { results: this.results } : {}),
+      ...(this.sided && this.phase !== 'waiting' ? { teams: [...new Set(this.inIt.map((s) => s.team))].sort((a, b) => TEAM_IDS.indexOf(a) - TEAM_IDS.indexOf(b)).map((t) => { const all = this.inIt.filter((s) => s.team === t); return { id: t, score: this.sideScore(t), points: all.reduce((n, s) => n + s.score, 0), up: all.filter((s) => s.up).length, of: all.length }; }) } : {}),
+      ...(you ? { you: { team: you.team, up: you.up, seat: true, kills: you.kills, deaths: you.deaths, ...(this.hostId === id ? { host: true as const } : {}), ...(you.kit ? { kit: you.kit } : {}) } } : {}),
+      news: this.lately.filter((o) => this.tick - o.at < NEWS_TICKS && (!o.to || o.to === id)).map(({ to: _to, ...o }) => o), won: this.won, ...(this.ring ? { ring: this.ring } : {}), ...(this.results ? { results: this.results } : {}), ...(this.podium ? { stage: this.podium.stage } : {}),
       seats: this.mode.teams * this.mode.size, people: this.people, bots: this.inIt.length - this.people, ...(this.choice.closed ? { closed: true as const } : {}), ...(this.ghosts ? { ghosts: true as const } : {}), ...this.extra(you),
     };
   }

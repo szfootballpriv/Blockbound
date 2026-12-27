@@ -119,6 +119,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'bonemeal'
   /** Sparks about a block, `id` their colour: wax put on or scraped off, copper made bright. Grains of the block `id` off a brush. */
   | 'glints' | 'brushed'
+  /** Somebody was put out of a match: a ring of sparks where they stood, `id` its colour. */
+  | 'koRing'
   /** An evoker's fangs: `id` which way they face, `count` ticks until they come up. */
   | 'fangs'
   /** A burst of wind `count` blocks wide; a mace comes down (`count` 2: hard) and throws up dust. */

@@ -15,7 +15,33 @@ export interface Row {
   /** What else there is to say: a time, a place, a stage, "Hunter". */
   note?: string;
 }
-export interface TeamRow { id: TeamId; score: number; up: number }
+/** `score`: what decides the match (rounds, or points). `points`: all its people have made together. `of`: how many it has. */
+export interface TeamRow { id: TeamId; score: number; points: number; up: number; of: number }
+
+export interface Who { id: string; name: string; team: TeamId }
+/** How somebody was put out, in the word that goes across the screen. */
+export type How = 'killed' | 'tagged' | 'eliminated' | 'knocked out' | 'fell';
+/**
+ * Something that happened. Every match numbers its own from one on: a screen
+ * makes something of each number once, whatever comes in between, so that
+ * nobody is told of anything twice.
+ */
+export interface News {
+  n: number;
+  /** The server's tick it happened at. */
+  at: number;
+  /** `line`: a line of words. `out`: somebody was put out. `points`: earned by the viewer. `stage`: a checkpoint of theirs. `finish`: somebody is through. `big`: an important moment, for everybody. */
+  what: 'line' | 'out' | 'points' | 'stage' | 'finish' | 'big';
+  text?: string; sub?: string;
+  who?: Who; by?: Who; how?: How;
+  pts?: number;
+  /** So many are left of those the other is up against. */
+  left?: number;
+  team?: TeamId;
+  place?: number; ticks?: number;
+  /** Better than ever before. */
+  best?: true;
+}
 
 /** A match as the lobby lists it. */
 export interface MatchCard { key: string; game: GameId; map: string; mode: string; phase: Phase; people: number; bots: number; seats: number; closed?: true; round: number; rounds: number }
@@ -34,15 +60,17 @@ export interface MatchViewM {
   left: number | null;
   round: number; rounds: number;
   /** The words across the middle, and under them. `kind`: how they are shown. */
-  call: { kind: 'count' | 'go' | 'won' | 'lost' | 'draw' | 'info' | 'out' | ''; big: string; sub: string; n: number };
+  call: { kind: 'count' | 'go' | 'won' | 'lost' | 'draw' | 'info' | 'out' | 'title' | ''; big: string; sub: string; n: number; /** The server's tick it was said at. */ at: number; /** In whose colour. */ team?: TeamId };
   /** The line at the top that says what to do. */
   task: string;
   rows: Row[];
   /** Sides, where there are sides of several. */
   teams?: TeamRow[];
-  you?: { team: TeamId; up: boolean; seat: boolean; /** They opened it, and may begin early. */ host?: true; kit?: BoxKit };
-  /** Small words: who was put out by whom, who has finished. */
-  feed: { n: number; text: string }[];
+  you?: { team: TeamId; up: boolean; seat: boolean; kills: number; deaths: number; /** They opened it, and may begin early. */ host?: true; kit?: BoxKit };
+  /** What has happened in the last seconds. */
+  news: News[];
+  /** Whose each round was that has been played; nothing for a draw. */
+  won: (TeamId | '')[];
   /** The run of somebody in a race: stage, how many, ticks since the start. */
   run?: { stage: number; stages: number; ticks: number; best?: number };
   ring?: Ring;
@@ -53,7 +81,13 @@ export interface MatchViewM {
   square?: (TeamId | 'none' | 'white')[];
   /** Battle Box, before a round: the kits of one's side, and who has which. */
   kits?: { kit: BoxKit; by?: string; mine?: true }[];
+  /** Parkour Tag, before a round: who hunts for one's side, and how often one still may. */
+  hunt?: { by?: string; mine?: true; left: number };
+  /** Whom one sees through walls right now, by player id. */
+  outline?: string[];
   results?: ResultRow[];
+  /** The end: from where the podium is looked at. */
+  stage?: { x: number; y: number; z: number; yaw: number; pitch: number };
   /** People walk through one another. */
   ghosts?: true;
   seats: number; people: number; bots: number; closed?: true;
@@ -79,6 +113,7 @@ export type Ask =
   | { do: 'watch'; key: string }
   | { do: 'next'; back?: boolean }
   | { do: 'kit'; kit: string }
+  | { do: 'hunt' }
   | { do: 'team'; team: string }
   | { do: 'stats'; who?: string }
   | { do: 'records'; game: string; map: string };

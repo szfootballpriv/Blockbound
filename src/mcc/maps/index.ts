@@ -2,6 +2,7 @@ import type { GameId } from '../games';
 import type { Canvas } from './Canvas';
 import { drawLobby } from './lobby';
 import { drawCrossfire, drawOvergrown } from './battleBox';
+import { drawCanopy, drawHarbour, drawIceGarden, drawLanternStreet, drawObelisks, drawRooftops } from './parkourTag';
 import { drawFoundry, drawIcecap, drawSakura, drawSunken } from './battleBox2';
 
 /** A map as it is known before it is drawn. */
@@ -26,6 +27,12 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'foundry', game: 'battle_box', kill: 50, chunks: 3, draw: drawFoundry },
   { id: 'icecap', game: 'battle_box', kill: 50, chunks: 3, draw: drawIcecap },
   { id: 'sunken', game: 'battle_box', kill: 50, chunks: 3, draw: drawSunken },
+  { id: 'rooftops', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawRooftops },
+  { id: 'canopy', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawCanopy },
+  { id: 'ice_garden', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawIceGarden },
+  { id: 'obelisks', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawObelisks },
+  { id: 'harbour', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawHarbour },
+  { id: 'lantern_street', game: 'parkour_tag', kill: 58, chunks: 3, hour: 13400, draw: drawLanternStreet },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

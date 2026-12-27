@@ -99,6 +99,14 @@ export class PlayerRenderer {
   /** A stroke through water, or a fall into it (`into`), at a speed. */
   onSwim: ((x: number, y: number, z: number, vx: number, vy: number, vz: number, into: boolean) => void) | null = null;
   inWater: (x: number, y: number, z: number) => boolean = () => false;
+  /** Whose outline shows through walls, for this viewer alone (by player id). */
+  private outlines: ReadonlySet<string> | null = null;
+  outline(ids: readonly string[] | undefined): void {
+    const key = ids?.join() ?? '', was = this.outlines ? [...this.outlines].join() : '';
+    if (key === was) return;
+    this.outlines = ids?.length ? new Set(ids) : null;
+    for (const r of this.players.values()) markGlow(r.mesh, !!r.look.glowing || !!this.outlines?.has(r.playerId));
+  }
   /** What a player rides, by their id. */
   seats: ((playerId: string) => Seated | null) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
@@ -159,6 +167,8 @@ export class PlayerRenderer {
 
   /** The colour somebody's name is written in: that of their side. */
   nameColour: ((playerId: string) => string) | null = null;
+  /** How much higher a name hangs, where many stand side by side. */
+  nameLift: ((playerId: string) => number) | null = null;
 
   add(s: PlayerState): void {
     this.remove(s.id);
@@ -351,7 +361,7 @@ export class PlayerRenderer {
       r.mesh.add(mesh);
       r.held[hand] = { id, mesh, look: null };
     }
-    markGlow(r.mesh, !!r.look.glowing);
+    markGlow(r.mesh, !!r.look.glowing || !!this.outlines?.has(r.playerId));
   }
 
   private usingHand(r: Replica): Hand | null { return r.flags & PLAYER_USING ? (r.flags & PLAYER_USING_OFF ? 'off' : 'main') : null; }
@@ -463,7 +473,7 @@ export class PlayerRenderer {
         if (r.wings) r.wings.mesh.material.uniforms.uHurt.value = r.material.uniforms.uHurt.value;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: prone ? 0.6 : 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z, this.nameColour?.(r.playerId), sneaking);
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5 + (this.nameLift?.(r.playerId) ?? 0), z, this.nameColour?.(r.playerId), sneaking);
       }
       r.labels.end();
     }

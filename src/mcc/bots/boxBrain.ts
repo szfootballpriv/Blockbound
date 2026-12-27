@@ -1,5 +1,5 @@
 import type { BotClient, Player } from '../../bot/BotClient';
-import { Brain } from '../../bot/Brain';
+import { Brain, type Orders } from '../../bot/Brain';
 import { SKILLS } from '../../bot/skill';
 import type { PlayerEvent } from '../../game/protocol';
 import type { BotLevel } from '../../pvp/kit';
@@ -7,42 +7,131 @@ import { AIR } from '../../world/blocks';
 import type { BattleBox } from '../games/battleBox';
 import { TEAMS, type BoxKit } from '../games';
 import type { Seat } from '../match';
+import { BoxTeam, type Member } from './boxTeam';
 import { aimInto, slotWith } from './hands';
 
-/** Fights like the PvP bots, and when nobody is close works on the wool in the middle. */
+/** How well a level plays with others: listens to its side, thinks of what its kit is for, goes back when hurt (at how much health), and gets on with the wool. */
+const SENSE: Readonly<Record<BotLevel, { listens: number; kit: number; fallAt: number; keen: number }>> = {
+  easy: { listens: 0.3, kit: 0.3, fallAt: 0, keen: 0.5 }, normal: { listens: 0.7, kit: 0.65, fallAt: 5, keen: 0.75 }, hard: { listens: 0.93, kit: 0.9, fallAt: 7, keen: 0.95 }, expert: { listens: 1, kit: 1, fallAt: 8, keen: 1 },
+};
+const HEALS = ['splash_healing_potion', 'splash_regeneration_potion'];
+
+/**
+ * One of a side in Battle Box. In a fight it is one of the PvP bots; where
+ * to be, when to go in, whom to go for and who fills the middle it agrees
+ * with the others (`BoxTeam`), and it uses its kit for what it is good for.
+ */
 export class BoxBrain implements Player {
   readonly fighter: Brain;
+  readonly team: BoxTeam;
+  private readonly as: Member;
   private job: { x: number; y: number; z: number; break: boolean; until: number } | null = null;
-  private readonly keen: number;
+  private readonly wits: (typeof SENSE)[BotLevel];
   constructor(private match: BattleBox, private seat: Seat, level: BotLevel) {
     this.fighter = new Brain({ world: match.server.world }, SKILLS[level]);
-    this.keen = { easy: 0.5, normal: 0.75, hard: 0.95, expert: 1 }[level];
+    this.wits = SENSE[level];
+    this.team = BoxTeam.of(match, seat.team);
+    this.fighter.haunt = () => this.team.haunt();
+    this.as = { seat, me: null as never, fighter: this.fighter, listens: true };
   }
   noticed(id: number, e: PlayerEvent): void { this.fighter.noticed?.(id, e); }
   hurt(n: number): void { this.fighter.hurt?.(n); this.job = null; }
   renewed(): void { this.fighter.renewed?.(); this.job = null; }
 
+  // --- In a round --------------------------------------------------------------------------------
+
+  /** One who does not listen goes in when it feels like it. */
+  private alone = 0;
+  private backSince = -999;
+  private back = false;
+  private nextKit = 0;
+  private flanked = false;
+  private flankSince = -1;
+
   play(me: BotClient): void {
-    if (this.match.phase === 'count') { this.wait(me); return; }
+    const m = this.match, t = this.team;
+    if (m.phase === 'count') { t.survey(); this.wait(me); return; }
+    if (m.played <= 2) { this.as.listens = Math.random() < this.wits.listens; this.alone = (4 + Math.random() * 16) * 20; this.back = this.flanked = false; this.backSince = -999; this.flankSince = -1; this.nextKit = 0; }
+    this.as.me = me;
+    t.tick(this.as);
+    const p = me.physics, now = m.played, near = this.near(me);
     if (this.potion(me)) return;
-    const p = me.physics, near = Math.min(99, ...me.foes().map((f) => Math.hypot(f.x - p.x, f.z - p.z) + Math.abs(f.y - p.y)));
-    const c = this.match.square[4], toMid = Math.hypot(c[0] + 0.5 - p.x, c[2] + 0.5 - p.z);
-    // Two of a side see to the wool while the others keep the rest off, all of them when it is nearly won.
-    const mates = this.match.inIt.filter((s) => s.team === this.seat.team && s.up), first = mates.indexOf(this.seat) < Math.max(1, Math.ceil(mates.length / 2));
-    const work = near > (toMid < 3.5 ? 3 : 5) && (first || !me.foes().length) && this.wool(me);
-    if (!work) { me.input.attack = false; this.fighter.play(me); }
+    const listens = this.as.listens, call = listens ? t.call : now < this.alone && t.foes ? 'poke' : t.call === 'fill' ? 'fill' : 'push';
+
+    // Hurt: out of it for a while, as long as there is somebody to stand in and time to come back.
+    const hp = me.stats.health + (me.stats.absorption ?? 0), mates = t.mates().length;
+    if (this.back) { if (hp >= 14 || now - this.backSince > 130 || mates < 2 || m.timer < 220 || !t.foes) { this.back = false; this.backSince = now; } }
+    else if (hp <= this.wits.fallAt && near < 9 && mates > 1 && t.foes && m.timer > 300 && now - this.backSince > 260) { this.back = true; this.backSince = now; }
+
+    if (now >= this.nextKit) { this.nextKit = now + 8; if (this.useKit(me, near)) { this.fighter.play(me); return; } }
+
+    // The wool, for those who are to see to it.
+    const c = m.square[4], toMid = Math.hypot(c[0] + 0.5 - p.x, c[2] + 0.5 - p.z), sure = !t.foes || m.timer < 220;
+    if (m.open && !this.back && t.workers.includes(this.seat) && near > (m.timer < 160 && t.foes ? 1.4 : sure ? (toMid < 3.5 ? 2.2 : 3.5) : 4.5) && this.wool(me)) return;
+
+    const orders: Orders = { post: null, leash: 5.5, focus: listens ? t.focus : null, back: this.back };
+    if (this.back || call === 'poke' || call === 'gather' || call === 'hold') { orders.post = t.post(this.seat); orders.leash = call === 'hold' ? 4.8 : 5.5; }
+    // The flanker goes round while the others go in.
+    if (call === 'push' && this.seat.kit === 'flanker' && listens && !this.flanked && t.foes > 1 && this.round(me, near)) return;
+    this.fighter.orders = orders;
+    me.input.attack = false;
+    this.fighter.play(me);
+  }
+  /** How near the nearest of the others is, as far as it knows. */
+  private near(me: BotClient): number { const p = me.physics; return Math.min(99, ...this.fighter.known(me).filter(({ b }) => b.stale < 30).map(({ b }) => Math.hypot(b.x - p.x, b.z - p.z) + Math.abs(b.y - p.y))); }
+
+  /** Along the wall to their side of the middle. False: it is there, or somebody is in the way. */
+  private round(me: BotClient, near: number): boolean {
+    const t = this.team, p = me.physics, now = this.match.played, here = t.from(p.x, p.z);
+    if (this.flankSince < 0) this.flankSince = now;
+    if (near < 4.5 || here.z < -5 || now - this.flankSince > 140) { this.flanked = true; return false; }
+    const to = here.z > 3 && Math.abs(here.x) < 9.5 ? t.at(t.flank * 12.5, 4) : t.at(t.flank * 12.5, -7), n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, to.x, p.y, to.z);
+    if (Math.hypot(to.x - p.x, to.z - p.z) < 1.5) { this.flanked = here.z < 0; if (this.flanked) return false; }
+    this.fighter.known(me);
+    this.walkOn(me, n.x, n.z);
+    return true;
+  }
+  private walkOn(me: BotClient, x: number, z: number): void {
+    const i = me.input, p = me.physics;
+    i.releaseAll();
+    this.look(me, x, z);
+    i.forward = 1; i.sprint = true;
+    if (p.inWater || (p.horizontalCollision && p.onGround)) i.jump = true;
+  }
+
+  /** What the kit is for: heal a mate, webs where they come from. */
+  private useKit(me: BotClient, near: number): boolean {
+    const t = this.team, p = me.physics;
+    if (near < 3.5) return false;
+    const heal = HEALS.find((n) => slotWith(me, n) >= 0);
+    if (heal && Math.random() < this.wits.kit * 0.5) {
+      const it = `blockbound:${heal}`, most = heal.includes('regen') ? 14 : 11;
+      const s = t.mates().filter((o) => o !== this.seat && t.health(o) <= most && t.health(o) > 0).map((o) => ({ o, b: t.body(o)! })).filter(({ b }) => Math.hypot(b.x - p.x, b.z - p.z) < 6.5 && Math.abs(b.y - p.y) < 2.5).sort((a, b) => t.health(a.o) - t.health(b.o))[0];
+      // (Not to those who fight them hand to hand: it would do both good.)
+      if (s && t.clear(s.b.x, s.b.z, 20) > 3.6) return Math.hypot(s.b.x - p.x, s.b.z - p.z) < 2 ? this.fighter.take(me, it, 'self') : this.fighter.aid(me, it, () => (s.o.up ? t.body(s.o) : null));
+    }
+    // Somebody is coming to the middle: webs in the way, from behind one's own side of it.
+    const web = slotWith(me, 'cobweb');
+    if (web >= 0 && this.seat.kit === 'gadgeteer' && Math.random() < this.wits.kit * 0.35) {
+      const foe = t.spotted(12).map((f) => ({ ...f, d: Math.hypot(f.x - p.x, f.z - p.z) })).filter((f) => f.d > 2.8 && f.d < 4.6).sort((a, b) => a.d - b.d)[0];
+      if (foe && me.interaction.eating === null) {
+        const x = Math.floor(foe.x + (p.x - foe.x) / foe.d * 0.9), y = Math.floor(foe.y + 0.01), z = Math.floor(foe.z + (p.z - foe.z) / foe.d * 0.9);
+        if (this.match.server.world.getBlock(x, y, z) === AIR && this.match.mayPlace(x, y, z) && aimInto(me, x, y, z)) { me.selectSlot(web); me.input.press('use'); this.nextKit = this.match.played + 50; }
+      }
+    }
+    return false;
   }
 
   // --- In the room, before the glass goes --------------------------------------------------
 
   private pickAt = -1;
   private want: BoxKit | null = null;
-  private round = 0;
+  private roundSeen = 0;
   /** Take a kit off the wall, go and stand behind the glass, drink what there is to drink. */
   private wait(me: BotClient): void {
     const m = this.match, s = this.seat, i = me.input, p = me.physics;
     i.releaseAll();
-    if (this.round !== m.round) { this.round = m.round; this.pickAt = m.timer - 30 - Math.floor(Math.random() * 70); this.want = null; this.sip = 0; this.fetch = null; }
+    if (this.roundSeen !== m.round) { this.roundSeen = m.round; this.pickAt = m.timer - 30 - Math.floor(Math.random() * 70); this.want = null; this.sip = 0; this.fetch = null; }
     if (!m.kitOf(s)) {
       // Real players choose first.
       if (m.timer > this.pickAt || (!m.served(s.team) && m.timer > 90)) { this.look(me, p.x, p.z - Math.cos(me.yaw)); return; }
@@ -69,29 +158,31 @@ export class BoxBrain implements Player {
   private look(me: BotClient, x: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = -0.05; }
   private aim(me: BotClient, x: number, y: number, z: number): void { const p = me.physics, dx = x - p.x, dz = z - p.z; me.yaw = Math.atan2(-dx, -dz); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(dx, dz))); }
 
-  /** The potion on its side of the arena: the fourth of a side runs for it as soon as the glass is gone. */
+  /** The potion on its side of the arena: one of a side, the flanker if there is one, runs for it as soon as the glass is gone. */
   private fetch: { x: number; y: number; z: number } | null = null;
   private potion(me: BotClient): boolean {
     const m = this.match, p = me.physics;
-    if (m.played <= 2) { const mates = m.inIt.filter((o) => o.team === this.seat.team); this.fetch = mates.length > 2 && mates.indexOf(this.seat) === mates.length - 1 ? m.marks('potion').find((o) => o.of === m.end(this.seat.team)) ?? null : null; }
+    if (m.played <= 2) {
+      const mates = m.inIt.filter((o) => o.team === this.seat.team), runner = mates.find((o) => o.bot && o.kit === 'flanker') ?? mates.filter((o) => o.bot).at(-1);
+      this.fetch = mates.length > 2 && runner === this.seat ? m.marks('potion').find((o) => o.of === m.end(this.seat.team)) ?? null : null;
+    }
     if (!this.fetch) return false;
-    const { x, y, z } = this.fetch, d = Math.hypot(x - p.x, z - p.z), near = me.foes().some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 5);
-    if (d < 1.1 || near || m.played > 200 || !m.potionThere(x, z)) { this.fetch = null; return false; }
+    const { x, y, z } = this.fetch, d = Math.hypot(x - p.x, z - p.z);
+    if (d < 1.1 || this.near(me) < 5 || m.played > 200 || !m.potionThere(x, z)) { this.fetch = null; return false; }
     const n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, x, y - 1, z);
-    me.input.releaseAll();
-    this.look(me, n.x, n.z);
-    me.input.forward = 1; me.input.sprint = true;
-    if (p.horizontalCollision && p.onGround) me.input.jump = true;
+    this.walkOn(me, n.x, n.z);
     return true;
   }
 
-  /** True: busy with the wool. */
+  // --- The wool ------------------------------------------------------------------------------------
+
+  /** True: busy with it. */
   private wool(me: BotClient): boolean {
     const mine = this.seat.team, sq = this.match.square, now = me.ticks, i = me.input, p = me.physics;
     if (this.job && (now > this.job.until || (this.match.server.world.getBlock(this.job.x, this.job.y, this.job.z) === AIR) === this.job.break)) this.job = null;
     if (!this.job) {
       const todo = sq.map((q, k) => ({ q, s: this.match.standsOn(k) })).filter((t) => t.s !== mine);
-      if (!todo.length || Math.random() > this.keen * 0.5) return false;
+      if (!todo.length || Math.random() > this.wits.keen * 0.5) return false;
       const blocks = slotWith(me, TEAMS[mine].wool) >= 0;
       const [t] = todo.filter((o) => o.s !== 'none' || blocks).sort((a, b) => Math.hypot(a.q[0] + 0.5 - p.x, a.q[2] + 0.5 - p.z) - Math.hypot(b.q[0] + 0.5 - p.x, b.q[2] + 0.5 - p.z) + (a.s === 'none' ? -1 : 0) - (b.s === 'none' ? -1 : 0));
       if (!t) return false;
@@ -103,13 +194,13 @@ export class BoxBrain implements Player {
       const n = this.fighter.nav.toward(now, p.x, p.y, p.z, x, j.y, z);
       me.yaw = Math.atan2(-(n.x - p.x), -(n.z - p.z)); me.pitch = -0.2;
       i.forward = 1; i.sprint = true;
-      if (p.horizontalCollision && p.onGround) i.jump = true;
+      if (p.inWater || (p.horizontalCollision && p.onGround)) i.jump = true;
       return true;
     }
     // Not standing in the hole that is to be filled.
     if (!j.break && Math.abs(x - p.x) < 0.85 && Math.abs(z - p.z) < 0.85 && p.y < j.y + 1) { me.yaw = Math.atan2(-(p.x - x || 0.1), -(p.z - z || 0.1)); i.forward = 1; if (p.horizontalCollision) i.jump = true; return true; }
     if (j.break) this.aim(me, x, j.y + 0.98, z);
-    else if (!aimInto(me, j.x, j.y, j.z)) { this.look(me, x, z); i.forward = 1; if (p.horizontalCollision && p.onGround) i.jump = true; return true; }
+    else if (!aimInto(me, j.x, j.y, j.z)) { this.look(me, x, z); i.forward = 1; if (p.inWater || (p.horizontalCollision && p.onGround)) i.jump = true; return true; }
     if (j.break) { const s = slotWith(me, 'shears'); if (s >= 0) me.selectSlot(s); i.attack = true; } else {
       const s = slotWith(me, TEAMS[this.seat.team].wool);
       if (s < 0) { this.job = null; return false; }

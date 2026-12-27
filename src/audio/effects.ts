@@ -116,6 +116,6 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'gatewayOpens': return s('block.end_gateway.spawn', 4);
     case 'dragonGrowl': return s('entity.ender_dragon.growl', 8, 0.8 + r() * 0.3);
     case 'breathBursts': return s('entity.dragon_fireball.explode', 4, near(0.2) * 0.9);
-    case 'portalOpens': case 'fizz': case 'glints': case 'brushed': case 'note': case 'dispensed': case 'honeySlide': case 'puff': case 'damageIndicator': case 'fishTrail': case 'fishRipple': return [];
+    case 'portalOpens': case 'fizz': case 'glints': case 'koRing': case 'brushed': case 'note': case 'dispensed': case 'honeySlide': case 'puff': case 'damageIndicator': case 'fishTrail': case 'fishRipple': return [];
   }
 }

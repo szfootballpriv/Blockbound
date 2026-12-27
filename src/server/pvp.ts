@@ -6,6 +6,7 @@ import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
 import type { World } from '../world/World';
 import { clipBlocks } from './arrows';
 import type { GameServer, ServerPlayer } from './GameServer';
+import type { Mob } from './mobs/Mob';
 import { afterHit, targetKind } from './enchantHits';
 import { enchantLevel } from '../inventory/enchantments';
 import { smashed } from './wind';
@@ -36,6 +37,8 @@ export interface WorldRules {
   /** The dead keep their things and wait: the next round hands out new ones. */
   keepInventory: boolean;
   mayRespawn: boolean;
+  /** Whoever only looks on is seen by nobody, not even by others who do. */
+  hidesWatchers?: boolean;
   died(p: ServerPlayer, message: string): void;
   mayBreak(x: number, y: number, z: number): boolean;
   mayPlace(x: number, y: number, z: number): boolean;
@@ -49,6 +52,11 @@ export interface WorldRules {
   mayAct?(p: ServerPlayer, what: string): boolean;
   /** They clicked on a block that is a button of the match. True: that is all it does. */
   clicked?(p: ServerPlayer, x: number, y: number, z: number): boolean;
+  /** They used what they hold, by its name. True: here it is something of the match, and does nothing else. */
+  used?(p: ServerPlayer, item: string): boolean;
+  /** They put a block down, or hatched something from an egg. */
+  placed?(p: ServerPlayer, x: number, y: number, z: number, id: number): void;
+  hatched?(p: ServerPlayer, m: Mob): void;
   /** Something another player did or shot is about to hit them. */
   touched?(p: ServerPlayer, by: string): void;
   /** A player hurt another; `fell`: blocks fallen, when it was a smash with a mace. */

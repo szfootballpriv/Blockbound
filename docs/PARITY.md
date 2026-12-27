@@ -7,8 +7,8 @@ A thing is only called finished once it is built and tested; the reports of the 
 
 | | Kind | Here | In Java | |
 |---|---|---|---|---|
-| ☐ | Blocks | 1104 | 1311 | 84.2 % |
-| ☐ | Items | 1426 | 1686 | 84.5 % |
+| ☐ | Blocks | 1136 | 1311 | 86.6 % |
+| ☐ | Items | 1458 | 1686 | 86.4 % |
 | ☐ | Creatures and other entities | 128 | 163 | 78.5 % |
 | ☑ | Biomes | 68 | 68 | 100 % |
 | ☑ | Structures | 52 | 52 | 100 % |
@@ -25,13 +25,13 @@ A thing is only called finished once it is built and tested; the reports of the 
 
 ## Missing
 
-### Blocks: 207 missing
+### Blocks: 175 missing
 
-`beacon`, `*_bed` (15), `*_candle` (16), `*_candle_cake` (16), `*_concrete` (16), `*_concrete_powder` (16), `*_concrete_slab` (16), `*_concrete_stairs` (16), `*_glazed_terracotta` (16), `*_stained_glass_pane` (16), `cake`, `candle_cake`, `chiseled_bookshelf`, `chiseled_soulshale`, `cocoa`, `copper_bars`, `copper_chain`, `copper_lantern`, `copper_torch`, `copper_wall_torch`, `crafter`, `ender_chest`, `*copper_bars` (7), `*copper_chain` (7), `*copper_lantern` (7), `*lightning_rod` (7), `jigsaw`, `lava_cauldron`, `light`, `lightning_rod`, `petrified_oak_slab`, `potted_*` (11), `powder_snow_cauldron`, `scaffolding`, `straw_bed`, `structure_block`, `structure_void`, `test_block`, `test_instance_block`
+`beacon`, `*_bed` (15), `*_candle` (16), `*_candle_cake` (16), `*_concrete_slab` (16), `*_concrete_stairs` (16), `*_glazed_terracotta` (16), `*_stained_glass_pane` (16), `cake`, `candle_cake`, `chiseled_bookshelf`, `chiseled_soulshale`, `cocoa`, `copper_bars`, `copper_chain`, `copper_lantern`, `copper_torch`, `copper_wall_torch`, `crafter`, `ender_chest`, `*copper_bars` (7), `*copper_chain` (7), `*copper_lantern` (7), `*lightning_rod` (7), `jigsaw`, `lava_cauldron`, `light`, `lightning_rod`, `petrified_oak_slab`, `potted_*` (11), `powder_snow_cauldron`, `scaffolding`, `straw_bed`, `structure_block`, `structure_void`, `test_block`, `test_instance_block`
 
-### Items: 260 missing
+### Items: 228 missing
 
-`*_boat` (11), `*_chest_boat` (11), `armor_stand`, `barrier`, `beacon`, `*_bed` (15), `*_bundle` (16), `*_candle` (16), `*_concrete` (16), `*_concrete_powder` (16), `*_concrete_slab` (16), `*_concrete_stairs` (16), `*_cushion` (16), `*_glazed_terracotta` (16), `*_stained_glass_pane` (16), `*_egg` (2), `bundle`, `cake`, `carrot_on_a_stick`, `chiseled_bookshelf`, `chiseled_soulshale`, `cocoa_beans`, `copper_bars`, `copper_chain`, `copper_lantern`, `copper_torch`, `crafter`, `creeper_banner_pattern`, `debug_stick`, `ender_chest`, `ender_dragon_spawn_egg`, `*copper_bars` (7), `*copper_chain` (7), `*copper_lantern` (7), `*lightning_rod` (7), `globe_banner_pattern`, `glow_item_frame`, `goat_horn`, `item_frame`, `jigsaw`, `knowledge_book`, `light`, `lightning_rod`, `mojang_banner_pattern`, `music_disc_11`, `music_disc_blocks`, `music_disc_chirp`, `music_disc_far`, `music_disc_mall`, `music_disc_mellohi`, `music_disc_stal`, `music_disc_strad`, `music_disc_wait`, `music_disc_ward`, `painting`, `petrified_oak_slab`, `scaffolding`, `spyglass`, `straw_bed`, `structure_block`, `structure_void`, `test_block`, `test_instance_block`, `trident`, `writable_book`, `written_book`
+`*_boat` (11), `*_chest_boat` (11), `armor_stand`, `barrier`, `beacon`, `*_bed` (15), `*_bundle` (16), `*_candle` (16), `*_concrete_slab` (16), `*_concrete_stairs` (16), `*_cushion` (16), `*_glazed_terracotta` (16), `*_stained_glass_pane` (16), `*_egg` (2), `bundle`, `cake`, `carrot_on_a_stick`, `chiseled_bookshelf`, `chiseled_soulshale`, `cocoa_beans`, `copper_bars`, `copper_chain`, `copper_lantern`, `copper_torch`, `crafter`, `creeper_banner_pattern`, `debug_stick`, `ender_chest`, `ender_dragon_spawn_egg`, `*copper_bars` (7), `*copper_chain` (7), `*copper_lantern` (7), `*lightning_rod` (7), `globe_banner_pattern`, `glow_item_frame`, `goat_horn`, `item_frame`, `jigsaw`, `knowledge_book`, `light`, `lightning_rod`, `mojang_banner_pattern`, `music_disc_11`, `music_disc_blocks`, `music_disc_chirp`, `music_disc_far`, `music_disc_mall`, `music_disc_mellohi`, `music_disc_stal`, `music_disc_strad`, `music_disc_wait`, `music_disc_ward`, `painting`, `petrified_oak_slab`, `scaffolding`, `spyglass`, `straw_bed`, `structure_block`, `structure_void`, `test_block`, `test_instance_block`, `trident`, `writable_book`, `written_book`
 
 ### Creatures and other entities: 35 missing
 

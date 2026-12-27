@@ -4,6 +4,7 @@ import { ANCIENT_TILES } from '../world/ancientPlants';
 import { HEAD_TILES } from '../world/headBlocks';
 import { CREATURE_TILES } from './creatureTileNames';
 import { GROVE_TILES } from '../world/groveBlocks';
+import { COLOUR_TILES } from '../world/colourBlocks';
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
@@ -163,7 +164,7 @@ export const TILE_NAMES = [
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
-  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES,
+  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES, ...COLOUR_TILES,
   ...(['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'spear', 'spear_held', 'helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `copper_${k}` as const),
 ] as const;
 

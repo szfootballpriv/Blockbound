@@ -38,23 +38,25 @@ export interface GameInfo {
   /** So many rounds unless chosen otherwise, and what can be chosen. */
   rounds: number;
   roundChoices: readonly number[];
+  /** What the last column of the results says: points, or who got how many (where the rounds on top decide it). */
+  counts?: 'kills';
 }
 
 export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   battle_box: {
     id: 'battle_box', name: 'Battle Box', icon: 'red_wool',
     about: 'Pick a kit, wait for the glass to break, and fill the middle with your wool.',
-    rules: ['Each round begins in your team\'s room: click a kit on the wall. There is one of each, and every map has its own.', '3, 2, 1, and the glass is gone. You have one life, one minute, and no armor but your boots.', 'Fill the 3 x 3 square in the middle with your wool to win the round, or hold more of it when time runs out.', 'A healing potion waits on each side of the arena.'],
+    rules: ['Each round begins in your team\'s room: click a kit on the wall. There is one of each, and every map has its own.', '3, 2, 1, and the glass is gone. You have one life, one minute, and no armor but your boots.', 'The middle opens after ten seconds. Fill its nine blocks with your wool to win the round, or hold more of it when time runs out.', 'A healing potion waits on each side of the arena.'],
     modes: [{ id: '4v4', name: '4 v 4', teams: 2, size: 4 }, { id: '2v2', name: '2 v 2', teams: 2, size: 2 }, { id: '1v1', name: '1 v 1', teams: 2, size: 1 }],
     maps: [{ id: 'crossfire', name: 'Crossfire', about: 'A bright box of quartz with copper galleries along the walls.' }, { id: 'overgrown', name: 'Overgrown', about: 'The court of a ruin, with grass between broken walls.' }, { id: 'sakura', name: 'Sakura', about: 'A garden of cherry trees, with a moat, bridges and tea houses.' }, { id: 'foundry', name: 'Foundry', about: 'Catwalks above, trenches below, and furnaces glowing in the walls.' }, { id: 'icecap', name: 'Icecap', about: 'The wool is on top of a hill of ice, with slides along both sides.' }, { id: 'sunken', name: 'Sunken', about: 'A drowned temple: steps lead down to the wool, a bridge leads over it.' }],
-    rounds: 5, roundChoices: [3, 5, 7, 9],
+    rounds: 5, roundChoices: [3, 5, 7, 9], counts: 'kills',
   },
   parkour_tag: {
     id: 'parkour_tag', name: 'Parkour Tag', icon: 'feather',
     about: 'One hunter from each team chases the other team through a maze of jumps.',
-    rules: ['Each round every team sends one hunter after the runners of the other team.', 'A hunter tags a runner by hitting them. Tagged runners are out for the round.', 'Runners earn a point for every 10 seconds they last, and three for lasting to the end.', 'The hunter earns two points for each tag. Everyone takes a turn as hunter.'],
+    rules: ['Each round your team chooses a hunter: ring the bell in your room. The others run, in the arena next door.', 'The hunter goes after the runners of the other team. One touch and a runner is out. Both hunts run at the same time.', 'Runners get 2 points for every 10 seconds, and 60 for the team if one of them lasts the minute. They can see the hunter through walls with Runner Vision.', 'A tag is worth 6 points, less the later it comes. The hunter who has them all first brings the team 120.'],
     modes: [{ id: '4v4', name: '4 v 4', teams: 2, size: 4 }, { id: '3v3', name: '3 v 3', teams: 2, size: 3 }, { id: '2v2', name: '2 v 2', teams: 2, size: 2 }],
-    maps: [{ id: 'rooftops', name: 'Rooftops', about: 'Brick houses, awnings and scaffolds of a small town.' }, { id: 'canopy', name: 'Canopy', about: 'Platforms and branches between giant trees.' }],
+    maps: [{ id: 'rooftops', name: 'Rooftops', about: 'Brick houses, awnings and lamp posts of a small town.' }, { id: 'canopy', name: 'Canopy', about: 'Platforms and branches between giant trees.' }, { id: 'ice_garden', name: 'Ice Garden', about: 'A frozen fountain, arches, and slides of ice to get away on.' }, { id: 'obelisks', name: 'Obelisks', about: 'A dig in the red desert, with terraces and beams.' }, { id: 'harbour', name: 'Harbour', about: 'A ship, stacks of cargo and a crane over all of it.' }, { id: 'lantern_street', name: 'Lantern Street', about: 'Red gates and wide roofs in the evening.' }],
     rounds: 4, roundChoices: [2, 4, 6, 8],
   },
   sky_battle: {

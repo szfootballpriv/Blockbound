@@ -45,6 +45,8 @@ test('Battle Box from the menu to the results', async ({ page, isMobile }) => {
   await page.screenshot({ path: test.info().outputPath('done.png') });
   await expect(page.getByTestId('mcc-result')).toHaveText('Victory!', { timeout: 30_000 });
   await page.screenshot({ path: test.info().outputPath('result.png') });
+  // The rounds are on top already; here it says who got how many of the others.
+  await expect(page.locator('[data-screen=mcc-result] th').last()).toHaveText('Kills');
   await inside('[data-screen=mcc-result] button');
   // Counted once, and kept on this device.
   await press('[data-action=lobby]');

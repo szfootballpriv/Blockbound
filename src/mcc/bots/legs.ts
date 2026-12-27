@@ -20,13 +20,81 @@ interface Step extends Spot { how: How }
 const HALF = 0.3;
 const nasty = (id: number) => id === CACTUS || id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || FLUID_KIND[id] === FLUID_LAVA;
 
-/** Where one can stand, column by column, remembered until something there changes. Shared by all bots of a match. */
+/** Offsets one may jump to, the near ones first. */
+const LEAPS: [number, number, number][] = [];
+for (let z = -5; z <= 5; z++) for (let x = -5; x <= 5; x++) { const d = Math.hypot(x, z); if (d > 1.9 && d <= 5.7) LEAPS.push([x, z, d]); }
+LEAPS.sort((a, b) => a[2] - b[2]);
+/** How far from middle to middle a running jump goes that comes down so much higher or lower. */
+const leapFar = (dh: number): number => (dh > 1.2 ? 0 : dh > 0.6 ? 4.2 : dh > 0.1 ? 4.6 : dh > -0.6 ? 5.05 : dh > -2 ? 5.4 : 5.7);
+
+/** A way on from a place, and what it costs. */
+export interface Edge { to: Spot; how: How; cost: number }
+interface Ways { edges: Edge[]; /** Sides with nothing to step on: there one could build. */ open: [number, number][] }
+const column = (x: number, z: number): number => x * 1048576 + z;
+
+/** Where one can stand and how one gets on from there, column by column, remembered until something there changes. Shared by all bots of a match. */
 export class Ground {
   private columns = new Map<number, Spot[]>();
-  constructor(readonly world: World, readonly low: number, readonly high: number) {}
+  private onward = new Map<number, Map<number, Ways>>();
+  /** `drop`: the deepest fall anybody ever takes on purpose. */
+  constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6) {}
 
-  forget(x: number, z: number): void { for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.columns.delete((x + dx) * 1048576 + z + dz); }
-  clear(): void { this.columns.clear(); }
+  forget(x: number, z: number): void {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.columns.delete(column(x + dx, z + dz));
+    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) this.onward.delete(column(x + dx, z + dz));
+  }
+  clear(): void { this.columns.clear(); this.onward.clear(); }
+
+  /** Every step, hop, drop, climb and jump from a place. */
+  ways(s: Spot): Ways {
+    const c = column(s.x, s.z), k = codeOf(s);
+    let l = this.onward.get(c);
+    if (!l) this.onward.set(c, l = new Map());
+    let w = l.get(k);
+    if (!w) l.set(k, w = this.look(s));
+    return w;
+  }
+  private look(s: Spot): Ways {
+    const edges: Edge[] = [], open: [number, number][] = [], reach = (to: Spot, how: How, cost: number) => { edges.push({ to, how, cost }); };
+    const h = s.h, cx = s.x + 0.5, cz = s.z + 0.5;
+    if (s.kind === 'ladder') for (const dy of [1, -1]) { const t = this.spots(s.x, s.z).find((q) => q.kind === 'ladder' && q.h === h + dy); if (t) reach(t, 'climb', 1.6); }
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const own = !dx && !dz, diag = dx !== 0 && dz !== 0, d = Math.hypot(dx, dz);
+      let floor = false;
+      for (const t of this.spots(s.x + dx, s.z + dz)) {
+        const dh = t.h - h;
+        if (own && (codeOf(t) === codeOf(s) || (s.kind !== 'ladder' && t.kind === 'floor'))) continue;
+        if (t.kind === 'ladder' || s.kind === 'ladder') {
+          if (diag || own && Math.abs(dh) > 1.2) continue;
+          // On to a ladder at any height within reach, and off it at the top or the side.
+          if (t.kind === 'ladder' && s.kind !== 'ladder' && dh <= 1 && dh > -1.2 && this.free(t.x + 0.5, Math.max(h, t.h), t.z + 0.5, 1.8, 0.1)) reach(t, 'climb', d + 1);
+          else if (s.kind === 'ladder' && t.kind !== 'ladder' && dh <= 1.05 && dh >= -0.6) reach(t, 'climb', d + 1);
+          continue;
+        }
+        if (dh > 1.2 || dh < -this.drop) continue;
+        if (diag) {
+          // Round no corner that is in the way, nor over one where there is nothing to stand on for long.
+          const y = Math.max(h, t.h);
+          if (!this.free(cx + dx, y, cz, 1.8) || !this.free(cx, y, cz + dz, 1.8)) continue;
+        }
+        if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
+        else if (dh > 0) { floor = true; if (this.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 0.8); }
+        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
+      }
+      if (!floor && !own && !diag) open.push([dx, dz]);
+    }
+    if (s.kind === 'ladder' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
+    for (const [dx, dz, d] of LEAPS) for (const t of this.spots(s.x + dx, s.z + dz)) {
+      const dh = t.h - h;
+      if (t.kind !== 'floor' || dh < -this.drop || d > leapFar(dh)) continue;
+      let clear = true;
+      const top = Math.max(h, t.h);
+      for (let i = 1; i < 6 && clear; i++) { const f = i / 6, y = h + (t.h - h) * f * f + 1.1 * 4 * f * (1 - f) * 0.9; clear = this.free(cx + dx * f, Math.max(y, f > 0.75 ? t.h : 0, h + 0.05 - (dh < 0 ? f * f * -dh : 0)), cz + dz * f, 1.8, 0.29); }
+      if (!clear || !this.free(t.x + 0.5, top, t.z + 0.5, 1.8)) continue;
+      reach(t, 'jump', 2.2 + d * 1.25 + (d > 4 ? 2 : 0) + (dh > 0.6 ? 0.8 : 0) + (dh < -1.2 ? -dh * 0.1 : 0));
+    }
+    return { edges, open };
+  }
 
   /** Is there room for a body whose feet are at `y`? */
   free(x: number, y: number, z: number, tall = PLAYER_HEIGHT, half = HALF): boolean {
@@ -62,13 +130,6 @@ export class Ground {
   }
 }
 
-/** Offsets one may jump to, the near ones first. */
-const LEAPS: [number, number, number][] = [];
-for (let z = -5; z <= 5; z++) for (let x = -5; x <= 5; x++) { const d = Math.hypot(x, z); if (d > 1.9 && d <= 5.7) LEAPS.push([x, z, d]); }
-LEAPS.sort((a, b) => a[2] - b[2]);
-/** How far from middle to middle a running jump goes that comes down so much higher or lower. */
-const leapFar = (dh: number): number => (dh > 1.2 ? 0 : dh > 0.6 ? 4.2 : dh > 0.1 ? 4.6 : dh > -0.6 ? 5.05 : dh > -2 ? 5.4 : 5.7);
-
 export interface WayOptions {
   /** Falling this far does no harm that matters. */
   drop: number;
@@ -78,85 +139,79 @@ export interface WayOptions {
   /** Ways that did not work, by "from>to". */
   banned?: ReadonlySet<string>;
   /** Places not to go. */
-  avoid?: (x: number, z: number) => boolean;
+  avoid?: (x: number, z: number, h: number) => boolean;
   most?: number;
 }
-const keyOf = (s: Spot) => `${s.x},${s.z},${Math.round(s.h * 16)}`;
-export const wayKey = (a: Spot, b: Spot): string => `${keyOf(a)}>${keyOf(b)}`;
+/** A number that belongs to a place alone. */
+export const codeOf = (s: { x: number; z: number; h: number; kind: Spot['kind'] }): number => (((s.x & 4095) * 4096 + (s.z & 4095)) * 8192 + Math.round(s.h * 16)) * 2 + (s.kind === 'ladder' ? 1 : 0);
+const nameOf = (s: Spot) => `${s.x},${s.z},${Math.round(s.h * 16)}`;
+export const wayKey = (a: Spot, b: Spot): string => `${nameOf(a)}>${nameOf(b)}`;
+
+/** Smallest first. */
+class Heap<T> {
+  private a: { f: number; v: T }[] = [];
+  get size(): number { return this.a.length; }
+  push(f: number, v: T): void { const a = this.a, n = { f, v }; let i = a.length; a.push(n); while (i > 0) { const p = (i - 1) >> 1; if (a[p].f <= f) break; a[i] = a[p]; i = p; } a[i] = n; }
+  pop(): T {
+    const a = this.a, top = a[0], last = a.pop()!;
+    if (a.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= a.length) break; if (c + 1 < a.length && a[c + 1].f < a[c].f) c++; if (a[c].f >= last.f) break; a[i] = a[c]; i = c; } a[i] = last; }
+    return top.v;
+  }
+}
 
 /** The way from one place to another, or as near to it as one gets. `near`: how close is there. */
 export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): { steps: Step[]; whole: boolean } {
-  interface N { s: Step; g: number; f: number; up: N | null; built: number; done?: boolean }
+  interface N { s: Step; g: number; up: N | null; built: number; done?: boolean }
   const guess = (s: Spot) => Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) + Math.abs(s.h - to.y) * 0.6;
-  const start: N = { s: { ...from, how: 'walk' }, g: 0, f: guess(from), up: null, built: 0 }, open: N[] = [start], seen = new Map<string, N>([[keyOf(from), start]]);
-  const push = (n: N) => { let i = open.length; open.push(n); while (i > 0) { const p = (i - 1) >> 1; if (open[p].f <= n.f) break; open[i] = open[p]; i = p; } open[i] = n; };
-  const pop = (): N => { const top = open[0], last = open.pop()!; if (open.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= open.length) break; if (c + 1 < open.length && open[c + 1].f < open[c].f) c++; if (open[c].f >= last.f) break; open[i] = open[c]; i = c; } open[i] = last; } return top; };
+  const start: N = { s: { ...from, how: 'walk' }, g: 0, up: null, built: 0 }, open = new Heap<N>(), seen = new Map<number, N>([[codeOf(from), start]]);
+  open.push(guess(from), start);
   let best = start, bestLeft = guess(from), count = 0;
-  const most = o.most ?? 2500;
-  while (open.length && count < most) {
-    const n = pop();
+  const most = o.most ?? 2500, banned = o.banned?.size ? o.banned : null;
+  while (open.size && count < most) {
+    const n = open.pop();
     if (n.done) continue;
     n.done = true; count++;
     const s = n.s, left = guess(s);
     if (left < bestLeft - 0.01) { best = n; bestLeft = left; }
     if (Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) <= near && Math.abs(s.h - to.y) < 1.1) { best = n; bestLeft = -1; break; }
     const reach = (t: Spot, how: How, cost: number) => {
-      if (o.avoid?.(t.x, t.z) || (o.banned && o.banned.has(wayKey(s, t)))) return;
-      const k = keyOf(t), was = seen.get(k), c = n.g + cost;
+      if (o.avoid?.(t.x, t.z, t.h) || (banned && banned.has(wayKey(s, t)))) return;
+      const k = codeOf(t), was = seen.get(k), c = n.g + cost;
       if (was && was.g <= c) return;
-      const m: N = { s: { ...t, how }, g: c, f: c + guess(t) * 1.15, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
+      const m: N = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, how }, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
       if (was) was.done = true;
-      seen.set(k, m); push(m);
+      seen.set(k, m); open.push(c + guess(t) * 1.15, m);
     };
-    const h = s.h, cx = s.x + 0.5, cz = s.z + 0.5;
-    if (s.kind === 'ladder') for (const dy of [1, -1]) { const t = g.spots(s.x, s.z).find((q) => q.kind === 'ladder' && q.h === h + dy); if (t) reach(t, 'climb', 1.6); }
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const own = !dx && !dz, diag = dx !== 0 && dz !== 0, d = Math.hypot(dx, dz);
-      let floor = false;
-      for (const t of g.spots(s.x + dx, s.z + dz)) {
-        const dh = t.h - h;
-        if (own && (t === s || (s.kind === 'floor' && t.kind === 'floor'))) continue;
-        if (t.kind === 'ladder' || s.kind === 'ladder') {
-          if (diag || own && Math.abs(dh) > 1.2) continue;
-          // On to a ladder at any height within reach, and off it at the top or the side.
-          if (t.kind === 'ladder' && s.kind !== 'ladder' && dh <= 1 && dh > -1.2 && g.free(t.x + 0.5, Math.max(h, t.h), t.z + 0.5, 1.8, 0.1)) reach(t, 'climb', d + 1);
-          else if (s.kind === 'ladder' && t.kind !== 'ladder' && dh <= 1.05 && dh >= -0.6) reach(t, 'climb', d + 1);
-          continue;
-        }
-        if (dh > 1.2 || dh < -o.drop) continue;
-        if (diag) {
-          // Round no corner that is in the way, nor over one where there is nothing to stand on for long.
-          const y = Math.max(h, t.h);
-          if (!g.free(cx + dx, y, cz, 1.8) || !g.free(cx, y, cz + dz, 1.8)) continue;
-        }
-        if (Math.abs(dh) <= 0.6) { floor = true; if (g.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
-        else if (dh > 0) { floor = true; if (g.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 0.8); }
-        else if (!diag && g.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
-      }
-      if (!floor && !own && !diag && o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(h - Math.round(h)) < 0.01) {
-        const x = s.x + dx, z = s.z + dz, y = Math.round(h) - 1;
-        if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap' }, 'bridge', 4.5);
-      }
-    }
-    if (s.kind !== 'floor' || !g.free(cx, h, cz, 1.8 + 0.6)) continue;
-    for (const [dx, dz, d] of LEAPS) {
-      const l = g.spots(s.x + dx, s.z + dz);
-      if (!l.length) continue;
-      for (const t of l) {
-        const dh = t.h - h;
-        if (t.kind !== 'floor' || dh < -o.drop || d > leapFar(dh)) continue;
-        // Something to walk on right before it in the same direction makes the jump pointless.
-        let clear = true;
-        const top = Math.max(h, t.h);
-        for (let i = 1; i < 6 && clear; i++) { const f = i / 6, y = h + (t.h - h) * f * f + 1.1 * 4 * f * (1 - f) * 0.9; clear = g.free(cx + dx * f, Math.max(y, f > 0.75 ? t.h : 0, h + 0.05 - (dh < 0 ? f * f * -dh : 0)), cz + dz * f, 1.8, 0.29); }
-        if (!clear || !g.free(t.x + 0.5, top, t.z + 0.5, 1.8)) continue;
-        reach(t, 'jump', 2.2 + d * 1.25 + (d > 4 ? 2 : 0) + (dh > 0.6 ? 0.8 : 0) + (dh < -1.2 ? -dh * 0.1 : 0));
-      }
+    const w = g.ways(s);
+    for (const e of w.edges) if (e.to.h - s.h >= -o.drop) reach(e.to, e.how, e.cost);
+    if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
+      const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
+      if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap' }, 'bridge', 4.5);
     }
   }
   const steps: Step[] = [];
   for (let n: N | null = best; n; n = n.up) steps.push(n.s);
   return { steps: steps.reverse(), whole: bestLeft === -1 };
+}
+
+/** How far it is from a place to every other within `most`: by the number of the place (codeOf). */
+export function flood(g: Ground, from: Spot, most: number, drop = 99): Map<number, { spot: Spot; far: number }> {
+  const out = new Map<number, { spot: Spot; far: number }>(), open = new Heap<Spot>(), done = new Set<number>();
+  out.set(codeOf(from), { spot: from, far: 0 }); open.push(0, from);
+  while (open.size) {
+    const s = open.pop(), k = codeOf(s);
+    if (done.has(k)) continue;
+    done.add(k);
+    const at = out.get(k)!.far;
+    for (const e of g.ways(s).edges) {
+      const far = at + e.cost;
+      if (far > most || e.to.h - s.h < -drop) continue;
+      const q = codeOf(e.to), was = out.get(q);
+      if (was && was.far <= far) continue;
+      out.set(q, { spot: e.to, far }); open.push(far, e.to);
+    }
+  }
+  return out;
 }
 
 export type Going = 'going' | 'there' | 'stuck';
@@ -177,6 +232,10 @@ export class Legs {
   private tryFor = '';
   private pause = 0;
   private wasAt = { x: 0, y: 0, z: 0, tick: 0 };
+  /** Is a block to be put down next? */
+  get building(): boolean { return this.path[this.at]?.how === 'bridge'; }
+  /** Builds without sneaking all the way: only over the edge. */
+  quick = false;
   /** Counted for the tests. */
   jumps = 0; plans = 0; placed = 0;
 
@@ -399,7 +458,7 @@ export class Legs {
     // The line between the two blocks, and a little beyond it.
     const ex = from.x + 0.5 + dx * 0.5, ez = from.z + 0.5 + dz * 0.5, over = (p.x - ex) * dx + (p.z - ez) * dz, side = dx ? p.z - ez : p.x - ex;
     const back = Math.atan2(dx, dz); // facing away from where it goes
-    i.sneak = true;
+    i.sneak = !this.quick || over > -0.35 || Math.abs(side) > 0.3;
     if (Math.abs(side) > 0.3 && over < -0.05) { this.steer(me, from.x + 0.5, from.z + 0.5, false); i.sneak = true; return; }
     this.turn(me, back, 1.2);
     let off = (back - me.yaw) % (Math.PI * 2); if (off > Math.PI) off -= Math.PI * 2; if (off < -Math.PI) off += Math.PI * 2;
@@ -416,5 +475,5 @@ export class Legs {
 
 /** A place in the hotbar with blocks to build with. */
 export function blockSlot(me: BotClient): number { return me.inventory.slots.findIndex((s, i) => i < 9 && !!s && BUILDS.test(s.item)); }
-export const BUILDS = /(_wool|_planks|cobblestone|_terracotta|stone_bricks|:stone)$/;
+export const BUILDS = /(_concrete|_wool|_planks|cobblestone|_terracotta|stone_bricks|:stone)$/;
 export function blocksOf(me: BotClient): number { return me.inventory.slots.reduce((n, s, i) => n + (i < 9 && s && BUILDS.test(s.item) ? s.count : 0), 0); }

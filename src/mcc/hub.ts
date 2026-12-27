@@ -8,6 +8,7 @@ import { PLANS } from './maps';
 import { newMatch, playable } from './games/index';
 import { SHIRTS, type Outfit, type Shirt } from '../net/wire';
 import type { Outcome } from './stats';
+import type { Mob } from '../server/mobs/Mob';
 import type { Ask, MatchCard, MccView } from './view';
 
 /** What the hub needs of the game or server it runs in. */
@@ -41,6 +42,7 @@ interface BotSeat { client: BotClient; seat: Seat; match: MccMatch; brain: Playe
 export class MccHub implements WorldRules {
   readonly keepInventory = true;
   readonly mayRespawn = true;
+  readonly hidesWatchers = true;
   readonly frozen = false;
   readonly matches: MccMatch[] = [];
   private readonly slots = new Map<number, MccMatch>();
@@ -74,6 +76,9 @@ export class MccHub implements WorldRules {
   /** Nobody does anything to the lobby, nor to a match they are not in. */
   mayAct(p: ServerPlayer, what: string): boolean { const a = this.seatOf(p.id); return !!a && a[0].acts(a[1], what); }
   clicked(p: ServerPlayer, x: number, y: number, z: number): boolean { const a = this.seatOf(p.id); return !!a?.[0].clicked?.(a[1], x, y, z); }
+  used(p: ServerPlayer, item: string): boolean { const a = this.seatOf(p.id); return !!a?.[0].used?.(a[1], item); }
+  placed(p: ServerPlayer, x: number, y: number, z: number, id: number): void { const a = this.seatOf(p.id); if (a) a[0].placed?.(a[1], x, y, z, id); }
+  hatched(p: ServerPlayer, m: Mob): void { const a = this.seatOf(p.id); if (a) a[0].hatched?.(a[1], m); }
   mayBreak(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayBreak(x, y, z); }
   mayPlace(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayPlace(x, y, z); }
   allied(a: string, b: string): boolean { const m = this.matchOf(a); return !m || m !== this.matchOf(b) || m.allied(a, b); }
@@ -114,6 +119,7 @@ export class MccHub implements WorldRules {
     for (let i = 0; i < 4; i++) p.inventory.armor[i] = null;
     p.inventory.offhand = null;
     p.send({ t: 'hold', on: false });
+    this.server.playerSync.unmirror(p);
     this.server.renew(p, a.x, a.y, a.z, a.yaw ?? 0);
     this.dirty = true;
   }
@@ -160,6 +166,7 @@ export class MccHub implements WorldRules {
         const k = BOX_KITS.find((x) => x === a.kit), at = this.seatOf(id);
         return !k ? 'There is no such kit.' : at ? at[0].chooseKit(at[1], k) : 'Kits are chosen before the round.';
       }
+      case 'hunt': { const at = this.seatOf(id); return at ? at[0].volunteer(at[1]) : 'The hunter is chosen before the round.'; }
       case 'team': {
         const t = TEAM_IDS.find((x) => x === a.team);
         if (t) this.wishes.set(id, t); else this.wishes.delete(id);
@@ -290,6 +297,8 @@ export class MccHub implements WorldRules {
         continue;
       }
       m.step();
+      // Whoever only watches comes along to the podium.
+      if (m.podium) for (const [id, key] of this.watching) { const p = key === m.key ? this.server.players.get(id) : undefined, v = m.podium.view; if (p && p.y < v.y - 40) this.server.teleport(p, v.x, v.y, v.z, 0, -0.12); }
       if (m.phase === 'count' || (m.phase === 'play' && now % 10 === 0)) this.sides(m);
     }
     this.keepIn();

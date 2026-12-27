@@ -1,7 +1,7 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import type { SavedEffect } from '../mobs/effects';
-import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName, remnant, stOf } from '../world/blocks';
+import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HARDENS, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName, remnant, stOf } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -129,8 +129,15 @@ export function fluidFlow(world: World, x: number, y: number, z: number): [numbe
  * is in range, and each player tracks the entities near them.
  */
 /** Blocks that fall when nothing holds them up (vanilla FallingBlock: sand, red sand, gravel). */
+/** What concrete powder is in this cell: concrete where water touches it from the side, from above or was there (vanilla ConcretePowderBlock). */
+export function wetted(w: World, x: number, y: number, z: number, id: number): number {
+  const hard = HARDENS.get(id);
+  if (hard === undefined) return id;
+  const water = (ax: number, ay: number, az: number) => FLUID_KIND[w.getBlock(ax, ay, az)] === FLUID_WATER;
+  return water(x, y, z) || water(x, y + 1, z) || water(x + 1, y, z) || water(x - 1, y, z) || water(x, y, z + 1) || water(x, y, z - 1) ? hard : id;
+}
 export const GRAVITY = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) if (/:(sand|red_sand|gravel|suspicious_(sand|gravel)(_\d)?|dragon_egg)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
+for (const b of BLOCKS) if (/:(sand|red_sand|gravel|\w+_concrete_powder|suspicious_(sand|gravel)(_\d)?|dragon_egg)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
 
 /** Can a falling block move into this cell (vanilla FallingBlock.isFree: air, fire, fluids, replaceable plants)? */
 export function isFree(id: number): boolean {
@@ -445,6 +452,8 @@ export class EntityManager {
       return;
     }
     if (e.onGround) { this.land(e); return; }
+    // Powder that falls into water is concrete there and then (vanilla FallingBlockEntity.tick).
+    if (HARDENS.has(e.block) && FLUID_KIND[this.world.getBlock(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z))] === FLUID_WATER) { e.y = Math.floor(e.y); this.remove(e); this.world.setBlock(Math.floor(e.x), e.y, Math.floor(e.z), HARDENS.get(e.block)!); return; }
     if (e.time > 600 || e.y < MIN_Y - 64) {
       if (e.y >= MIN_Y - 64) this.dropAsItem(e);
       this.remove(e);
@@ -478,7 +487,7 @@ export class EntityManager {
     }
     // Air, fire, fluids and replaceable plants give way (vanilla replaces them without drops);
     // anything else in the cell (a torch, a flower) leaves the block as an item.
-    if (isFree(here) && !isFree(w.getBlock(bx, by - 1, bz))) w.setBlock(bx, by, bz, e.block);
+    if (isFree(here) && !isFree(w.getBlock(bx, by - 1, bz))) w.setBlock(bx, by, bz, wetted(w, bx, by, bz, e.block));
     else this.dropAsItem(e);
   }
 

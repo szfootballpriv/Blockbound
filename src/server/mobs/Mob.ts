@@ -249,6 +249,8 @@ export const COLD_PROOF: ReadonlySet<string> = new Set(['stray', 'polar_bear', '
 export const COLD_HURTS: ReadonlySet<string> = new Set(['strider', 'blaze', 'magma_cube']);
 export class Mob implements MovingBody {
   readonly kind = 'mob' as const;
+  /** Whoever hatched it from an egg in a match: what it does is their doing (by player id). */
+  sentBy: string | null = null;
   readonly def: MobDef;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;

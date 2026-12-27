@@ -666,6 +666,9 @@ export class Game {
           for (let i = 0; i < 20; i++) this.particles.plume(msg.x + (Math.random() - 0.5) * 0.7, msg.y + Math.random() * 0.5, msg.z + (Math.random() - 0.5) * 0.7, false);
         } else if (msg.kind === 'glints') {
           for (let i = 0; i < 14; i++) this.particles.effect(msg.x + (Math.random() - 0.5) * 1.15, msg.y + (Math.random() - 0.5) * 1.15, msg.z + (Math.random() - 0.5) * 1.15, parseInt(msg.id ?? 'ffffff', 16), true);
+        } else if (msg.kind === 'koRing') {
+          const c = parseInt(msg.id ?? 'ffffff', 16);
+          for (let k = 0; k < 4; k++) for (let i = 0; i < 14; i++) { const a = (i + (k & 1) / 2) / 14 * Math.PI * 2, r = 0.95 + (k & 1) * 0.12; this.particles.effect(msg.x + Math.cos(a) * r, msg.y + 0.15 + k * 0.5, msg.z + Math.sin(a) * r, k & 1 ? 0xffffff : c, true); }
         } else if (msg.kind === 'brushed') {
           const b = B.blockByName(msg.id ?? '');
           if (b) this.particles.crumbs(msg.x, msg.y, msg.z, b.id, 5);
@@ -969,6 +972,8 @@ export class Game {
   /** They tried to open them all the same. */
   onWingless: (seconds: number) => void = () => undefined;
   /** The minigames: the border round a match (see `Ring`), when the server's tick `at` was here; people one walks through; and an hour that stays. */
+  /** Where the picture is taken from instead of one's own eyes, since when. */
+  stage: { x: number; y: number; z: number; yaw: number; pitch: number; since: number } | null = null;
   ring: { x: number; z: number; from: number; to: number; start: number; end: number; tick: number; at: number } | null = null;
   ghosts = false;
   hour: number | null = null;
@@ -1432,8 +1437,13 @@ export class Game {
     const deathT = dead ? Math.min(this.deathTicks + a, 20) : 0;
     cam.position.set(px, py + this.eyeAt(a) - (dead ? 1.3 * Math.min(1, deathT / 20) : 0), pz);
     cam.rotation.set(this.pitch, this.yaw, 0);
-    const bed = this.sleeping;
-    if (bed) {
+    const bed = this.sleeping, stage = this.stage;
+    if (stage) {
+      // At the end of a minigame everybody looks at the podium: down towards it, then slowly past.
+      const t = (performance.now() - stage.since) / 1000, k = (1 - Math.min(1, t / 2.8)) ** 3, sway = Math.sin(t * 0.35);
+      cam.position.set(stage.x + sway * 1.1, stage.y + k * 5 + t * 0.03, stage.z + k * 5 - t * 0.12);
+      cam.rotation.set(stage.pitch - k * 0.22, stage.yaw + sway * 0.055, 0);
+    } else if (bed) {
       // Lying in bed (vanilla Camera.setup): eyes 0.2 above the body plus 0.3, looking level along the bed to its foot.
       const [fx, fz] = B.FACING_STEP[bed.facing];
       cam.position.set(bed.x + 0.5, bed.y + 0.6875 + 0.2 + 0.3, bed.z + 0.5);
@@ -1444,7 +1454,7 @@ export class Game {
     const walked = this.bobPhase + (this.bobPhase - this.prevBobPhase) * a;
     const bobOn = s.viewBobbing && !this.physics.flying;
     const bobAmt = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
-    if (!bed && (dead || hurt > 0 || bobAmt > 0)) {
+    if (!bed && !stage && (dead || hurt > 0 || bobAmt > 0)) {
       viewBob(this.shake.identity(), hurt, this.hurtDir, dead ? deathT : 0, walked, dead ? 0 : bobAmt, s.damageTilt);
       cam.updateMatrix();
       cam.matrix.multiply(this.shake.invert());
@@ -1522,7 +1532,7 @@ export class Game {
       if (this.storage) void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
     // First-person hand (hidden in bed, like vanilla).
-    this.hand.visible = !dead && !bed && !this.spectating;
+    this.hand.visible = !dead && !bed && !stage && !this.spectating;
     this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).

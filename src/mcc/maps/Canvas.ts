@@ -39,6 +39,9 @@ export function mix(...parts: (string | number)[]): (x: number, y: number, z: nu
 const FACES = ['north', 'east', 'south', 'west'] as const;
 export type Face = (typeof FACES)[number];
 
+const INSIDE: [number, number, number][] = [];
+for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) INSIDE[sectionIndex(x, y, z)] = [x, y, z];
+
 /** Where a map is drawn, block by block, round its own middle at 0, 0. */
 export class Canvas {
   readonly chunks = new Map<number, (Uint16Array | null)[]>();
@@ -52,13 +55,18 @@ export class Canvas {
   put(x: number, y: number, z: number, n: number): void {
     const cx = x >> 4, cz = z >> 4, key = chunkKey(cx, cz);
     let c = this.chunks.get(key);
-    if (!c) { if (n === AIR) return; this.chunks.set(key, c = new Array<Uint16Array | null>(SECTIONS_PER_CHUNK).fill(null)); }
+    if (!c) { if (n === AIR) return; this.chunks.set(key, c = new Array<Uint16Array | null>(SECTIONS_PER_CHUNK).fill(null)); this.places.set(c, [cx, cz]); }
     const s = (y >> 4) + SECTION_ZERO;
     if (s < 0 || s >= SECTIONS_PER_CHUNK) return;
     (c[s] ??= new Uint16Array(SECTION_VOLUME))[sectionIndex(x & 15, y & 15, z & 15)] = n;
     if (x < this.min.x) this.min.x = x; if (x > this.max.x) this.max.x = x;
     if (z < this.min.z) this.min.z = z; if (z > this.max.z) this.max.z = z;
   }
+  private readonly places = new Map<(Uint16Array | null)[], [number, number]>();
+  /** Which chunk these sections are of. */
+  placeOf(s: (Uint16Array | null)[]): [number, number] { return this.places.get(s)!; }
+  /** What place in its section a number stands for. */
+  static inside(k: number): [number, number, number] { return INSIDE[k]; }
   at(x: number, y: number, z: number): number { return this.chunks.get(chunkKey(x >> 4, z >> 4))?.[(y >> 4) + SECTION_ZERO]?.[sectionIndex(x & 15, y & 15, z & 15)] ?? AIR; }
   set(x: number, y: number, z: number, p: Paint): void { const n = typeof p === 'string' ? p : p(x, y, z); if (n !== null) this.put(x, y, z, id(n)); }
   /** Only where there is nothing yet. */

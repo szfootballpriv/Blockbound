@@ -24,6 +24,9 @@ export function middle(c: Canvas, frame: Paint, base: Paint, step: string, y = Y
   for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) { c.slab(i, y, s * 4, step); c.slab(s * 4, y, i, step); }
   c.mark('goal', 0, y, 0);
   c.zone('loose', -1, y, -1, 1, y, 1);
+  // A lid of glass: for the first seconds nobody gets at it.
+  c.box(-1, y + 1, -1, 1, y + 1, 1, 'glass');
+  c.zone('lid', -1, y + 1, -1, 1, y + 1, 1);
 }
 
 export interface Room { wall: Paint; floor: Paint; roof: Paint; pillar: string; shelf: string; sign: string; light: string }

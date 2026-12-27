@@ -12,7 +12,7 @@ import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { MAX_Y, NO_HEIGHT, SECTIONS_PER_CHUNK, sectionBottom, sectionIndex } from '../world/constants';
-import { GRAVITY, isFree } from './entities';
+import { GRAVITY, isFree, wetted } from './entities';
 import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
 import { RESHAPES, reshape } from '../world/growths';
 import { CAVE_GROWS, CAVE_TICKS, CaveLife } from './caveLife';
@@ -211,6 +211,8 @@ export class WorldSim {
       const kind = FLUID_KIND[id];
       // Sand and gravel with nothing under them fall 2 ticks later (vanilla FallingBlock.onPlace / updateShape).
       if (GRAVITY[id]) {
+        const hard = wetted(w, nx, ny, nz, id);
+        if (hard !== id) { w.setBlock(nx, ny, nz, hard); continue; }
         if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, id === B.DRAGON_EGG ? 5 : 2);
         continue;
       }

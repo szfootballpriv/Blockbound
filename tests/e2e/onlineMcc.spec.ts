@@ -42,6 +42,11 @@ test('Battle Box for two over the net', async () => {
   await Promise.all([phase(a, 'play'), phase(b, 'play')]);
   for (const c of hub.botsOf(m)) c.tick = () => undefined;
 
+  // For ten seconds the middle is shut; then both are told, once.
+  await expect.poll(() => m.open, { timeout: 25_000 }).toBe(true);
+  const told = (p: WebPlayer, text: string) => p.page.evaluate((t) => (window.__blockbound as any).mccHud.show.shown.filter((o: any) => o.text.includes(t)).length, text);
+  for (const p of [a, b]) await expect.poll(() => told(p, 'The middle is open')).toBe(1);
+
   // Wool one of them puts down with a click is there at once on their own screen, and then on the server and the other one's.
   const [qx, qy, qz] = m.square[4], wool = `blockbound:${{ red: 'red', blue: 'blue' }[seat(a).team as 'red']}_wool`;
   room.server.world.setBlock(qx, qy, qz, 0);
@@ -67,6 +72,11 @@ test('Battle Box for two over the net', async () => {
     await expect.poll(() => m.phase).not.toBe('play');
   }
   await Promise.all([phase(a, 'done'), phase(b, 'done')]);
+  // The same said to both, each thing once.
+  const list = (p: WebPlayer) => p.page.evaluate(() => (window.__blockbound as any).mccHud.show.shown.map((o: any) => `${o.what} ${o.text}`) as string[]);
+  const both = await Promise.all([list(a), list(b)]);
+  for (const l of both) for (const t of ['title Battle Box', 'go Go!']) expect(l.filter((x) => x.startsWith(t)).length, l.join('\n')).toBe(t.startsWith('go') ? m.round : 1);
+  for (const l of both) expect(l.filter((x) => x.includes('wins the round') || x.startsWith('won ') || x.startsWith('lost ')).length, l.join('\n')).toBeGreaterThanOrEqual(m.round);
   await expect(a.page.getByTestId('mcc-result')).toHaveText('Victory!', { timeout: 30_000 });
   await expect(b.page.getByTestId('mcc-result')).toBeVisible();
   await a.shot('mcc-result'); await b.shot('mcc-result-phone');

@@ -29,6 +29,7 @@ import { registerEnd } from './endBlocks';
 import { registerCaves } from './caveBlocks';
 import { registerHeads } from './headBlocks';
 import { NEW_TREES, registerGroves } from './groveBlocks';
+import { registerColours } from './colourBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
@@ -1389,6 +1390,8 @@ registerHeads({ boxed, put: putSt, turns: BLOCK_TURN });
 registerCopper(CAVE_REGISTRAR, { chestState: CHEST_STATE, chestIds, chestBox, next: COPPER_NEXT, before: COPPER_BEFORE, waxed: WAXED, unwaxed: UNWAXED });
 export const { BEETROOTS, TORCHFLOWER_CROP, PITCHER, PITCHER_UPPER, PITCHER_PLANT, PITCHER_PLANT_UPPER, SNIFFER_EGG } = registerAncient({ ...CAVE_REGISTRAR, soil: SOIL });
 poweredTwins(BEFORE_CAVES);
+// --- Stage 13: concrete ---
+export const { CONCRETE, CONCRETE_POWDER, HARDENS } = registerColours(register);
 export const {
   CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,
   BUSH, FIREFLY_BUSH, SHORT_DRY_GRASS, TALL_DRY_GRASS, CACTUS_FLOWER, RED_SHRUB, CLOSED_EYEBLOSSOM, OPEN_EYEBLOSSOM, GOLDEN_DANDELION, WITHER_ROSE, TORCHFLOWER, SUNFLOWER, SUNFLOWER_UPPER,

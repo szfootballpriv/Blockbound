@@ -43,6 +43,8 @@ function lookOf(p: ServerPlayer): PlayerLook {
 export interface Step { k: number; tick: number; x: number; y: number; z: number; yaw: number; pitch: number }
 const STEPS = 40;
 /** Nobody sees others as they were longer ago than this (ticks), whatever they say. */
+/** By what number somebody sees themself. */
+const MIRROR = -999;
 const LONG_AGO = 24;
 
 /**
@@ -86,6 +88,12 @@ export class PlayerSync {
     return s && this.server.tickCount - s.tick <= LONG_AGO ? { x: s.x, y: s.y, z: s.z } : null;
   }
 
+  /** Somebody sees themself standing there, as the others do (looked at from outside, at the end of a minigame). */
+  mirror(p: ServerPlayer, x: number, y: number, z: number, yaw: number): void {
+    p.send({ t: 'playerAdd', player: { id: MIRROR, playerId: p.id, name: p.name, x, y, z, yaw, pitch: 0, flags: 0, look: lookOf(p), ...(p.skin ? { skin: p.skin } : {}), ...(p.outfit ? { outfit: p.outfit } : {}) } });
+  }
+  unmirror(p: ServerPlayer): void { p.send({ t: 'playerRemove', id: MIRROR }); }
+
   tick(): void {
     const ps = this.server.players;
     if (ps.size < 2) return;
@@ -100,7 +108,7 @@ export class PlayerSync {
         // Only spectators see spectators.
         // And nobody sees those far off.
         const far = PLAYER_RANGE * (known ? 1.1 : 1);
-        if ((o.gameMode === 'spectator' && viewer.gameMode !== 'spectator') || (o.x - viewer.x) ** 2 + (o.z - viewer.z) ** 2 > far * far) {
+        if ((o.gameMode === 'spectator' && (viewer.gameMode !== 'spectator' || this.server.rules?.hidesWatchers)) || (o.x - viewer.x) ** 2 + (o.z - viewer.z) ** 2 > far * far) {
           if (known) { viewer.others.delete(o.entityId); viewer.send({ t: 'playerRemove', id: o.entityId }); }
           continue;
         }
