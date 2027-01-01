@@ -31,16 +31,16 @@ describe('Sky Battle', () => {
       const at = land.under(s.x, s.y, s.z);
       if (!at || Math.abs(at.h - s.y) > 0.1) { bad.push(`start ${s.of} at ${rel(s.x, s.z)} has no ground: ${at?.h}`); continue; }
       const mine = flood(land, at, 40, 3), own = m.chests.filter((c) => c.of === s.of);
-      for (const c of own) if (![...mine.values()].some(({ spot: o }) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${s.of}: chest ${rel(c.x, c.z)} cannot be walked to from ${rel(s.x, s.z)}`);
+      for (const c of own) if (!mine.spots.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${s.of}: chest ${rel(c.x, c.z)} cannot be walked to from ${rel(s.x, s.z)}`);
       if (mine.size < 40) bad.push(`isle ${s.of}: only ${mine.size} places from ${rel(s.x, s.z)}`);
     }
     // On the others: from where a bridge arrives, to every chest there.
     for (const q of m.marks('isle').filter((o) => (o.of ?? 0) >= 10)) {
       const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => land.under(q.x + dx, q.y, q.z + dz)).find((o) => o && Math.abs(o.h - q.y) < 1.1);
       if (!beside) { bad.push(`nobody can stand beside ${q.of} ${rel(q.x, q.z)}`); continue; }
-      const mine = flood(land, beside, 160, 3), rim = [...mine.values()].filter(({ spot }) => land.ways(spot).open.length).length;
+      const mine = flood(land, beside, 160, 3), rim = mine.spots.filter((spot) => land.ways(spot).open.length).length;
       if (!rim) bad.push(`isle ${q.of} from ${rel(q.x, q.z)} has no edge to build from`);
-      for (const c of m.chests.filter((o) => o.of === q.of)) if (![...mine.values()].some(({ spot: o }) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${q.of}: chest ${rel(c.x, c.z)} at ${c.y} cannot be walked to from ${rel(q.x, q.z)}`);
+      for (const c of m.chests.filter((o) => o.of === q.of)) if (!mine.spots.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${q.of}: chest ${rel(c.x, c.z)} at ${c.y} cannot be walked to from ${rel(q.x, q.z)}`);
     }
     if (OUT) writeFileSync(`${OUT}-${map}.txt`, [...new Set(bad)].join('\n'));
     expect([...new Set(bad)]).toEqual([]);

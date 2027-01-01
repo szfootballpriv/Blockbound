@@ -4,7 +4,7 @@ import { mcc } from './mccRig';
 import { GAMES } from '../../src/mcc/games';
 import { HEAD_START, TAG_POINTS, VISION, VISION_REST, type ParkourTag } from '../../src/mcc/games/parkourTag';
 import type { TagBrain } from '../../src/mcc/bots/tagBrain';
-import { codeOf, flood } from '../../src/mcc/bots/legs';
+import { flood } from '../../src/mcc/bots/legs';
 import type { Seat } from '../../src/mcc/match';
 import { soon } from '../../src/mcc/games/index';
 
@@ -21,11 +21,11 @@ describe('Parkour Tag', () => {
     const all = [0, 1].map((of) => {
       const den = m.marks('den').find((q) => q.of === of)!, c = m.marks('centre').find((q) => q.of === of)!, sign = of ? -1 : 1, from = m.arena.under(den.x, den.y, den.z)!, far = flood(m.arena, from, 400, 12);
       expect(from).toBeTruthy();
-      const places = [...far.values()].filter((o) => o.spot.kind === 'floor').map((o) => `${(o.spot.x + 0.5 - c.x) * sign},${o.spot.h},${(o.spot.z + 0.5 - c.z) * sign}`).sort();
+      const places = far.spots.filter((o) => o.kind === 'floor').map((o) => `${(o.x + 0.5 - c.x) * sign},${o.h},${(o.z + 0.5 - c.z) * sign}`).sort();
       // Every runner stands where the hunter gets to, and nobody needs longer than a third of the round.
-      for (const r of m.marks('run').filter((q) => q.of === of)) { const s = m.arena.under(r.x, r.y, r.z); expect(s, `${r.x},${r.z}`).toBeTruthy(); expect(far.has(codeOf(s!))).toBe(true); }
-      for (const o of far.values()) expect(m.arena.ways(o.spot).edges.length, `${o.spot.x - c.x},${o.spot.h},${o.spot.z - c.z}`).toBeGreaterThan(0);
-      expect(Math.max(...[...far.values()].map((o) => o.far))).toBeLessThan(80);
+      for (const r of m.marks('run').filter((q) => q.of === of)) { const s = m.arena.under(r.x, r.y, r.z); expect(s, `${r.x},${r.z}`).toBeTruthy(); expect(far.has(s!)).toBe(true); }
+      for (const o of far.spots) expect(m.arena.ways(o).edges.length, `${o.x - c.x},${o.h},${o.z - c.z}`).toBeGreaterThan(0);
+      expect(Math.max(...far.spots.map((o) => far.of(o)))).toBeLessThan(80);
       return places;
     });
     expect(all[0].length).toBeGreaterThan(700);

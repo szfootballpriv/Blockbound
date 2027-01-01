@@ -1,11 +1,16 @@
 import type { Player } from '../../bot/BotClient';
 import type { Inventory } from '../../inventory/Inventory';
+import { AIR } from '../../world/blocks';
 import { TEAMS, TEAM_IDS, type TeamId } from '../games';
 import { MccMatch, dress, stack, type Seat } from '../match';
 import type { MatchViewM } from '../view';
-import { codeOf, flood, type Ground, type Spot } from '../bots/legs';
+import { Ground, flood, type Far, type Spot } from '../bots/legs';
+import { Chart } from '../bots/ground';
 import { TagBrain } from '../bots/tagBrain';
-import { TAG_FLOOR } from '../maps/parkourTag';
+import { TAG_LOW, TAG_TOP } from '../maps/arena';
+
+/** The ways over every arena, once for all matches there: nobody can change anything in one. */
+const CHARTS = new Map<string, Chart>();
 
 /** So long a side has to agree on its hunter: before the first round, and before the others. */
 const FIRST_CHOICE = 12 * 20, CHOICE = 7 * 20;
@@ -42,15 +47,27 @@ export class ParkourTag extends MccMatch {
   get choosing(): boolean { return this.phase === 'count' && this.timer > HEAD_START; }
 
   /** Where one can go in the arenas, and how far everything is from where a hunter stands: worked out once for all who ask at the time. */
-  get arena(): Ground { return this.groundOf(TAG_FLOOR, TAG_FLOOR + 13, 12); }
-  private fields = new Map<number, { tick: number; from: Spot; far: ReturnType<typeof flood> }>();
-  fieldOf(from: Spot, tick: number): ReturnType<typeof flood> {
-    const k = codeOf(from), f = this.fields.get(k);
+  get arena(): Ground { return this.land ??= this.groundAt(); }
+  private land: Ground | null = null;
+  private learnt = false;
+  private groundAt(): Ground {
+    const id = this.plan.id, [c] = this.marks('centre'), [d] = this.marks('centre').filter((o) => o.of === 1);
+    let of = CHARTS.get(id);
+    if (!of) CHARTS.set(id, of = new Chart());
+    // (As it is once the glass before the hunters has gone.)
+    const w = this.server.world, gates = this.zones('gate'), gone = (x: number, y: number, z: number) => gates.some((q) => y >= q.y0 && y <= q.y1 && z >= q.z0 && z <= q.z1 && x >= q.x0 && x <= q.x1), open = Object.create(w) as typeof w;
+    open.getBlock = (x, y, z) => { const b = w.getBlock(x, y, z); return b && gone(x, y, z) ? AIR : b; };
+    open.getBlockOr = (x, y, z, d) => { const b = w.getBlockOr(x, y, z, d); return b && gone(x, y, z) ? AIR : b; };
+    return new Ground(open, TAG_LOW, TAG_TOP, 12, true, { of, x: Math.floor((c.x + d.x) / 2), z: Math.floor((c.z + d.z) / 2) });
+  }
+  private fields = new Map<number, { tick: number; from: Spot; far: Far }>();
+  fieldOf(from: Spot, tick: number): Far {
+    const k = from.n, f = this.fields.get(k);
     if (f && tick - f.tick < 400) return f.far;
     // (One from a step away and a moment ago will do.)
     for (const o of this.fields.values()) if (Math.abs(tick - o.tick) < 6 && Math.hypot(o.from.x - from.x, o.from.z - from.z) < 1.6 && Math.abs(o.from.h - from.h) < 1.1) return o.far;
     if (this.fields.size > 24) this.fields.delete(this.fields.keys().next().value!);
-    const far = flood(this.arena, from, 40, 12);
+    const far = flood(this.arena, from, 60, 12);
     this.fields.set(k, { tick, from, far });
     return far;
   }
@@ -129,6 +146,9 @@ export class ParkourTag extends MccMatch {
   }
   protected override opening(): [string, string] { return ['Who hunts?', 'Ring the bell to be the hunter of your team']; }
   protected override onCount(): void {
+    if (!this.learnt) { this.learnt = true; const [c] = this.marks('centre'), [den] = this.marks('den'), r = Math.ceil(Math.abs(den.z - c.z)) + 4; for (const o of this.marks('centre').slice(0, 1)) this.arena.learn(Math.floor(o.x) - r, Math.floor(o.z) - r, Math.floor(o.x) + r, Math.floor(o.z) + r); }
+    // The arenas are looked over while the hunters are chosen, so that nothing stands still once they run.
+    this.arena.warm(() => this.marks('run').map((r) => this.arena.under(r.x, r.y, r.z)), 3);
     if (this.timer !== HEAD_START) return;
     this.settle();
     this.inIt.forEach((s, i) => { const p = this.body(s); if (p) this.put(s, p, i); });

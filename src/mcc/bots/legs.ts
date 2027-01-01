@@ -1,7 +1,9 @@
 import type { BotClient } from '../../bot/BotClient';
-import { CLIMBABLE, PLAYER_HEIGHT, collectCollisions, tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
-import { IS_OPAQUE, AIR, CACTUS, FIRE_AGE, FLUID_KIND, FLUID_LAVA, MAGMA_BLOCK, SLIPPERINESS, ST_STATE } from '../../world/blocks';
-import type { World } from '../../world/World';
+import { tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
+import { AIR, SLIPPERINESS } from '../../world/blocks';
+import { findWay, wayKey, type Ground, type Spot, type Step, type WayOptions } from './ground';
+
+export { Ground, codeOf, findWay, flood, wayKey, Far, type Spot, type WayOptions } from './ground';
 
 /**
  * How a bot gets about on courses, islands and ruins. It plans over the
@@ -11,217 +13,6 @@ import type { World } from '../../world/World';
  * would land on the other side. Then it presses the same keys as anybody:
  * forward, back, jump, sneak, use.
  */
-
-/** A place to stand: a column and the height of the feet. `kind`: on a ladder, or on a block still to be placed. */
-export interface Spot { x: number; z: number; h: number; kind: 'floor' | 'ladder' | 'gap' }
-type How = 'walk' | 'hop' | 'drop' | 'jump' | 'climb' | 'bridge';
-interface Step extends Spot { how: How }
-
-const HALF = 0.3;
-const nasty = (id: number) => id === CACTUS || id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || FLUID_KIND[id] === FLUID_LAVA;
-
-/** Offsets one may jump to, the near ones first. */
-const LEAPS: [number, number, number][] = [];
-for (let z = -5; z <= 5; z++) for (let x = -5; x <= 5; x++) { const d = Math.hypot(x, z); if (d > 1.9 && d <= 5.7) LEAPS.push([x, z, d]); }
-LEAPS.sort((a, b) => a[2] - b[2]);
-/** How far from middle to middle a running jump goes that comes down so much higher or lower. */
-const leapFar = (dh: number): number => (dh > 1.2 ? 0 : dh > 0.6 ? 4.2 : dh > 0.1 ? 4.6 : dh > -0.6 ? 5.05 : dh > -2 ? 5.4 : 5.7);
-
-/** A way on from a place, and what it costs. */
-export interface Edge { to: Spot; how: How; cost: number }
-interface Ways { edges: Edge[]; /** Sides with nothing to step on: there one could build. */ open: [number, number][] }
-const column = (x: number, z: number): number => x * 1048576 + z;
-
-/** Where one can stand and how one gets on from there, column by column, remembered until something there changes. Shared by all bots of a match. */
-export class Ground {
-  private columns = new Map<number, Spot[]>();
-  private onward = new Map<number, Map<number, Ways>>();
-  /** `drop`: the deepest fall anybody ever takes on purpose. */
-  /** `leaps`: does anybody run and jump over gaps here? (Over the void, with blocks at hand, one builds.) */
-  constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6, readonly leaps = true) {}
-
-  forget(x: number, z: number): void {
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.columns.delete(column(x + dx, z + dz));
-    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) this.onward.delete(column(x + dx, z + dz));
-  }
-  clear(): void { this.columns.clear(); this.onward.clear(); }
-
-  /** Every step, hop, drop, climb and jump from a place. */
-  ways(s: Spot): Ways {
-    const c = column(s.x, s.z), k = codeOf(s);
-    let l = this.onward.get(c);
-    if (!l) this.onward.set(c, l = new Map());
-    let w = l.get(k);
-    if (!w) l.set(k, w = this.look(s));
-    return w;
-  }
-  private look(s: Spot): Ways {
-    const edges: Edge[] = [], open: [number, number][] = [], reach = (to: Spot, how: How, cost: number) => { edges.push({ to, how, cost }); };
-    const h = s.h, cx = s.x + 0.5, cz = s.z + 0.5;
-    if (s.kind === 'ladder') for (const dy of [1, -1]) { const t = this.spots(s.x, s.z).find((q) => q.kind === 'ladder' && q.h === h + dy); if (t) reach(t, 'climb', dy > 0 ? 2.4 : 1.9); }
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const own = !dx && !dz, diag = dx !== 0 && dz !== 0, d = Math.hypot(dx, dz);
-      let floor = false;
-      for (const t of this.spots(s.x + dx, s.z + dz)) {
-        const dh = t.h - h;
-        if (own && (codeOf(t) === codeOf(s) || (s.kind !== 'ladder' && t.kind === 'floor'))) continue;
-        if (t.kind === 'ladder' || s.kind === 'ladder') {
-          if (diag || own && Math.abs(dh) > 1.2) continue;
-          // On to a ladder at any height within reach, and off it at the top or the side.
-          // (Not through the ladder itself from behind.)
-          if (!own && !this.free(cx + dx * 0.5, Math.max(h, t.h), cz + dz * 0.5, 1.8, 0.28)) continue;
-          if (t.kind === 'ladder' && s.kind !== 'ladder' && dh <= 1 && dh > -1.2 && this.free(t.x + 0.5, Math.max(h, t.h), t.z + 0.5, 1.8, 0.1)) reach(t, 'climb', d + 1);
-          else if (s.kind === 'ladder' && t.kind !== 'ladder' && dh <= 1.05 && dh >= -0.6) reach(t, 'climb', d + 1);
-          continue;
-        }
-        if (dh > 1.2 || dh < -this.drop) continue;
-        if (diag) {
-          // Round no corner that is in the way, nor over one where there is nothing to stand on for long.
-          const y = Math.max(h, t.h);
-          if (!this.free(cx + dx, y, cz, 1.8) || !this.free(cx, y, cz + dz, 1.8)) continue;
-        }
-        if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
-        else if (dh > 0) { floor = true; if (this.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 1.2); }
-        // (Where there is a ladder nobody falls past it: one climbs down.)
-        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8) && !this.spots(t.x, t.z).some((q) => q.kind === 'ladder' && q.h > t.h - 0.5 && q.h < h + 0.5)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
-      }
-      if (!floor && !own && !diag) open.push([dx, dz]);
-    }
-    if (!this.leaps || s.kind === 'ladder' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
-    for (const [dx, dz, d] of LEAPS) for (const t of this.spots(s.x + dx, s.z + dz)) {
-      const dh = t.h - h;
-      if (t.kind !== 'floor' || dh < -this.drop || d > leapFar(dh)) continue;
-      let clear = true;
-      const top = Math.max(h, t.h);
-      for (let i = 1; i < 6 && clear; i++) { const f = i / 6, y = h + (t.h - h) * f * f + 1.1 * 4 * f * (1 - f) * 0.9; clear = this.free(cx + dx * f, Math.max(y, f > 0.75 ? t.h : 0, h + 0.05 - (dh < 0 ? f * f * -dh : 0)), cz + dz * f, 1.8, 0.29); }
-      if (!clear || !this.free(t.x + 0.5, top, t.z + 0.5, 1.8)) continue;
-      reach(t, 'jump', 1.4 + d * 0.95 + (d > 4 ? 1.5 : 0) + (dh > 0.6 ? 0.6 : 0) + (dh < -1.2 ? -dh * 0.15 : 0));
-    }
-    return { edges, open };
-  }
-
-  /** Is there room for a body whose feet are at `y`? */
-  free(x: number, y: number, z: number, tall = PLAYER_HEIGHT, half = HALF): boolean {
-    return collectCollisions(this.world, { minX: x - half + 1e-4, minY: y + 1e-3, minZ: z - half + 1e-4, maxX: x + half - 1e-4, maxY: y + tall - 1e-3, maxZ: z + half - 1e-4 }).length === 0;
-  }
-  spots(x: number, z: number): Spot[] {
-    const k = x * 1048576 + z;
-    let l = this.columns.get(k);
-    if (l) return l;
-    l = [];
-    const w = this.world;
-    if (w.isLoadedAt(x, z)) for (let y = this.low; y <= this.high; y++) {
-      const id = w.getBlock(x, y, z);
-      if (id === AIR) continue;
-      if (CLIMBABLE[id]) { l.push({ x, z, h: y, kind: 'ladder' }); continue; }
-      // (Under another whole block nobody stands.)
-      if (nasty(id) || (IS_OPAQUE[id] && IS_OPAQUE[w.getBlock(x, y + 1, z)])) continue;
-      const tops = new Set(collectCollisions(w, { minX: x + 0.4, maxX: x + 0.6, minZ: z + 0.4, maxZ: z + 0.6, minY: y + 0.01, maxY: y + 0.99 }).filter((b) => b.minY >= y - 1e-6).map((b) => b.maxY));
-      for (const h of tops) if (this.free(x + 0.5, h, z + 0.5) && !nasty(w.getBlock(x, Math.floor(h + 0.01), z))) l.push({ x, z, h, kind: 'floor' });
-    }
-    this.columns.set(k, l);
-    return l;
-  }
-  /** Which way a ladder looks: one hangs on that side of it. */
-  faces(s: Spot): readonly [number, number] { const b = ST_STATE[this.world.getBlockOr(s.x, Math.floor(s.h), s.z, 0)], f = b?.kind === 'ladder' ? b.facing : ''; return f === 'north' ? [0, -1] : f === 'south' ? [0, 1] : f === 'east' ? [1, 0] : f === 'west' ? [-1, 0] : [0, 0]; }
-  /** What a body at a place stands on: its own column first, else whichever it still has a foot on. */
-  under(x: number, y: number, z: number): Spot | null {
-    let best: Spot | null = null, near = Infinity;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const s of this.spots(Math.floor(x) + dx, Math.floor(z) + dz)) {
-      const off = Math.max(0, Math.abs(s.x + 0.5 - x) - 0.5, Math.abs(s.z + 0.5 - z) - 0.5);
-      if (off > HALF + 0.01 || (s.kind === 'floor' ? Math.abs(s.h - y) > 0.6 : off > 0.01 || y < s.h - 0.5 || y > s.h + 1)) continue;
-      const d = off + Math.abs(s.h - y) + (s.kind === 'ladder' ? 0.3 : 0);
-      if (d < near) { near = d; best = s; }
-    }
-    return best;
-  }
-}
-
-export interface WayOptions {
-  /** Falling this far does no harm that matters. */
-  drop: number;
-  /** May a block be put there (for bridges)? With how many at hand. */
-  build?: (x: number, y: number, z: number) => boolean;
-  blocks?: number;
-  /** Ways that did not work, by "from>to". */
-  banned?: ReadonlySet<string>;
-  /** Places not to go. */
-  avoid?: (x: number, z: number, h: number) => boolean;
-  most?: number;
-}
-/** A number that belongs to a place alone. */
-export const codeOf = (s: { x: number; z: number; h: number; kind: Spot['kind'] }): number => (((s.x & 4095) * 4096 + (s.z & 4095)) * 8192 + Math.round(s.h * 16)) * 2 + (s.kind === 'ladder' ? 1 : 0);
-const nameOf = (s: Spot) => `${s.x},${s.z},${Math.round(s.h * 16)}`;
-export const wayKey = (a: Spot, b: Spot): string => `${nameOf(a)}>${nameOf(b)}`;
-
-/** Smallest first. */
-class Heap<T> {
-  private a: { f: number; v: T }[] = [];
-  get size(): number { return this.a.length; }
-  push(f: number, v: T): void { const a = this.a, n = { f, v }; let i = a.length; a.push(n); while (i > 0) { const p = (i - 1) >> 1; if (a[p].f <= f) break; a[i] = a[p]; i = p; } a[i] = n; }
-  pop(): T {
-    const a = this.a, top = a[0], last = a.pop()!;
-    if (a.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= a.length) break; if (c + 1 < a.length && a[c + 1].f < a[c].f) c++; if (a[c].f >= last.f) break; a[i] = a[c]; i = c; } a[i] = last; }
-    return top.v;
-  }
-}
-
-/** The way from one place to another, or as near to it as one gets. `near`: how close is there. */
-export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): { steps: Step[]; whole: boolean } {
-  interface N { s: Step; g: number; up: N | null; built: number; done?: boolean }
-  const guess = (s: Spot) => Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) + Math.abs(s.h - to.y) * 0.6;
-  const start: N = { s: { ...from, how: 'walk' }, g: 0, up: null, built: 0 }, open = new Heap<N>(), seen = new Map<number, N>([[codeOf(from), start]]);
-  open.push(guess(from), start);
-  let best = start, bestLeft = guess(from), count = 0;
-  const most = o.most ?? 2500, banned = o.banned?.size ? o.banned : null;
-  while (open.size && count < most) {
-    const n = open.pop();
-    if (n.done) continue;
-    n.done = true; count++;
-    const s = n.s, left = guess(s);
-    if (left < bestLeft - 0.01) { best = n; bestLeft = left; }
-    if (Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) <= near && Math.abs(s.h - to.y) < 1.1) { best = n; bestLeft = -1; break; }
-    const reach = (t: Spot, how: How, cost: number) => {
-      if (o.avoid?.(t.x, t.z, t.h) || (banned && banned.has(wayKey(s, t)))) return;
-      const k = codeOf(t), was = seen.get(k), c = n.g + cost;
-      if (was && was.g <= c) return;
-      const m: N = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, how }, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
-      if (was) was.done = true;
-      seen.set(k, m); open.push(c + guess(t) * 1.15, m);
-    };
-    const w = g.ways(s);
-    // (No jumps off the end of a bridge that is not there yet: there is no room for a run.)
-    for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
-    if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
-      const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
-      if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap' }, 'bridge', 4.5);
-    }
-  }
-  const steps: Step[] = [];
-  for (let n: N | null = best; n; n = n.up) steps.push(n.s);
-  return { steps: steps.reverse(), whole: bestLeft === -1 };
-}
-
-/** How far it is from a place to every other within `most`: by the number of the place (codeOf). */
-/** `may`: only by way of places for which this holds. */
-export function flood(g: Ground, from: Spot, most: number, drop = 99, may?: (k: number, far: number) => boolean): Map<number, { spot: Spot; far: number }> {
-  const out = new Map<number, { spot: Spot; far: number }>(), open = new Heap<Spot>(), done = new Set<number>();
-  out.set(codeOf(from), { spot: from, far: 0 }); open.push(0, from);
-  while (open.size) {
-    const s = open.pop(), k = codeOf(s);
-    if (done.has(k)) continue;
-    done.add(k);
-    const at = out.get(k)!.far;
-    for (const e of g.ways(s).edges) {
-      const far = at + e.cost;
-      if (far > most || e.to.h - s.h < -drop) continue;
-      const q = codeOf(e.to), was = out.get(q);
-      if ((was && was.far <= far) || (may && !may(q, far))) continue;
-      out.set(q, { spot: e.to, far }); open.push(far, e.to);
-    }
-  }
-  return out;
-}
 
 export type Going = 'going' | 'there' | 'stuck';
 
@@ -236,7 +27,7 @@ export class Legs {
   /** In the air towards this place. */
   private flight: { x: number; y: number; z: number } | null = null;
   /** Going back for a run at a jump: to where, since when. */
-  private run: { x: number; z: number; since: number } | null = null;
+  private run: { x: number; z: number; since: number; /** Which step of the way it is for. */ at: number } | null = null;
   private tries = 0;
   private tryFor = '';
   /** How often it went back for a run at each of them. */
@@ -306,6 +97,8 @@ export class Legs {
     }
     const moved = Math.hypot(to.x - this.goal.x, to.z - this.goal.z) + Math.abs(to.y - this.goal.y);
     let k = this.find(here);
+    // In the middle of a run-up: that is part of the way, wherever it leads back to.
+    if (this.run && this.path[this.run.at] && moved <= 1.5) k = this.run.at - 1;
     if (!this.path.length || k < 0 || moved > 1.5 || (k >= this.path.length - 1 && now - this.planned > 8)) {
       if (now - this.planned < 4 && this.planned >= 0) { i.forward = 0; return 'going'; }
       const r = findWay(this.ground, here, to, { ...o, banned: this.banned }, near);
@@ -326,7 +119,9 @@ export class Legs {
       case 'hop': {
         this.steer(me, n.x + 0.5, n.z + 0.5, true);
         const d = Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z);
-        if (p.onGround && (p.horizontalCollision || d < 1.35)) { i.jump = true; this.flight = this.aim(n); }
+        // On the run if that brings it up there, or else from right in front of it.
+        const t = this.aim(n);
+        if (p.onGround && (p.horizontalCollision || (d < 2.4 && this.lands(me, t, 0.6)))) { i.jump = true; this.flight = t; }
         break;
       }
       default: this.walk(me);
@@ -399,7 +194,7 @@ export class Legs {
     let h = p.y;
     for (let i = 1; i <= n; i++) {
       const x = p.x + dx * i / n, z = p.z + dz * i / n;
-      for (const s of [-1, 1]) { const q = this.ground.spots(Math.floor(x + sx * s), Math.floor(z + sz * s)).find((t) => t.kind === 'floor' && Math.abs(t.h - h) <= 0.6); if (!q) return false; if (s === 1) h = q.h; }
+      for (const s of [-1, 1]) { const q = this.ground.spots(Math.floor(x + sx * s), Math.floor(z + sz * s)).find((t) => t.kind === 'floor' && (Math.abs(t.h - h) <= 0.6 || (Math.abs(t.h - h) < 1.05 && (this.ground.steps(t, dx, dz) || this.ground.steps(t, -dx, -dz))))); if (!q) return false; if (s === 1) h = q.h; }
       if (!this.ground.free(x, h + 0.01, z)) return false;
     }
     return Math.abs(h - to.h) < 0.6;
@@ -425,8 +220,8 @@ export class Legs {
   }
 
   /** Would a jump in this very tick come down on `t`? */
-  private lands(me: BotClient, t: { x: number; y: number; z: number }, half = 0.62, jump = true): boolean {
-    const s: PhysicsState = { ...me.physics }, w = this.ground.world;
+  private lands(me: BotClient, t: { x: number; y: number; z: number }, half = 0.62, jump = true, now: PhysicsState = me.physics): boolean {
+    const s: PhysicsState = { ...now }, w = this.ground.world;
     const first = { yaw: Math.atan2(-(t.x - s.x), -(t.z - s.z)), forward: 1, sprint: true };
     tickPhysics(s, this.input(me, first.yaw, 1, true, jump), w);
     if (jump && !s.jumped) return false;
@@ -442,6 +237,21 @@ export class Legs {
     return false;
   }
 
+  /** Would a run from here end in a jump that comes down on the other side? */
+  private rehearse(me: BotClient, t: { x: number; y: number; z: number }, to: Spot, h: number): boolean {
+    const s: PhysicsState = { ...me.physics }, w = this.ground.world, c = { x: to.x + 0.5, y: to.h, z: to.z + 0.5 };
+    for (let n = 0; n < 18; n++) {
+      const yaw = Math.atan2(-(t.x - s.x), -(t.z - s.z));
+      tickPhysics(s, this.input(me, yaw, 1, true, false), w);
+      if (!s.onGround || Math.abs(s.y - h) > 0.3) return false;
+      const f = { ...s }; tickPhysics(f, this.input(me, yaw, 1, true, false), w);
+      const last = this.ground.free(f.x, h - 0.2, f.z, 0.18);
+      if (n > 2 && this.lands(me, t, 0.5, true, s)) return true;
+      if (last) return this.lands(me, c, 0.76, true, s);
+    }
+    return false;
+  }
+
   /** Where on a block to come down: on the side where the way goes on, so as not to stop on it. */
   private aim(n: Step): { x: number; y: number; z: number } {
     const a = this.bounds ? this.path[this.at + 1] : undefined, dx = a ? a.x - n.x : 0, dz = a ? a.z - n.z : 0, d = Math.hypot(dx, dz);
@@ -451,11 +261,27 @@ export class Legs {
   private leap(me: BotClient, from: Step, to: Step): void {
     const p = me.physics, t = this.aim(to), dx = t.x - from.x - 0.5, dz = t.z - from.z - 0.5, d = Math.hypot(dx, dz), ux = dx / d, uz = dz / d;
     if (this.run) {
-      const r = Math.hypot(this.run.x - p.x, this.run.z - p.z);
-      if (r > 0.3 && me.ticks - this.run.since < 40) { this.steer(me, this.run.x, this.run.z, false); if (me.ticks < this.hold) me.input.sneak = true; return; }
+      // Backwards, with the eyes on the other side, until running from here would work out.
+      const rx = this.run.x - p.x, rz = this.run.z - p.z, r = Math.hypot(rx, rz), n = me.ticks - this.run.since;
+      if (!(r < 1 && this.rehearse(me, t, to, from.h))) {
+        // It does not work out from anywhere here: another way.
+        if (n > 34) { this.ban(); this.path = []; this.run = null; return; }
+        if (r < 0.12) { const k = n % 2 ? 0.16 : -0.1; this.run.x -= ux * k; this.run.z -= uz * k; }
+        const back = (rx * ux + rz * uz) < 0;
+        this.turn(me, back ? Math.atan2(rx, rz) : Math.atan2(-rx, -rz), 1.2);
+        me.input.forward = r > 0.05 ? (back ? -1 : 1) : 0;
+        if (me.ticks < this.hold) me.input.sneak = true;
+        return;
+      }
       this.run = null;
     }
-    if (p.onGround && this.lands(me, t, this.bounds ? 0.5 : 0.62)) {
+    const s: PhysicsState = { ...p }, yaw0 = Math.atan2(-(t.x - p.x), -(t.z - p.z));
+    tickPhysics(s, this.input(me, yaw0, 1, true, false), this.ground.world);
+    // Is there nothing under the feet at this height any more? (Steps down count as nothing: from there it would be too low.)
+    const last = this.ground.free(s.x, from.h - 0.2, s.z, 0.18);
+    if (p.y < from.h - 0.3) { this.ban(); this.path = []; return; }
+    // (At the very last moment a foot on the other side is enough.)
+    if (p.onGround && (this.lands(me, t, this.bounds ? 0.5 : 0.62) || (last && this.bounds && this.lands(me, { x: to.x + 0.5, y: to.h, z: to.z + 0.5 }, 0.76)))) {
       const yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
       me.yaw = yaw; me.input.forward = 1; me.input.sprint = true; me.input.jump = true;
       this.jumps++; this.leapt = this.tryFor;
@@ -465,14 +291,12 @@ export class Legs {
       return;
     }
     // A run-up along the line to it. One more step and there is nothing under the feet: back, and once more.
-    const s: PhysicsState = { ...p }, yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
-    tickPhysics(s, this.input(me, yaw, 1, true, false), this.ground.world);
-    if (!s.onGround || p.horizontalCollision) {
+    if (last || p.horizontalCollision) {
       this.tried.set(this.tryFor, ++this.tries);
       if (this.tries > (this.bounds ? 2 : 4)) { this.ban(); this.path = []; this.tries = 0; this.tried.delete(this.tryFor); return; }
-      this.run = { ...this.runUp(from, ux, uz, this.tries), since: me.ticks };
-      // Holding on to the edge while turning round.
-      this.steer(me, this.run.x, this.run.z, false); me.input.sneak = true; this.hold = me.ticks + 4;
+      this.run = { ...this.runUp(from, ux, uz, this.tries), since: me.ticks, at: this.at };
+      // Holding on to the edge meanwhile.
+      this.turn(me, yaw0, 1.2); me.input.forward = -1; me.input.sneak = true; this.hold = me.ticks + 3;
       return;
     }
     this.steer(me, t.x, t.z, true);
@@ -482,8 +306,10 @@ export class Legs {
     const p = me.physics, s: PhysicsState = { ...p };
     if (!p.onGround) return;
     tickPhysics(s, this.input(me, me.yaw, me.input.forward, me.input.sprint, false), this.ground.world);
-    if (!s.onGround && this.ground.free(s.x, s.y - 0.6, s.z, 0.5)) { me.input.sneak = true; me.input.sprint = false; }
+    if (this.over(s)) { me.input.sneak = true; me.input.sprint = false; }
   }
+  /** Is there nothing under the feet soon? (`onGround` only says so a tick later.) */
+  private over(s: PhysicsState): boolean { return this.ground.free(s.x, s.y - 0.6, s.z, 0.59); }
   /** As far back as there is ground in line with a jump; a little less each time it did not work. */
   private runUp(from: Spot, ux: number, uz: number, tries: number): { x: number; z: number } {
     const most = [3.2, 2, 4.4, 1.2][(tries - 1) % 4];

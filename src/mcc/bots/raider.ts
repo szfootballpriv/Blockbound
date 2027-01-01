@@ -12,14 +12,13 @@ import { AIR } from '../../world/blocks';
 import type { LastUp, LootChest } from '../games/lastUp';
 import type { Seat } from '../match';
 import { aimInto, slotWith } from './hands';
-import { Legs, codeOf, flood, type Ground, type Spot, type WayOptions } from './legs';
+import { Legs, flood, type Far, type Ground, type Spot, type WayOptions } from './legs';
 
 /** How good a bot is at this: how often it thinks, how quickly it goes through a chest, how far it looks for a fight, and how sure of itself it bridges. */
 const WITS: Record<BotLevel, { think: number; grab: number; keen: number; quick: boolean; sees: number }> = {
   easy: { think: 22, grab: 11, keen: 6, quick: false, sees: 22 }, normal: { think: 15, grab: 7, keen: 8, quick: false, sees: 30 },
   hard: { think: 11, grab: 5, keen: 10, quick: true, sees: 40 }, expert: { think: 8, grab: 3, keen: 12, quick: true, sees: 48 },
 };
-type Far = Map<number, { spot: Spot; far: number }>;
 const bare = (s: ItemStack | null | undefined): string => s?.item.slice(11) ?? '';
 
 /** What a thing is worth to have, to tell better from worse. */
@@ -93,7 +92,7 @@ export class RaiderBrain implements Player {
 
   private ways(): WayOptions {
     const s = this.span, edge = this.match.halfAt(60) + 1;
-    return { drop: 3, most: 900, ...(s ? { build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? (x, z) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
+    return { drop: 3, most: 900, ...(s ? { build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z }) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
   }
   private outNow = 0;
   private look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
@@ -191,7 +190,7 @@ export class RaiderBrain implements Player {
   private canGet(me: BotClient, r: Rival): boolean {
     const p = me.physics, a = this.ground.under(p.x, p.y, p.z), b = this.ground.under(r.x, r.y, r.z);
     if (!a || !b) return !!a && Math.hypot(r.x - p.x, r.z - p.z) < 5;
-    return flood(this.ground, a, Math.hypot(r.x - p.x, r.z - p.z) * 1.6 + 5, 4).has(codeOf(b));
+    return flood(this.ground, a, Math.hypot(r.x - p.x, r.z - p.z) * 1.6 + 5, 4).has(b);
   }
 
   /** A creeper or TNT at somebody's feet, and back. */
@@ -309,7 +308,7 @@ export class RaiderBrain implements Player {
     if (best) { this.take({ kind: 'chest', chest: best.c, at: best.at }, me); return; }
     // Somebody within reach, once it has something to fight with.
     const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5).sort((a, b) => a.d - b.d);
-    for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = s && mine.get(codeOf(s)); if (k && (armed || k.far < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return; } }
+    for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = mine.of(s); if (k < Infinity && (armed || k < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return; } }
     if (this.o.bridges) {
       const goals: { v: number; at: { x: number; y: number; z: number }; job: () => NonNullable<RaiderBrain['job']> | null }[] = [];
       for (const c of fresh) goals.push({ v: Math.hypot(c.x - p.x, c.z - p.z) - c.tier * 3 + Math.random() * 5, at: c, job: () => { const at = this.beside(null, c); return at ? { kind: 'chest', chest: c, at: at.spot } : null; } });
@@ -326,8 +325,8 @@ export class RaiderBrain implements Player {
     let best: { spot: Spot; far: number } | null = null;
     for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) for (const s of this.ground.spots(c.x + dx, c.z + dz)) {
       if (s.kind !== 'floor' || Math.abs(s.h - c.y) > 1.6) continue;
-      const far = mine ? mine.get(codeOf(s))?.far : 0;
-      if (far !== undefined && (!best || far < best.far)) best = { spot: s, far };
+      const far = mine ? mine.of(s) : 0;
+      if (far < Infinity && (!best || far < best.far)) best = { spot: s, far };
     }
     return best;
   }
@@ -337,7 +336,7 @@ export class RaiderBrain implements Player {
     const m = this.match, p = me.physics, mine = flood(this.ground, here, 90, 4);
     if (this.job?.kind === 'go' && this.job.why === 'safe' && m.outside(this.job.at.x, this.job.at.z, half - 1) === 0 && me.ticks - this.since < 300) return;
     let best: Spot | null = null, least = Infinity;
-    for (const { spot, far } of mine.values()) if (spot.kind === 'floor') { const v = m.outside(spot.x + 0.5, spot.z + 0.5, half - 2.5) * 6 + far * 0.4 + Math.random() * 2; if (v < least) { least = v; best = spot; } }
+    for (const spot of mine.spots) if (spot.kind === 'floor') { const far = mine.of(spot), v = m.outside(spot.x + 0.5, spot.z + 0.5, half - 2.5) * 6 + far * 0.4 + Math.random() * 2; if (v < least) { least = v; best = spot; } }
     if (best && (m.outside(best.x + 0.5, best.z + 0.5, half - 1) === 0 || !this.o.bridges)) {
       if (Math.hypot(best.x + 0.5 - p.x, best.z + 0.5 - p.z) < 1.5) { this.job = null; return; }
       this.span = null; this.take({ kind: 'go', at: { x: best.x + 0.5, y: best.h, z: best.z + 0.5 }, why: 'safe' }, me); return;
@@ -349,9 +348,9 @@ export class RaiderBrain implements Player {
 
   /** A bridge from the ground it is on to the ground around `to`: where it is shortest, straight or with one corner. True: there is one. */
   private plan(mine: Far, to: Spot): boolean {
-    if (mine.has(codeOf(to))) { this.span = null; return true; }
+    if (mine.has(to)) { this.span = null; return true; }
     const theirs = flood(this.ground, to, 34, 4), g = this.ground;
-    const rim = (l: Far) => [...l.values()].filter((o) => o.spot.kind === 'floor' && Math.abs(o.spot.h - Math.round(o.spot.h)) < 0.01 && g.ways(o.spot).open.length);
+    const rim = (l: Far) => l.spots.filter((o) => o.kind === 'floor' && Math.abs(o.h - Math.round(o.h)) < 0.01 && g.ways(o).open.length).map((spot) => ({ spot, far: l.of(spot) }));
     const a = rim(mine), b = rim(theirs), pairs: { a: Spot; b: Spot; v: number }[] = [];
     // The shortest few, kept in order.
     let last = Infinity;

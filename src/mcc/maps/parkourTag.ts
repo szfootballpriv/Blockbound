@@ -2,8 +2,7 @@ import { Canvas, dice, mix, type Face, type Paint } from './Canvas';
 import { sides } from './battleBox';
 import { Twin } from './twin';
 
-/** The floor of every arena of Parkour Tag. */
-export const TAG_FLOOR = 64;
+import { TAG_FLOOR } from './arena';
 const Y = TAG_FLOOR;
 /** The middle of an arena from the middle of the map, how far it goes each way, and how high its walls are. */
 const AT = 22, HALF = 13, HIGH = 14;
@@ -68,31 +67,6 @@ class Court {
   }
 }
 
-/** Brick houses of a small town: roofs, awnings, lamp posts, planks from one to the next. */
-export function drawRooftops(c: Canvas): void {
-  c.biome = () => 'plains';
-  const o = new Court(c), street = mix('cobblestone', 5, 'stone_bricks', 3, 'andesite', 1), brick = mix('bricks', 9, 'mud_bricks', 1);
-  o.frame({ floor: street, under: 'stone', wall: (x, h, z) => (h === 0 || h > 12 ? 'stone_bricks' : (x + z) % 7 === 0 ? 'stripped_spruce_log' : h % 6 === 3 && (x + z) % 7 !== 6 && (x + z) % 7 !== 1 && (x + z + 28) % 7 > 2 && (x + z + 28) % 7 < 5 ? 'light_blue_stained_glass' : 'white_terracotta'), trim: 'spruce_planks', room: brick, roomFloor: 'spruce_planks', roof: 'spruce_planks', light: 'ochre_froglight', runs: [[-9, -11], [9, -11], [0, -11], [1, -12]] });
-  const house = (x0: number, z0: number, x1: number, z1: number, h: number, wall: Paint, roof: string, wood = 'spruce') => {
-    o.box(x0, 1, z0, x1, h - 1, z1, (x, y, z) => { const e = (x === x0 || x === x1 ? 1 : 0) + (z === z0 || z === z1 ? 1 : 0); return e === 2 ? `stripped_${wood}_log` : e === 1 && y % 3 === 2 && (x + z) % 2 === 0 ? 'light_blue_stained_glass' : typeof wall === 'string' ? wall : wall(x, y, z); });
-    o.box(x0, h, z0, x1, h, z1, roof);
-  };
-  house(-13, -7, -8, -1, 5, brick, 'spruce_planks'); o.box(-11, 1, -7, -10, 2, -1, 'air');
-  house(-13, 4, -9, 10, 7, 'yellow_terracotta', 'dark_oak_planks', 'dark_oak'); o.ladder(-8, 7, 'east', 1, 7);
-  house(6, -6, 13, 0, 4, 'light_gray_terracotta', 'spruce_planks'); o.box(6, 1, -4, 13, 2, -3, 'air'); o.ladder(5, -1, 'west', 1, 4);
-  house(8, 5, 13, 11, 6, brick, 'dark_oak_planks', 'dark_oak'); o.ladder(7, 9, 'west', 1, 6);
-  house(-2, -2, 2, 2, 8, 'white_terracotta', 'dark_oak_planks', 'dark_oak'); o.ladder(0, -3, 'north', 1, 8);
-  o.box(-3, 4, -2, -3, 4, 2, 'dark_oak_planks'); o.box(3, 4, -2, 3, 4, 2, 'dark_oak_planks'); o.box(-1, 5, 2, 1, 6, 2, 'air'); o.box(-1, 5, -1, 1, 6, 1, 'air'); o.box(3, 5, -2, 3, 5, -2, 'dark_oak_fence');
-  o.box(-2, 5, 0, 2, 6, 0, 'air'); // through the tower at the height of its balconies
-  house(-5, 7, 0, 10, 3, 'orange_terracotta', 'spruce_planks'); o.box(-3, 1, 7, -2, 2, 10, 'air');
-  // Stalls with awnings in two colours.
-  for (const [x, z, a, b] of [[3, -12, 'red', 'white'], [-7, -12, 'blue', 'white']] as const) { for (const i of [0, 4]) for (const k of [0, 2]) o.box(x + i, 1, z + k, x + i, 2, z + k, 'oak_fence'); o.box(x, 3, z, x + 4, 3, z + 2, (q) => (((q - x) & 1) === 0 ? `${a}_wool` : `${b}_wool`)); o.box(x + 1, 1, z, x + 3, 1, z, 'barrel'); }
-  o.posts([[-6, -4, 3], [-5, 1, 5], [-6, 4, 6], [4, 4, 3], [5, 7, 5], [4, 1, 6], [3, -6, 4], [0, -7, 2], [0, 5, 4], [5, 11, 4], [-4, -7, 2]], 'ochre_froglight', 'oak_fence');
-  o.box(-8, 8, 5, -3, 8, 5, only('spruce_planks', (x) => x !== -6)); o.box(3, 7, 6, 7, 7, 6, only('spruce_planks', (x) => x !== 5));
-  o.box(-7, 6, -5, -4, 6, -5, only('spruce_planks', (x) => x !== -6)); o.box(4, 5, -4, 5, 5, -4, 'spruce_planks');
-  for (const [x, z, h] of [[-12, -6, 6], [12, -1, 5], [-10, 9, 8], [12, 10, 7]]) o.box(x, h, z, x, h + 1, z, 'bricks');
-  o.set(-13, 6, -1, 'hay_block'); o.set(9, 5, -5, 'hay_block'); o.set(10, 1, 3, 'hay_block'); o.set(-6, 1, -9, 'barrel'); o.set(3, 1, 9, 'barrel'); o.set(3, 2, 9, 'barrel'); o.set(9, 1, -9, 'barrel');
-}
 /** Only where `where` says so. */
 const only = (p: string, where: (x: number, y: number, z: number) => boolean): Paint => (x, y, z) => (where(x, y, z) ? p : null);
 
