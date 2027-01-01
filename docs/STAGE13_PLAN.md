@@ -168,3 +168,39 @@ Found by playing it in the browser: the feather did nothing in a real player's h
 
 Tests: 10 unit tests, one over the net with a slow line (140 ms each way: a fall counts once, nobody gets on by claiming to be further, a cut line keeps the run), browser tests on a computer and a phone, and two browsers online where one leaves and comes back.
 
+## To Get to the Other Side (Update 13.2, 1 Jan)
+
+The user (1 Jan): "Make sure the rules and stuff and how it's played is exactly like mcc". So the rules were looked up again first, in the [event rules](https://mcchampionship.com/pages/tgttosawaf/), the [wiki](https://mcchampionship.fandom.com/wiki/TGTTOSAWAF), the [Island wiki](https://mccisland.wiki/To_Get_To_The_Other_Side) and [its page](https://mcchampionship.com/pages/mcci-tgttos/), and made the same:
+
+| | MCC | Here |
+| --- | --- | --- |
+| Goal | reach the other side and punch a chicken | the same |
+| Rounds | six on six different maps (three on the Island), 90 seconds each | six (or three, or one), each on another map, 90 seconds |
+| Points | 40 for the first, one less for each after; top ten bonus 80, 75, 70, 65, 60, 55, 50, 45, 40, 35 | the same: 120, 114, 108 ... |
+| Teams | the first four whole teams share 100, 75, 50, 25 | the same |
+| Falling | back to the start | the same |
+| Others | may be punched off; whoever is punched more is pushed less ("karma") | the same: 12 % less for each blow of the last 15 seconds, down to 40 % |
+| Blocks | wool and shears on building maps | the same, and the wool never runs out |
+| Modifiers | now and then, no two the same: Double Time (45 s), One Life, Red Light Green Light (120 s), Slapstick (Knockback 3), Crumbling Blocks, Early Birds, Crack Shot (Punch 3, two arrows), TNT Time | the same eight, on maps that suit them; half of the rounds have one |
+| Players | 40 in the event, 24 on the Island | 8 (bots take the free places): that is what the small free server can carry |
+
+Our own guesses, as nobody has written them down: how long the lights last (green 3 to 6 s, yellow 1.2 s, red 2 to 3.2 s), how soon a block crumbles (3.5 s), how often a chicken comes early (every 4.5 s, for 20 s).
+
+Eight maps of our own (`src/mcc/maps/raceA.ts`, `raceB.ts`), each about 120 blocks long with three or four ways across, in a landscape of 156 by 156 blocks:
+
+| Map | What is in the way |
+| --- | --- |
+| Red Gorge | rope bridges on the left, needles of rock in the middle, a mine on the right |
+| Treetops | giant trees with houses; the bridges have fallen down, so bring wool |
+| Cold Run | three chutes of ice down a mountain, then floes; everybody has snowballs |
+| The Siege | trenches, a moat, a gate, a breach and a siege tower, a castle, arrows from the walls |
+| The Broken Span | a broken road over a gorge: build over the gaps, or go below or beside it |
+| Rainbow Run | above the clouds: a road that comes and goes, and pads that throw you on |
+| The Well | straight down, eight floors, each of another kind, and a cave at the bottom |
+| Seven Walls | wool to cut, walls to climb, build over, and doors that open and shut |
+
+On the screen: one's own time, one's place right now, a line from the start to the chicken with everybody on it, the modifier, and a traffic light with its own sounds.
+
+**Can it all be done?** `tests/unit/mccRace.test.ts` walks every way across every map with what a body can jump and build, and lets seven bots race on each (at least five must be through in 90 seconds).
+Bots on the same keys as a person, two races on each map at hard, no modifier: 108 of 112 through, the fastest 19 to 54 seconds depending on the map. At easy many do not make it over the Seven Walls; that is meant.
+What one tick costs the server at worst went from 380 ms to about 30 ms: bots look a map over while everybody waits for the start, and never look for more than one long way in one tick.

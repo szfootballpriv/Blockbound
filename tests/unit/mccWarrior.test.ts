@@ -6,6 +6,8 @@ import { flood } from '../../src/mcc/bots/legs';
 import { BEAT } from '../../src/mcc/beats';
 import { MAIN, OVERTIME, WAY_POINTS, type ParkourWarrior } from '../../src/mcc/games/parkourWarrior';
 import type { Mark } from '../../src/mcc/maps/Canvas';
+import { CourseBrain } from '../../src/mcc/bots/courseBrain';
+import type { BotLevel } from '../../src/pvp/kit';
 
 beforeAll(() => soon.clear());
 const MAPS = GAMES.parkour_warrior.maps.map((m) => m.id);
@@ -125,4 +127,20 @@ describe('Parkour Warrior: the rules', () => {
     for (const s of bots) { const r = m.runOf(s); expect(r.medals.reduce((n, k) => n + [0, 8, 22, 46][k], 0) + r.at * WAY_POINTS.main).toBeLessThanOrEqual(s.score); if (r.done !== null) expect(r.done).toBeGreaterThan(20 * 100); }
     expect(m.phase).toBe('play');
   }, 90_000);
+
+  it('has bots that mostly stay on the main way: a side way now and then, and not two of them on the same', () => {
+    const per = (level: BotLevel) => { const { m, seat } = start(); let n = 0, most = 0; for (let i = 0; i < 300; i++) { const b = (new CourseBrain(m, seat('a'), level) as unknown as { sides: boolean[] }).sides.filter(Boolean).length; n += b; most = Math.max(most, b); } return [n / 300, most]; };
+    const [easy] = per('easy'), [normal, mostN] = per('normal'), [hard, mostH] = per('hard'), [expert, mostE] = per('expert');
+    expect(easy).toBeLessThan(0.25); expect(normal).toBeLessThan(0.55); expect(hard).toBeLessThan(0.95); expect(expert).toBeLessThan(1.6);
+    expect(expert).toBeGreaterThan(normal);
+    expect([mostN, mostH, mostE]).toEqual([1, 1, 2]);
+    // One is on it already: the next one goes on.
+    const { m, seat } = start(), me = new CourseBrain(m, seat('a'), 'hard') as unknown as { sides: boolean[]; crowd(stage: number): boolean };
+    me.sides = [true, true, true, true, true];
+    expect(me.crowd(2)).toBe(false);
+    const other = m.add('mcc-bot-x', '[BOT] Extra', true); other.up = true;
+    m.runOf(other).side = { stage: 2, got: 0, home: 0 };
+    expect(me.crowd(2)).toBe(true);
+    expect(me.sides).toEqual([true, true, false, true, true]);
+  });
 });

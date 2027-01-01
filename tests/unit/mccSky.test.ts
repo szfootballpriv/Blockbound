@@ -91,7 +91,7 @@ describe('Sky Battle', () => {
     expect(m.mayPlace(m.ox + 100, 80, m.oz)).toBe(false);
   });
 
-  it('counts what MCC counts: 40 for putting somebody out, 2 for each one outlived, 50 for the last; whoever hit last gets the fall', () => {
+  it('counts what MCC counts: 40 for putting somebody out, 2 for each one outlived, 50 for the last, and the places; whoever hit last gets the fall', () => {
     const { g, m, all: [a, b, c], seat } = play(['a', 'b', 'c']);
     // b falls by itself.
     g.server.teleport(b.p, b.p.x, m.plan.kill - 3, b.p.z);
@@ -105,7 +105,10 @@ describe('Sky Battle', () => {
     g.run(5);
     expect(seat('c').up).toBe(false);
     expect(seat('a').kills).toBe(1);
-    expect(seat('a').score).toBe(SKY_POINTS.outlive * 2 + SKY_POINTS.kill + SKY_POINTS.last);
+    expect(seat('a').score).toBe(SKY_POINTS.outlive * 2 + SKY_POINTS.kill + SKY_POINTS.last + SKY_POINTS.place[0]);
+    // And each side by how long it lasted.
+    expect(seat('c').score).toBe(SKY_POINTS.outlive + SKY_POINTS.place[1]);
+    expect(seat('b').score).toBe(SKY_POINTS.place[2]);
     expect(['round', 'over', 'done']).toContain(m.phase);
   });
 

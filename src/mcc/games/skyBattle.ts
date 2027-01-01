@@ -8,8 +8,8 @@ import { dress, stack, type Seat } from '../match';
 import type { How } from '../view';
 import { LastUp, type Closing, type LootChest } from './lastUp';
 
-/** What everything is worth, as at MCC: 40 for putting somebody out, a little for everybody one outlives, and 50 for those who are left. */
-export const SKY_POINTS = { kill: 40, outlive: 2, last: 50 } as const;
+/** What everything is worth, as at MCC: 40 for putting somebody out, 2 for everybody one outlives, 50 for those who are left to share, and for each side by how long it lasted. */
+export const SKY_POINTS = { kill: 40, outlive: 2, last: 50, place: [65, 55, 46, 37, 29, 22, 16, 12] } as const;
 /** The blocks of a side: they never run out. */
 export const concreteOf = (t: TeamId): string => TEAMS[t].wool.replace('_wool', '_concrete');
 const OWN = new Set(TEAM_IDS.map((t) => blockByName(`blockbound:${concreteOf(t)}`)!.id));
@@ -28,6 +28,7 @@ export class SkyBattle extends LastUp {
   protected readonly closing_: readonly Closing[] = [{ at: 1400, to: 44, over: 900 }, { at: 2900, to: 26, over: 700 }, { at: 4200, to: 11, over: 700 }, { at: 5400, to: 0, over: 700 }];
   protected override readonly outlive = SKY_POINTS.outlive;
   protected override readonly lastPoints = SKY_POINTS.last;
+  protected override readonly placing = SKY_POINTS.place;
 
   /** Which isle a side starts on. */
   isleOf(t: TeamId): number { return this.order().indexOf(t) * (8 / this.mode.teams); }

@@ -6,10 +6,10 @@ import type { Step } from './ground';
 import { Legs, type WayOptions } from './legs';
 import { FEET } from './skill';
 
-/** How good a bot is at a course: how often it goes for the side ways, how hard a finish it dares, how long it looks before it goes on, how often a jump goes wrong, and how often it jumps along. */
+/** How good a bot is at a course: on how many side ways it goes in a whole run (0.35: one in three goes on one), how hard a finish it dares, how long it looks before it goes on, how often a jump goes wrong, and how often it jumps along. */
 const WITS: Record<BotLevel, { side: number; end: [number, number, number]; look: number; slips: number; bounds: number }> = {
-  easy: { side: 0.15, end: [0.85, 0.15, 0], look: 34, slips: 0.2, bounds: 0 }, normal: { side: 0.35, end: [0.35, 0.5, 0.15], look: 18, slips: 0.1, bounds: 0.2 },
-  hard: { side: 0.6, end: [0.1, 0.45, 0.45], look: 8, slips: 0.045, bounds: 0.6 }, expert: { side: 0.9, end: [0, 0.1, 0.9], look: 3, slips: 0.012, bounds: 0.9 },
+  easy: { side: 0.1, end: [0.85, 0.15, 0], look: 34, slips: 0.2, bounds: 0 }, normal: { side: 0.35, end: [0.35, 0.5, 0.15], look: 18, slips: 0.1, bounds: 0.2 },
+  hard: { side: 0.7, end: [0.1, 0.45, 0.45], look: 8, slips: 0.045, bounds: 0.6 }, expert: { side: 1.3, end: [0, 0.1, 0.9], look: 3, slips: 0.012, bounds: 0.9 },
 };
 
 /** Runs a course with the same legs as anybody: from one rest to the next, off into a side way where it trusts itself, and back to the last rest when it falls. */
@@ -25,7 +25,9 @@ export class CourseBrain implements Player {
   constructor(private match: ParkourWarrior, private seat: Seat, level: BotLevel) {
     const w = this.w = WITS[level];
     this.legs = new Legs(match.ground, Math.max(w.slips, FEET[level].slips * 0.5)); this.legs.bounds = w.bounds; this.legs.holds = (a, b) => this.holdOn(a, b);
-    this.sides = Array.from({ length: 5 }, () => Math.random() < w.side);
+    // Most of the course is the main way: a side way or two, if any, and not the same for everybody.
+    const many = Math.floor(w.side + Math.random()), of = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, many);
+    this.sides = [0, 1, 2, 3, 4].map((i) => of.includes(i));
     const r = Math.random(); this.end = r < w.end[0] ? 0 : r < w.end[0] + w.end[1] ? 1 : 2;
   }
   renewed(): void { this.legs.reset(); this.wait = -1; }
@@ -49,7 +51,7 @@ export class CourseBrain implements Player {
     } else if (r.at === MAIN) {
       if (r.end !== this.end) { to = at.ends[this.end]; low = Math.min(low, at.checks[MAIN].y - 4); }
       else { const [f] = m.marks('finish'); to = { ...f, x: f.x + (at.ends[this.end].x - at.checks[MAIN].x), z: f.z + (at.ends[this.end].z - at.checks[MAIN].z) }; if (!m.ground.under(to.x, to.y, to.z)) to = f; }
-    } else if (r.at % 3 === 0 && this.sides[r.at / 3] && !m.tricky(r.at / 3, 0) && !r.medals[r.at / 3] && m.timer > 3600) to = at.sides[(r.at / 3) * 4];
+    } else if (r.at % 3 === 0 && this.sides[r.at / 3] && !this.crowd(r.at / 3) && !m.tricky(r.at / 3, 0) && !r.medals[r.at / 3] && m.timer > 3600) to = at.sides[(r.at / 3) * 4];
     if (me.ticks < this.wait) { this.spot[3] = me.ticks; const d = Math.atan2(-(to.x - p.x), -(to.z - p.z)); me.yaw = d; return; }
     // Somewhere it cannot get on from: back, as anybody would.
     if (me.ticks - this.since > 1500) { this.since = me.ticks; if (!r.side && r.at === MAIN) this.end = 0; m.used(this.seat, 'blockbound:feather'); return; }
@@ -63,6 +65,13 @@ export class CourseBrain implements Player {
     else if (me.ticks - this.spot[3] === 50) this.legs.reset();
     else if (me.ticks - this.spot[3] > 90) { this.spot[3] = me.ticks; m.used(this.seat, 'blockbound:feather'); return; }
     if (going === 'there') { me.yaw = Math.atan2(-(to.x - p.x), -(to.z - p.z)); if (me.ticks % 20 === 0) { me.input.forward = 1; } }
+  }
+  /** Another bot is on that side way already: one is enough. */
+  private crowd(stage: number): boolean {
+    const m = this.match;
+    if (!m.seats.some((s) => s !== this.seat && s.bot && s.up && !s.quit && m.runOf(s).side?.stage === stage)) return false;
+    this.sides[stage] = false;
+    return true;
   }
   /** Blocks that come and go: off when the next one is there, and will be for long enough. (Once it runs it runs.) */
   private holdOn(from: Step, to: Step): boolean {

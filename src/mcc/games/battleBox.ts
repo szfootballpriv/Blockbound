@@ -20,7 +20,8 @@ const FIRST_PICK = 16 * 20, PICK = 11 * 20;
 /** So long the middle is shut: first the fight, then the wool (as in MCC Island's Battle Box Arena). */
 export const LOCKED = 10 * 20;
 /** What everything is worth to each of those who did it, as at MCC. */
-export const BOX_POINTS = { kill: 15, round: 50, draw: 25 } as const;
+/** As at MCC: 15 for putting somebody out; a round won is 160 for the side to share, a draw 60 for each side. */
+export const BOX_POINTS = { kill: 15, round: 160, draw: 60 } as const;
 /** Once everybody has one it goes on after this. */
 const PICKED = 5 * 20;
 /**
@@ -187,11 +188,11 @@ export class BattleBox extends MccMatch {
   }
   /** Nobody left at all: what lies there decides. One side left: they still have the wool to do. */
   protected override onOut(): void { const left = this.sidesUp(); if (!left.length) this.onTime(); else if (left.length === 1 && !this.inIt.some((s) => s.team !== left[0])) this.finishRound(left); }
-  private finishRound(won: TeamId[]): void { this.endRound(won, BOX_POINTS.round); }
+  private finishRound(won: TeamId[]): void { this.endRound(won, won.length === 1 ? Math.round(BOX_POINTS.round / this.inIt.filter((s) => s.team === won[0]).length) : 0); }
   /** Time: whoever holds more of the square. */
   protected onTime(): void {
     const [a, b] = this.sidesOf(), n = (t: TeamId) => this.held[t] ?? 0;
-    if (n(a) === n(b)) for (const s of this.inIt) this.pay(s, BOX_POINTS.draw, 'Draw');
+    if (n(a) === n(b)) for (const t of this.sidesOf()) this.split(this.inIt.filter((s) => s.team === t), BOX_POINTS.draw, 'Draw');
     this.finishRound(n(a) === n(b) ? [] : [n(a) > n(b) ? a : b]);
   }
   /** First to more than half. */

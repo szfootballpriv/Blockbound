@@ -3,7 +3,7 @@ import type { ServerPlayer } from '../../server/GameServer';
 import type { Mob } from '../../server/mobs/Mob';
 import { TNT } from '../../world/blocks';
 import { TEAMS, TEAM_IDS, type TeamId } from '../games';
-import { MccMatch, packed, type Seat } from '../match';
+import { MccMatch, nth, packed, type Seat } from '../match';
 import type { Ground } from '../bots/legs';
 
 /** Where something lies on the map. `of`: the isle or part of the land it is on. */
@@ -35,6 +35,10 @@ export abstract class LastUp extends MccMatch {
   protected readonly outlive: number = 0;
   /** What is shared by those who are left at the end. */
   protected readonly lastPoints: number = 0;
+  /** What the first side, the second and so on have to share, by how long they lasted. */
+  protected readonly placing: readonly number[] = [];
+  private placed_ = new Set<TeamId>();
+  private award(t: TeamId, pts: number, place: number): void { if (this.placed_.has(t)) return; this.placed_.add(t); if (pts) this.split(this.inIt.filter((s) => s.team === t && !s.quit), pts, `${nth(place)} place`); }
   protected abstract loot(tier: number, chest: LootChest, r: () => number): ItemStack[];
 
   protected order(): TeamId[] { return TEAM_IDS.slice(0, this.mode.teams); }
@@ -44,7 +48,7 @@ export abstract class LastUp extends MccMatch {
     this.chestAt.clear();
     for (const c of this.chests) { this.chestAt.add(packed(c.x, c.y, c.z)); this.fill(c); }
     this.ring = undefined;
-    this.goingFor.clear();
+    this.goingFor.clear(); this.placed_.clear();
   }
   protected fill(c: LootChest): void {
     const box = this.server.blockEntities.chestAt(c.x, c.y, c.z);
@@ -89,11 +93,18 @@ export abstract class LastUp extends MccMatch {
   protected override spill(_s: Seat, p: ServerPlayer): void { this.scatter(p); }
   protected override onOut(): void {
     const left = this.sidesUp();
+    for (const t of new Set(this.inIt.map((s) => s.team))) if (!left.includes(t)) this.award(t, this.placing[left.length] ?? 0, left.length + 1);
     if (left.length > 1) return;
+    for (const t of left) this.award(t, this.placing[0] ?? 0, 1);
     if (this.lastPoints && left.length) this.split(this.inIt.filter((s) => s.up), this.lastPoints, 'Last one up');
     this.endRound(left, 0);
   }
-  protected onTime(): void { this.endRound(this.sidesUp(), 0); }
+  /** Nobody won it: those who are left share what their places are worth. */
+  protected onTime(): void {
+    const left = this.sidesUp(), all = left.reduce((n, _, i) => n + (this.placing[i] ?? 0), 0);
+    for (const t of left) this.award(t, Math.round(all / left.length), 1);
+    this.endRound(this.sidesUp(), 0);
+  }
 
   // --- What is put down goes off by itself -----------------------------------------------------
 
