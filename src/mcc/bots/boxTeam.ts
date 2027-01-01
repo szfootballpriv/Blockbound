@@ -69,11 +69,14 @@ export class BoxTeam {
     let c = covers.get(this.match.map);
     if (!c) {
       const [cx, , cz] = this.match.square[4], list: Cover[] = [];
-      covers.set(this.match.map, c = { list, look: findCover(this.match.server.world, cx, this.floor, cz, list) });
+      covers.set(this.match.map, c = { list, look: findCover(this.match.server.world, cx, this.floor, cz, list, this.wide, this.long) });
     }
     while (c.look) { if (c.look.next().done) c.look = null; if (!all) return; }
   }
   private get floor(): number { return this.match.marks('line')[0].y; }
+  /** From the middle to the side, and to the glass of one's own room. */
+  get wide(): number { const z = this.match.zones('build')[0]; return (z.x1 - z.x0) / 2; }
+  get long(): number { const z = this.match.zones('build')[0]; return (z.z1 - z.z0) / 2 + 1; }
 
   // --- Thinking it over --------------------------------------------------------------------
 
@@ -188,12 +191,15 @@ export class BoxTeam {
       const p = this.body(s);
       if (!p || !this.covers.length) return null;
       const here = this.from(p.x, p.z), kit = s.kit, i = this.mates().indexOf(s);
+      // (All of it for an arena of 15 by 20; in a longer one farther apart.)
+      const k = this.long / 20, kx = this.wide / 15;
       let z = { scrapper: 6.5, flanker: 6.5, gadgeteer: 7.5, healer: 10.5, sharpshooter: 10 }[kit as string] ?? 8, x = 0, loose = 1;
       if (this.opening === 'forward' && this.call === 'poke') z -= 1.5;
       if (this.opening === 'split' && this.call === 'poke') x = (i % 2 ? -1 : 1) * 7;
       if (this.call === 'gather') { z = 5.5; x = this.side * 5; loose = 1.6; }
       if (this.call === 'hold') { z = 12; x = here.x * 0.5; loose = 1.3; }
       if (kit === 'flanker' && this.call === 'poke') x = this.side * 11;
+      z *= k; x *= kx;
       const others = [...this.posts].filter(([o, q]) => o !== s && o.up && q.until > now).map(([, q]) => q.cover);
       let least = Infinity;
       for (const c of this.covers) {
@@ -207,11 +213,11 @@ export class BoxTeam {
     return { x: at(cover!.x, cx), y: this.floor + cover!.y, z: at(cover!.z, cz), px: at(cover!.px, cx), pz: at(cover!.pz, cz) };
   }
   /** Where to look for those nobody has seen for a while: behind the cover on their half. */
-  haunt(): { x: number; z: number } {
+  haunt(): { x: number; z: number; y?: number } {
     const known = this.spotted(160);
-    if (known.length && Math.random() < 0.7) { const f = known[Math.floor(Math.random() * known.length)]; return { x: f.x, z: f.z }; }
+    if (known.length && Math.random() < 0.7) { const f = known[Math.floor(Math.random() * known.length)]; return { x: f.x, z: f.z, y: f.y }; }
     const all = this.covers, c = all[Math.floor(Math.random() * all.length)];
-    return c ? this.at(-c.x, -c.z) : this.at(0, -8);
+    return c ? { ...this.at(-c.x, -c.z), y: this.floor + c.y } : this.at(0, -8);
   }
   /** The way round: along the wall, past the middle, and at them from the side. */
   get flank(): 1 | -1 { return this.side < 0 ? -1 : 1; }

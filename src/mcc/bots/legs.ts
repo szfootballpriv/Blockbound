@@ -81,7 +81,7 @@ export class Legs {
     }
     // Not a step further for a long while: think anew, and not of the same way.
     if (Math.hypot(p.x - this.wasAt.x, p.z - this.wasAt.z) + Math.abs(p.y - this.wasAt.y) > 0.8) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
-    else if (now - this.wasAt.tick > 70) { this.ban(); this.wasAt.tick = now; this.path = []; }
+    else if (now - this.wasAt.tick > (this.bounds ? 32 : 70)) { this.ban(); this.wasAt.tick = now; this.path = []; }
     const here = this.ground.under(p.x, p.y, p.z);
     if (!here) { // on the very rim of something: towards the middle of whatever is next
       const n = this.path[this.at] ?? { x: Math.floor(p.x), z: Math.floor(p.z) };
@@ -99,6 +99,8 @@ export class Legs {
     let k = this.find(here);
     // In the middle of a run-up: that is part of the way, wherever it leads back to.
     if (this.run && this.path[this.run.at] && moved <= 1.5) k = this.run.at - 1;
+    // Past the place to jump from without having jumped, as there is ground beyond it too: back for a run at it, or that is no jump for it.
+    else if (this.bounds && k >= 0 && moved <= 1.5 && this.at > 1 && k === this.at - 2 && this.path[this.at]?.how === 'jump') { k = this.at - 1; if (!this.again(me, this.path[k], this.path[this.at])) return 'going'; }
     if (!this.path.length || k < 0 || moved > 1.5 || (k >= this.path.length - 1 && now - this.planned > 8)) {
       if (now - this.planned < 4 && this.planned >= 0) { i.forward = 0; return 'going'; }
       const r = findWay(this.ground, here, to, { ...o, banned: this.banned }, near);
@@ -139,7 +141,14 @@ export class Legs {
     for (let k = Math.min(this.path.length - 1, this.at + 8); k >= Math.max(0, this.at - 1); k--) { const s = this.path[k]; if (s.how === 'walk' && Math.abs(s.x - here.x) <= 1 && Math.abs(s.z - here.z) <= 1 && Math.abs(s.h - here.h) < 0.6) return Math.max(0, k - 1); }
     return -1;
   }
-  private ban(): void { const a = this.path[this.at - 1], b = this.path[this.at]; if (a && b) { this.banned.add(wayKey(a, b)); this.banAt = this.banned.size === 1 ? this.wasAt.tick : this.banAt; } }
+  private ban(): void {
+    const a = this.path[this.at - 1], b = this.path[this.at];
+    if (!a || !b) return;
+    if (!this.banned.size) this.banAt = this.wasAt.tick;
+    this.banned.add(wayKey(a, b));
+    // A jump that does not work out from here does not from right beside it either.
+    if (b.how === 'jump' && this.bounds) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const s of this.ground.spots(a.x + dx, a.z + dz)) if (Math.abs(s.h - a.h) < 0.6) for (const e of this.ground.ways(s).edges) if (e.how === 'jump' && Math.hypot(e.to.x - b.x, e.to.z - b.z) < 1.6 && Math.abs(e.to.h - b.h) < 1.1) this.banned.add(wayKey(s, e.to));
+  }
   private nextInAir(p: PhysicsState): { x: number; y: number; z: number } | null {
     const n = this.path[this.at];
     return n && Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z) < 6 ? { x: n.x + 0.5, y: n.h, z: n.z + 0.5 } : null;
@@ -265,7 +274,7 @@ export class Legs {
       const rx = this.run.x - p.x, rz = this.run.z - p.z, r = Math.hypot(rx, rz), n = me.ticks - this.run.since;
       if (!(r < 1 && this.rehearse(me, t, to, from.h))) {
         // It does not work out from anywhere here: another way.
-        if (n > 34) { this.ban(); this.path = []; this.run = null; return; }
+        if (n > (this.bounds ? 26 : 34)) { this.ban(); this.path = []; this.run = null; return; }
         if (r < 0.12) { const k = n % 2 ? 0.16 : -0.1; this.run.x -= ux * k; this.run.z -= uz * k; }
         const back = (rx * ux + rz * uz) < 0;
         this.turn(me, back ? Math.atan2(rx, rz) : Math.atan2(-rx, -rz), 1.2);
@@ -292,14 +301,21 @@ export class Legs {
     }
     // A run-up along the line to it. One more step and there is nothing under the feet: back, and once more.
     if (last || p.horizontalCollision) {
-      this.tried.set(this.tryFor, ++this.tries);
-      if (this.tries > (this.bounds ? 2 : 4)) { this.ban(); this.path = []; this.tries = 0; this.tried.delete(this.tryFor); return; }
-      this.run = { ...this.runUp(from, ux, uz, this.tries), since: me.ticks, at: this.at };
+      if (!this.again(me, from, to)) return;
       // Holding on to the edge meanwhile.
       this.turn(me, yaw0, 1.2); me.input.forward = -1; me.input.sneak = true; this.hold = me.ticks + 3;
       return;
     }
     this.steer(me, t.x, t.z, true);
+  }
+  /** Back for another run at a jump. False: it has had its tries. */
+  private again(me: BotClient, from: Step, to: Step): boolean {
+    const t = this.aim(to), dx = t.x - from.x - 0.5, dz = t.z - from.z - 0.5, d = Math.hypot(dx, dz), key = wayKey(from, to);
+    if (key !== this.tryFor) { this.tryFor = key; this.tries = this.tried.get(key) ?? 0; }
+    this.tried.set(key, ++this.tries);
+    if (this.tries > (this.bounds ? 2 : 4)) { this.ban(); this.path = []; this.run = null; this.tries = 0; this.tried.delete(key); return false; }
+    this.run = { ...this.runUp(from, dx / d, dz / d, this.tries), since: me.ticks, at: this.at };
+    return true;
   }
   /** Not over the edge with whatever speed is left: hold on to it. */
   private cling(me: BotClient): void {

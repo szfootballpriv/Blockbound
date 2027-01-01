@@ -179,7 +179,9 @@ describe('Battle Box', () => {
     expect(posts, told).toBeGreaterThan(rounds.length * 4.5);
     for (const c of ['poke', 'push']) expect(calls.has(c), told).toBe(true);
     expect(sum((o) => o.shots + o.bolts), told).toBeGreaterThan(8);
-    expect(sum((o) => o.healsThrown + o.potionsThrown + o.drinks), told).toBeGreaterThan(0.6);
+    // (Four of a side share five kits: now and then nobody is the healer, and then hardly anybody heals.)
+    const healers = m.inIt.filter((s) => s.kit === 'healer').length;
+    expect(sum((o) => o.healsThrown + o.potionsThrown + o.drinks), `${told}, ${healers} healers`).toBeGreaterThanOrEqual(0.6 * healers);
     // Nobody stands about when the others are out.
     expect(longest, told).toBeLessThan(20 * 20);
   }, 120_000);

@@ -8,6 +8,7 @@ import type { BattleBox } from '../games/battleBox';
 import { TEAMS, type BoxKit } from '../games';
 import type { Seat } from '../match';
 import { BoxTeam, type Member } from './boxTeam';
+import { DeepNav } from './deepNav';
 import { aimInto, slotWith } from './hands';
 
 /** How well a level plays with others: listens to its side, thinks of what its kit is for, goes back when hurt (at how much health), and gets on with the wool. */
@@ -30,6 +31,7 @@ export class BoxBrain implements Player {
   constructor(private match: BattleBox, private seat: Seat, level: BotLevel) {
     this.fighter = new Brain({ world: match.server.world }, SKILLS[level]);
     this.wits = SENSE[level];
+    this.fighter.nav = new DeepNav(match.arena);
     this.team = BoxTeam.of(match, seat.team);
     this.fighter.haunt = () => this.team.haunt();
     this.as = { seat, me: null as never, fighter: this.fighter, listens: true };
@@ -84,8 +86,8 @@ export class BoxBrain implements Player {
   private round(me: BotClient, near: number): boolean {
     const t = this.team, p = me.physics, now = this.match.played, here = t.from(p.x, p.z);
     if (this.flankSince < 0) this.flankSince = now;
-    if (near < 4.5 || here.z < -5 || now - this.flankSince > 140) { this.flanked = true; return false; }
-    const to = here.z > 3 && Math.abs(here.x) < 9.5 ? t.at(t.flank * 12.5, 4) : t.at(t.flank * 12.5, -7), n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, to.x, p.y, to.z);
+    if (near < 4.5 || here.z < -5 || now - this.flankSince > 180) { this.flanked = true; return false; }
+    const wide = t.wide * 0.83, to = here.z > 3 && Math.abs(here.x) < wide - 3 ? t.at(t.flank * wide, 4) : t.at(t.flank * wide, -t.long * 0.35), n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, to.x, p.y, to.z);
     if (Math.hypot(to.x - p.x, to.z - p.z) < 1.5) { this.flanked = here.z < 0; if (this.flanked) return false; }
     this.fighter.known(me);
     this.walkOn(me, n.x, n.z);

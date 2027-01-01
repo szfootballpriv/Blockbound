@@ -14,6 +14,8 @@ const WITS: Record<BotLevel, { late: number; think: number; reach: number; blund
 };
 /** One hears somebody run this close, seen or not (Java's steps carry sixteen blocks). */
 const EARSHOT = 10;
+/** When a runner is so safe that it may stand still: this many steps of the hunter away to begin with, off again when it gets to so many, and not again for so many ticks. */
+export const REST = { far: 38, near: 28, again: 200 };
 interface Known { x: number; y: number; z: number; tick: number }
 
 /**
@@ -38,7 +40,7 @@ export class TagBrain implements Player {
     this.legs = new Legs(this.ground, FEET[level].slips); this.legs.bounds = WITS[level].bounds;
     this.o = { drop: 12, most: 2500 };
   }
-  renewed(): void { this.legs.reset(); this.goal = null; this.known.clear(); this.trail.clear(); this.been.clear(); this.thought = -99; }
+  renewed(): void { this.legs.reset(); this.goal = null; this.known.clear(); this.trail.clear(); this.been.clear(); this.thought = -99; this.rest = 0; this.centre = null; }
 
   play(me: BotClient): void {
     const m = this.match, now = `${m.round}${m.phase}${m.choosing}`;
@@ -158,6 +160,9 @@ export class TagBrain implements Player {
   private been = new Map<number, number>();
   private since = 0;
   private chased = false;
+  private centre: { x: number; z: number } | null = null;
+  /** Standing and watching until then. */
+  private rest = 0;
   /** The places it gets to before the hunter does. */
   private safe: Far | null = null;
   private static part(s: { x: number; z: number }): number { return Math.floor(s.x / 7) * 4096 + Math.floor(s.z / 7); }
@@ -177,10 +182,13 @@ export class TagBrain implements Player {
     if (m.phase === 'play' && age > 40) { const s = slotWith(me, 'ender_eye'); if (s >= 0 && me.coolingDown('blockbound:ender_eye') <= 0 && me.ticks % 7 === 0) { me.selectSlot(s); me.input.press('use'); } }
     const from = k && age < 160 ? this.spotOf(k) : null, theirs = from && here ? m.fieldOf(from, me.ticks) : null;
     const near = theirs && here && age < 60 ? Math.min(60, theirs.of(here)) : 60, chased = near < w.wary + (this.chased ? 3 : 0);
+    // Really safe (one knows where the hunter is, that is a long way off, and there are ways on from here): one may stand and watch for a while.
+    if (this.rest > me.ticks && here && !chased && near >= REST.near && dist > 14 && age < 40) { if (k) this.look(me, k.x, k.y + 1.2, k.z); if (me.physics.onGround && Math.hypot(p.vx, p.vz) > 0.05) this.legs.go(me, { x: here.x + 0.5, y: here.h, z: here.z + 0.5 }, this.o, 0.4); return; }
     const left = this.goal ? Math.hypot(this.goal.x + 0.5 - p.x, this.goal.z + 0.5 - p.z) + Math.abs(this.goal.h - p.y) * 0.5 : 0;
     if (here && (chased ? !this.goal || !this.chased || left < 1.5 || me.ticks - this.thought >= w.think : !this.goal || left < 2.4 || me.ticks - this.since > 140)) {
       this.thought = me.ticks;
       const to = chased && from && theirs ? this.away(me, here, theirs, from, near) : this.lap(me, here, theirs, k ? age : 0);
+      if (m.phase === 'play' && !chased && left < 2.4 && this.goal && me.ticks > this.rest + REST.again && age < 40 && near >= REST.far && dist > 18 && this.ground.room(here) > 0.55 && Math.random() < 0.35) { this.rest = me.ticks + 20 + Math.random() * 50; }
       if (to !== this.goal) this.since = me.ticks;
       this.goal = to; this.chased = chased;
     }
@@ -191,6 +199,8 @@ export class TagBrain implements Player {
   }
   /** In a corner one is caught: how little room there is to run on from a place, 0 to 1. */
   private cornered(s: Spot): number { return Math.max(0, 0.62 - this.ground.room(s)) * 1.6; }
+  /** Out in a corner of the whole arena: there are only half as many ways to run from there. */
+  private outer(s: Spot): number { const c = this.centre ??= this.match.marks('centre').find((o) => o.of === this.match.arenaOf(this.seat))!; return Math.max(0, Math.min(Math.abs(s.x + 0.5 - c.x), Math.abs(s.z + 0.5 - c.z)) - 17) * 0.35; }
   private mates(): { x: number; z: number }[] { const m = this.match; return m.runners(this.seat.team).filter((s) => s !== this.seat && s.up).flatMap((s) => { const b = m.body(s); return b ? [{ x: b.x, z: b.z }] : []; }); }
 
   /** The next stretch of a lap: somewhere it has not been for a while, where the hunter is not. */
@@ -205,7 +215,7 @@ export class TagBrain implements Player {
       const h = theirs ? Math.min(60, theirs.of(s)) : Math.hypot(s.x + 0.5 - den.x, s.z + 0.5 - den.z) * 1.1, dx = s.x + 0.5 - p.x, dz = s.z + 0.5 - p.z, d = Math.hypot(dx, dz) || 1;
       let c = Math.min(h, 34) * 0.35 * sure - Math.max(0, 5 - (h - far)) * 0.8 * sure;
       c += Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 70;
-      c += (dx * p.vx + dz * p.vz) / d / v * 1.6 - this.cornered(s) * 6 + Math.min(far, 22) * 0.12 + Math.min(s.h - this.ground.low, 16) * 0.16;
+      c += (dx * p.vx + dz * p.vz) / d / v * 1.6 - this.cornered(s) * 6 - this.outer(s) + Math.min(far, 22) * 0.12 + Math.min(s.h - this.ground.low, 16) * 0.16;
       for (const o of mates) c -= Math.max(0, 11 - Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5)) * 0.4;
       c += Math.random() * (3 + w.blunder * 0.5);
       if (c > most) { most = c; best = s; }
@@ -222,7 +232,7 @@ export class TagBrain implements Player {
     let best: Spot | null = null, most = -Infinity;
     const value = (s: Spot, far: number) => {
       const h = Math.min(70, theirs.of(s)), lead = h - far, dx = s.x + 0.5 - p.x, dz = s.z + 0.5 - p.z, d = Math.hypot(dx, dz) || 1, fx = from.x + 0.5 - p.x, fz = from.z + 0.5 - p.z, f = Math.hypot(fx, fz) || 1;
-      return Math.min(lead, 13) * 1.4 + Math.min(h, 45) * 0.45 - this.cornered(s) * 15 + Math.min(far, 30) * 0.12 - Math.max(0, 6 - far) * 1.5 - (dx * fx + dz * fz) / d / f * 1.5 + Math.random() * w.blunder;
+      return Math.min(lead, 13) * 1.4 + Math.min(h, 45) * 0.45 - this.cornered(s) * 15 - this.outer(s) + Math.min(far, 30) * 0.12 - Math.max(0, 6 - far) * 1.5 - (dx * fx + dz * fz) / d / f * 1.5 + Math.random() * w.blunder;
     };
     for (const spot of mine.spots) if (spot.kind === 'floor') { const v = value(spot, mine.of(spot)); if (v > most) { most = v; best = spot; } }
     // Where it was going anyway, unless there is something clearly better.

@@ -69,13 +69,16 @@ describe('Parkour Tag', () => {
     expect(a.ask({ do: 'play', choice: g.choice({ game: 'parkour_tag', mode: '4v4', map, rounds: 4, level: 'normal' }) })).toBeNull();
     g.run(3);
     const m = g.match() as ParkourTag, me = m.seat('a')!, at = new Map<Seat, { x: number; y: number; z: number; since: number }>();
-    let ticks = 0, still = 0, corner = 0, worst = 0, rounds = 0, was = '';
+    let ticks = 0, still = 0, corner = 0, worst = 0, rested = 0, rounds = 0, was = '';
     g.run(20 * 60 * 6, () => {
       if (m.phase === 'play' && was !== 'play') { rounds++; expect(m.hunters.get(me.team)?.bot, `round ${m.round}`).toBe(true); expect(m.hunters.get(m.other(me.team))?.bot).toBe(true); at.clear(); }
       was = m.phase;
       if (m.phase === 'play') for (const s of m.inIt) {
         const p = m.body(s); if (!p || !s.up || !s.bot || m.isHunter(s)) continue;
         const [c] = m.marks('centre').filter((q) => q.of === m.arenaOf(s)), l = at.get(s);
+        // (The user, 1 Jan: "standing is okay if they're safe there, really safe": a hunter who has at least so far to go.)
+        const h = m.body(m.against(s)[0]), from = h && m.arena.under(h.x, h.y, h.z), here = m.arena.under(p.x, p.y, p.z), safe = !!from && !!here && m.fieldOf(from, m.played).of(here) >= 22;
+        if (safe && l && m.played - l.since > 30) { rested++; l.since = Math.max(l.since, m.played - 31); }
         if (!l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 1.5) at.set(s, { x: p.x, y: p.y, z: p.z, since: m.played }); else { worst = Math.max(worst, m.played - l.since); if (m.played - l.since > 30) still++; }
         // (The outer third, both ways: of thirteen that was nine, of thirty it is twenty-one.)
         ticks++; if (Math.abs(p.x - c.x) > 21 && Math.abs(p.z - c.z) > 21) corner++;
@@ -84,7 +87,8 @@ describe('Parkour Tag', () => {
     });
     expect(rounds).toBe(4);
     // It was 20 seconds at a time, and more than half of the round in the corners.
-    expect(worst / 20, 'longest stand').toBeLessThan(8);
+    expect(worst / 20, 'longest stand where it is not safe').toBeLessThan(8);
+    expect(rested / ticks, 'standing where it is safe').toBeLessThan(0.15);
     expect(still / ticks, 'standing about').toBeLessThan(0.12);
     expect(corner / ticks, 'in corners').toBeLessThan(0.15);
   }, 120_000);

@@ -101,11 +101,12 @@ export class Brain implements Player {
   senses: Senses;
   private minds = new Map<number, Senses>();
   private nextPick = 0;
-  readonly nav: Navigator;
+  /** How it finds its way; an arena with several floors brings its own. */
+  nav: Navigator;
   /** What its side wants of it (null: it is on its own). */
   orders: Orders | null = null;
   /** Where it goes to look for somebody it has lost, one place after the other. */
-  haunt: (() => { x: number; z: number }) | null = null;
+  haunt: (() => { x: number; z: number; y?: number }) | null = null;
   /** Where it is looking, and the drift of an unsteady hand. */
   private drift = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, until: 0 };
   private side = 1;
@@ -442,8 +443,8 @@ export class Brain implements Player {
     const look = 0.7 + speed * 4;
     let heading: number | null = null, hop = false, spare: number | null = null;
     for (const off of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.7, -1.7, 2.3, -2.3]) {
-      const a = want + off * this.side, ux = -Math.sin(a), uz = -Math.cos(a);
-      const near = bodyFooting(this.world, p.x + ux * 0.55, p.y, p.z + uz * 0.55), far = bodyFooting(this.world, p.x + ux * look, p.y, p.z + uz * look);
+      const a = want + off * this.side, ux = -Math.sin(a), uz = -Math.cos(a), falls = this.nav.falls,
+              near = bodyFooting(this.world, p.x + ux * 0.55, p.y, p.z + uz * 0.55, falls), far = bodyFooting(this.world, p.x + ux * look, p.y, p.z + uz * look, falls);
       const ok = (f: string) => f === 'free' || f === 'step';
       if (ok(near) && (ok(far) || (far === 'wall' && Math.abs(off) > 0.5))) { heading = a; hop = near === 'step' || (far === 'step' && speed > 0.15); break; }
       if (spare === null && ok(near)) { spare = a; }
@@ -531,12 +532,12 @@ export class Brain implements Player {
     const p = me.physics;
     if (this.doing !== 'search') { this.doing = 'search'; this.habits.searches++; }
     // To where it was last seen; from there, from place to place.
-    let to = b && b.stale < 200 && !(Math.hypot(b.x - p.x, b.z - p.z) < 2.5 && !b.inView) ? { x: b.x, z: b.z } : this.searchAt;
+    let to = b && b.stale < 200 && !(Math.hypot(b.x - p.x, b.z - p.z) < 2.5 && !b.inView) ? { x: b.x, z: b.z, y: b.y } : this.searchAt;
     if (!to || Math.hypot(to.x - p.x, to.z - p.z) < 2) {
       const a = this.rand() * Math.PI * 2, r = 5 + this.rand() * 12;
       to = this.searchAt = this.haunt?.() ?? { x: Math.sin(a) * r, z: Math.cos(a) * r };
     }
-    const way = this.nav.toward(me.ticks, p.x, p.y, p.z, to.x, b?.y ?? p.y, to.z);
+    const way = this.nav.toward(me.ticks, p.x, p.y, p.z, to.x, (to as { y?: number }).y ?? b?.y ?? p.y, to.z);
     // Look about while walking.
     const sweep = Math.sin(me.ticks * 0.09) * 1.1;
     this.turn(me, Math.atan2(-(way.x - p.x), -(way.z - p.z)) + sweep, 0, true);

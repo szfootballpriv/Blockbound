@@ -6,17 +6,17 @@ import type { World } from '../world/World';
 const solid = (id: number) => !Number.isNaN(COLLISION[id * 6]);
 const burns = (id: number) => FLUID_KIND[id] === FLUID_LAVA || FIRE_AGE[id] >= 0 || id === CACTUS;
 
-/** What it would mean to stand in a column with the feet at `y`. */
+/** What it would mean to stand in a column with the feet at `y`. `falls`: how deep a drop is nothing to be afraid of. */
 export type Footing = 'free' | 'step' | 'wall' | 'drop' | 'harm' | 'web';
 
-export function footing(world: World, x: number, y: number, z: number): Footing {
+export function footing(world: World, x: number, y: number, z: number, falls = 3): Footing {
   const bx = Math.floor(x), by = Math.floor(y + 0.01), bz = Math.floor(z);
   const feet = world.getBlock(bx, by, bz), head = world.getBlock(bx, by + 1, bz);
   if (burns(feet) || burns(head)) return 'harm';
   if (feet === COBWEB || head === COBWEB) return 'web';
   if (solid(head)) return 'wall';
   if (solid(feet)) return solid(world.getBlock(bx, by + 2, bz)) ? 'wall' : 'step';
-  for (let d = 1; d <= 4; d++) {
+  for (let d = 1; d <= falls + 1; d++) {
     const below = world.getBlock(bx, by - d, bz);
     if (burns(below)) return 'harm';
     if (below !== AIR && solid(below)) return 'free';
@@ -25,12 +25,12 @@ export function footing(world: World, x: number, y: number, z: number): Footing 
 }
 
 /** The worst footing for a body at a place: its middle and corners. */
-export function bodyFooting(world: World, x: number, y: number, z: number): Footing {
+export function bodyFooting(world: World, x: number, y: number, z: number, falls = 3): Footing {
   const h = PLAYER_WIDTH / 2;
   let worst: Footing = 'free';
   const rank: Record<Footing, number> = { free: 0, step: 1, wall: 2, web: 3, drop: 4, harm: 5 };
   for (const [dx, dz] of [[0, 0], [-h, -h], [h, -h], [-h, h], [h, h]]) {
-    const f = footing(world, x + dx, y, z + dz);
+    const f = footing(world, x + dx, y, z + dz, falls);
     // A drop only counts under the middle: a corner over an edge still stands.
     if (f === 'drop' && (dx || dz)) continue;
     if (rank[f] > rank[worst]) worst = f;
@@ -39,17 +39,19 @@ export function bodyFooting(world: World, x: number, y: number, z: number): Foot
 }
 
 /** Can one simply run from here to there (hopping up single blocks)? */
-export function clearRun(world: World, x: number, y: number, z: number, tx: number, tz: number): boolean {
+export function clearRun(world: World, x: number, y: number, z: number, tx: number, tz: number): boolean { return runTo(world, x, y, z, tx, tz) !== null; }
+/** The same, and at which height that ends. */
+export function runTo(world: World, x: number, y: number, z: number, tx: number, tz: number, falls = 3): number | null {
   const d = Math.hypot(tx - x, tz - z), n = Math.ceil(d / 0.45);
   let h = y;
   for (let i = 1; i <= n; i++) {
-    const px = x + (tx - x) * i / n, pz = z + (tz - z) * i / n, f = bodyFooting(world, px, h, pz);
+    const px = x + (tx - x) * i / n, pz = z + (tz - z) * i / n, f = bodyFooting(world, px, h, pz, falls);
     if (f === 'step') h = Math.floor(h + 0.01) + 1;
-    else if (f !== 'free') return false;
+    else if (f !== 'free') return null;
     // Down again on the far side.
-    while (h > y - 3 && footing(world, px, h - 1, pz) === 'free' && !solid(world.getBlock(Math.floor(px), Math.floor(h - 0.99), Math.floor(pz)))) h--;
+    while (h > y - falls && footing(world, px, h - 1, pz, falls) === 'free' && !solid(world.getBlock(Math.floor(px), Math.floor(h - 0.99), Math.floor(pz)))) h--;
   }
-  return true;
+  return h;
 }
 
 /** Finds the way when there is something in it, and remembers it for a while. */
@@ -58,10 +60,12 @@ export class Navigator {
   private step = 0;
   private searched = -100;
   private goal = { x: 0, z: 0 };
+  /** How deep it goes down without a second thought. */
+  falls = 3;
   /** Searches made, for the performance tests. */
   searches = 0;
 
-  constructor(private world: World) {}
+  constructor(protected world: World) {}
 
   reset(): void { this.path = []; this.searched = -100; }
 

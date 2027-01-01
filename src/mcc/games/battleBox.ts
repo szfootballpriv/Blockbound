@@ -7,6 +7,9 @@ import { boxKit, boxKitShown, spread } from '../boxKits';
 import { MccMatch, dress, stack, type Seat } from '../match';
 import type { How, MatchViewM } from '../view';
 import { BoxBrain } from '../bots/boxBrain';
+import { FALLS } from '../bots/deepNav';
+import type { Ground } from '../bots/ground';
+import { BOX_LOW, BOX_TOP } from '../maps/boxArena';
 
 const woolIds = new Map<TeamId, number>(), colourOf = new Map<number, TeamId>();
 for (const t of TEAM_IDS) { const id = blockByName(`blockbound:${TEAMS[t].wool}`)!.id; woolIds.set(t, id); colourOf.set(id, t); }
@@ -32,6 +35,8 @@ export class BattleBox extends MccMatch {
   protected override get countTicks(): number { return this.round === 1 ? FIRST_PICK : PICK; }
   /** Nobody is held still: they walk about their room. */
   override get holds(): boolean { return false; }
+  /** The arena as bots see it: every floor of it, and the ways between them. */
+  get arena(): Ground { return this.groundOf(BOX_LOW, BOX_TOP, FALLS, false); }
   /** The nine places, as [x, y, z] in the world. */
   square: [number, number, number][] = [];
   private held: Record<string, number> = {};
