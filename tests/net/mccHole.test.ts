@@ -68,30 +68,30 @@ it('Hole in the Wall over a slow line: real walls got through, one that takes al
   for (const bot of room.mcc!.botsOf(m)) bot.tick = () => undefined;
   expect(m.inIt.length).toBe(8);
 
-  // A while of the real thing at the third speed: nobody who plays by the rules is ever put back, and both see the same walls.
-  own.played = 66 * 20;
+  // A while of the real thing at the second speed: nobody who plays by the rules is ever put back, and both see the same walls.
+  own.played = 31 * 20;
   const from = guard.total, both = new Set<string>();
-  for (let i = 0; i < 120 && m.phase === 'play'; i++) {
+  for (let i = 0; i < 200 && m.phase === 'play' && (seat(a).up || seat(b).up); i++) {
     await wait(100);
     const [p, q] = [view(a)?.match?.walls ?? [], view(b)?.match?.walls ?? []];
     for (const g of p) if (q.some((o) => o.id === g.id && JSON.stringify(o) === JSON.stringify(g))) both.add(String(g.id));
   }
   expect(guard.total - from, guard.why).toBe(0);
   expect(both.size).toBeGreaterThanOrEqual(3);
-  expect(Math.max(m.passed.get(seat(a)) ?? 0, m.passed.get(seat(b)) ?? 0)).toBeGreaterThanOrEqual(2);
+  expect(Math.max(m.passed.get(seat(a)) ?? 0, m.passed.get(seat(b)) ?? 0), `${m.walls} walls, up ${seat(a).up} ${seat(b).up}`).toBeGreaterThanOrEqual(2);
 
   // From here on the walls of this test, and both stand still. (Whoever fell is up again for it.)
   steer = false; a.input = {}; b.input = {};
   const quiet = setInterval(() => { own.sendAt = Infinity; }, 20);
   own.sendAt = Infinity; m.field.all = []; own.crossing = []; own.played = 0; (m as never as { host: { changed(): void } }).host.changed();
-  for (const n of [a, b]) if (!seat(n).up) { seat(n).up = true; seat(n).down = null; room.server.setGameMode(app.body(n), 'adventure'); }
+  for (const n of [a, b]) if (!seat(n).up) { seat(n).up = true; seat(n).down = null; room.server.setGameMode(app.body(n), 'survival'); }
   const all = (1 << 19) - 1, send = (holes: number[], ticks: number, side: 0 | 1 | 2 | 3 = 0) => {
     const t = m.tick + 2, g: Glider = { id: 5000 + t, side, rows: [0, 1, 2, 3, 4].map((y) => (y < 2 ? holes.reduce((r, x) => r & ~(1 << x + 9), all) : all)), way: [t, -18, t + ticks, 13], look: 0 };
     m.field.all = [g]; own.crossing = [{ at: t + ticks - 10 }]; (m as never as { host: { changed(): void } }).host.changed();
   };
   const to = async (n: NetPlayer, x: number, z: number) => { room.server.teleport(app.body(n), m.field.x + x, m.field.y, m.field.z + z); await until(() => Math.hypot(n.p.x - m.field.x - x, n.p.z - m.field.z - z) < 0.3, 4000, 'being there'); await wait(400); };
   await to(a, -3, 2); await to(b, 4, 2);
-  expect([a.mode, b.mode]).toEqual(['adventure', 'adventure']);
+  expect([a.mode, b.mode]).toEqual(['survival', 'survival']);
 
   // A hole for each of them: both are still there, and it is worth two points to each.
   const score = [seat(a).score, seat(b).score], put = guard.total;

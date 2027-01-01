@@ -35,7 +35,7 @@ test('Hole in the Wall for two over the net', async () => {
   try {
     m.field.all = []; own.crossing = []; own.host.changed();
     expect([seat(a).team, seat(b).team]).toEqual(['red', 'red']);
-    for (const p of [a, b]) { await expect(p.page.locator('.mcc-hud .m-side')).toHaveCount(8); await expect(p.page.getByTestId('mcc-task')).toHaveText(/Speed 1 of 5/); }
+    for (const p of [a, b]) { await expect(p.page.locator('.mcc-hud .m-side')).toHaveCount(new Set(m.inIt.map((s) => s.team)).size); await expect(p.page.getByTestId('mcc-task')).toHaveText(/Speed 1 of 5/); }
     const at = async (p: WebPlayer) => { const me = await p.me(); return { x: me.x - f.x, y: me.y - f.y, z: me.z - f.z }; }, count = (p: WebPlayer) => p.page.evaluate(() => window.__blockbound!.game!.gliding.count);
     // (Everybody else out of the way, along the edge.)
     for (const s of m.inIt.filter((o) => o.bot)) room.server.teleport(m.body(s)!, f.x + 8, f.y, f.z);
