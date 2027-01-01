@@ -98,9 +98,9 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   survival_games: {
     id: 'survival_games', name: 'Survival Games', icon: 'bow',
     about: 'Find gear on a large map and be the last one standing.',
-    rules: ['Everyone starts in a ring round the middle, with nothing.', 'Chests are in the middle, in the houses and out in the land.', 'Nobody can be hurt in the first 15 seconds.', 'Chests are filled again halfway. The border closes in until one is left.'],
-    modes: [{ id: 'solo', name: 'Solo', teams: 12, size: 1 }, { id: 'duos', name: 'Duos', teams: 6, size: 2 }],
-    maps: [{ id: 'crossroads', name: 'Crossroads', about: 'Forest, desert, snow and swamp around a ruined citadel.' }],
+    rules: ['Teams start all round the map with empty hands. Gear and food are in the chests. Nobody can be hurt for the first 25 seconds.', 'Enchanting tables can be used as often as you have lapis: levels never run out.', 'An airdrop comes down every 90 seconds under a white beam. Green: it has landed. It takes eight seconds to break open and is worth 180 points to the team.', '65 points for an elimination, 3 for everyone you outlive, and more for the team the longer it lasts.', 'The border closes in. After nine minutes everyone slowly loses hearts. The last team with somebody left wins.'],
+    modes: [{ id: 'duos', name: 'Duos', teams: 4, size: 2 }, { id: 'squads', name: 'Squads', teams: 2, size: 4 }, { id: 'solo', name: 'Solo', teams: 8, size: 1 }],
+    maps: [{ id: 'crossroads', name: 'Crossroads', about: 'Forest, desert, snow and swamp around a ruined citadel.' }, { id: 'harvest', name: 'Harvest', about: 'Autumn farmland: a village, a windmill, red barns and a maze of maize.' }, { id: 'downtown', name: 'Downtown', about: 'A city at dusk: towers, rooftops, a building site and a railway under the streets.' }, { id: 'frostpeak', name: 'Frostpeak', about: 'A snowy mountain with a ski village, an observatory on top and a mine through its heart.' }, { id: 'bonefield', name: 'Bonefield', about: 'An abandoned dinosaur park in the jungle, with giant bones and a smoking hill.' }],
     rounds: 1, roundChoices: [1, 2, 3],
   },
   hole_in_the_wall: {

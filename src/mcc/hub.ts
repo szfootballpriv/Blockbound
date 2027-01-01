@@ -78,6 +78,7 @@ export class MccHub implements WorldRules {
   clicked(p: ServerPlayer, x: number, y: number, z: number): boolean { const a = this.seatOf(p.id); return !!a?.[0].clicked?.(a[1], x, y, z); }
   used(p: ServerPlayer, item: string): boolean { const a = this.seatOf(p.id); return !!a?.[0].used?.(a[1], item); }
   placed(p: ServerPlayer, x: number, y: number, z: number, id: number): void { const a = this.seatOf(p.id); if (a) a[0].placed?.(a[1], x, y, z, id); }
+  broke(p: ServerPlayer, x: number, y: number, z: number, id: number): void { const a = this.seatOf(p.id); if (a) a[0].broke?.(a[1], x, y, z, id); }
   struckMob(p: ServerPlayer, m: Mob): boolean { const a = this.seatOf(p.id); return !!a?.[0].struckMob?.(a[1], m); }
   hatched(p: ServerPlayer, m: Mob): void { const a = this.seatOf(p.id); if (a) a[0].hatched?.(a[1], m); }
   mayBreak(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayBreak(x, y, z); }

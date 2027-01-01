@@ -15,15 +15,15 @@ import { aimInto, slotWith } from './hands';
 import { Legs, flood, type Far, type Ground, type Spot, type WayOptions } from './legs';
 
 /** How good a bot is at this: how often it thinks, how quickly it goes through a chest, how far it looks for a fight, and how sure of itself it bridges. */
-const WITS: Record<BotLevel, { think: number; grab: number; keen: number; quick: boolean; sees: number }> = {
+export const WITS: Record<BotLevel, { think: number; grab: number; keen: number; quick: boolean; sees: number }> = {
   easy: { think: 22, grab: 11, keen: 6, quick: false, sees: 22 }, normal: { think: 15, grab: 7, keen: 8, quick: false, sees: 30 },
   hard: { think: 11, grab: 5, keen: 10, quick: true, sees: 40 }, expert: { think: 8, grab: 3, keen: 12, quick: true, sees: 48 },
 };
-const bare = (s: ItemStack | null | undefined): string => s?.item.slice(11) ?? '';
+export const bare = (s: ItemStack | null | undefined): string => s?.item.slice(11) ?? '';
 
 /** What a thing is worth to have, to tell better from worse. */
-const armorOf = (s: ItemStack | null | undefined): number => { const a = s ? getItem(s.item)?.armor : undefined; return a ? a.defense * 2 + a.toughness + enchantLevel(s, 'protection') * 1.5 : 0; };
-const bladeOf = (s: ItemStack | null | undefined): number => { const t = s ? getItem(s.item)?.tool : undefined; return t && (t.kind === 'sword' || t.kind === 'axe') ? t.attackDamage * Math.min(t.attackSpeed, 2) + enchantLevel(s, 'sharpness') * 1.2 + (t.kind === 'sword' ? 0.5 : 0) : 0; };
+export const armorOf = (s: ItemStack | null | undefined): number => { const a = s ? getItem(s.item)?.armor : undefined; return a ? a.defense * 2 + a.toughness + enchantLevel(s, 'protection') * 1.5 : 0; };
+export const bladeOf = (s: ItemStack | null | undefined): number => { const t = s ? getItem(s.item)?.tool : undefined; return t && (t.kind === 'sword' || t.kind === 'axe') ? t.attackDamage * Math.min(t.attackSpeed, 2) + enchantLevel(s, 'sharpness') * 1.2 + (t.kind === 'sword' ? 0.5 : 0) : 0; };
 /** What one likes to have at hand, in this order: after the blade, the blocks and the bow. */
 const HANDY = [/^golden_apple$/, /^(crossbow)$/, /_(healing|regeneration|strength|swiftness)_potion$|^(healing|regeneration|strength|swiftness)_potion$/, /^ender_pearl$/, /^splash_/, /^creeper_spawn_egg$/, /^tnt$/, /^(cooked_beef|bread|golden_carrot|cooked_porkchop|baked_potato)$/, /^snowball$|^egg$/, /^cobweb$/, /^shield$/];
 
@@ -35,20 +35,20 @@ const HANDY = [/^golden_apple$/, /^(crossbow)$/, /_(healing|regeneration|strengt
 export class RaiderBrain implements Player {
   readonly fighter: Brain;
   readonly legs: Legs;
-  private readonly ground: Ground;
-  private readonly seen = new Set<string>();
-  private thought = -99;
-  private job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' } | null = null;
-  private since = 0;
+  protected readonly ground: Ground;
+  protected readonly seen = new Set<string>();
+  protected thought = -99;
+  protected job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' | 'crate' | 'table' } | null = null;
+  protected since = 0;
   /** Cells it may build in on its way, for the bridge it has in mind. */
-  private span: Set<string> | null = null;
-  private duel = -1;
-  private open: { chest: LootChest; next: number; since: number } | null = null;
-  private round = 0;
+  protected span: Set<string> | null = null;
+  protected duel = -1;
+  protected open: { chest: LootChest; next: number; since: number } | null = null;
+  protected round = 0;
   /** For the tests: chests searched, bridges begun. */
   opened = 0; bridges = 0;
 
-  constructor(private match: LastUp, private seat: Seat, private level: BotLevel, private o: { bridges: boolean; item?: () => string }) {
+  constructor(protected match: LastUp, protected seat: Seat, protected level: BotLevel, protected o: { bridges: boolean; item?: () => string }) {
     this.fighter = new Brain({ world: match.server.world }, SKILLS[level]);
     this.ground = match.land;
     this.legs = new Legs(this.ground, 0);
@@ -56,7 +56,7 @@ export class RaiderBrain implements Player {
   }
   noticed(id: number, e: PlayerEvent): void { this.fighter.noticed?.(id, e); }
   hurt(n: number): void { this.fighter.hurt?.(n); this.hurtAt = this.now; }
-  private hurtAt = -999; private now = 0;
+  protected hurtAt = -999; protected now = 0;
   renewed(): void { this.fighter.renewed?.(); this.legs.reset(); this.job = null; this.span = null; this.open = null; this.duel = -1; this.thought = -99; }
 
   play(me: BotClient): void {
@@ -86,7 +86,7 @@ export class RaiderBrain implements Player {
     }
     const to = j.kind === 'chest' ? { x: j.at.x + 0.5, y: j.at.h, z: j.at.z + 0.5 } : j.at, r = this.legs.go(me, to, this.ways(), j.kind === 'chest' ? 0.5 : 1.2);
     this.brink(me);
-    if (r === 'there' && j.kind === 'go') { this.job = null; this.thought = -99; }
+    if (r === 'there' && j.kind === 'go') { this.job = null; this.thought = -99; this.arrived(me, j.why); }
     // No way on, several times from the same place: something else, and not that again for a while.
     if (r === 'stuck') {
       const p = me.physics;
@@ -94,22 +94,24 @@ export class RaiderBrain implements Player {
       if (++this.fails > 7) { this.fails = 0; if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); else this.shun = { x: j.at.x, z: j.at.z, till: me.ticks + 200 }; this.job = null; this.span = null; }
     }
   }
-  private fails = 0;
-  private failAt = { x: 0, z: 0 };
-  private shun = { x: 0, z: 0, till: 0 };
+  /** It has got to where it wanted to go. */
+  protected arrived(_me: BotClient, _why: string): void { /* that was all */ }
+  protected fails = 0;
+  protected failAt = { x: 0, z: 0 };
+  protected shun = { x: 0, z: 0, till: 0 };
 
-  private ways(): WayOptions {
+  protected ways(): WayOptions {
     const s = this.span, edge = this.match.halfAt(60) + 1;
     return { drop: 3, most: 2000, ...(s ? { toll: 1.1, build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z }) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
   }
-  private outNow = 0;
-  private look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
-  private reach(me: BotClient, c: { x: number; y: number; z: number }): number { return Math.hypot(c.x + 0.5 - me.physics.x, c.y + 0.5 - me.eyeY, c.z + 0.5 - me.physics.z); }
+  protected outNow = 0;
+  protected look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
+  protected reach(me: BotClient, c: { x: number; y: number; z: number }): number { return Math.hypot(c.x + 0.5 - me.physics.x, c.y + 0.5 - me.eyeY, c.z + 0.5 - me.physics.z); }
 
   // --- Others -------------------------------------------------------------------------------
 
   /** The nearest of the others it can see, or hears. */
-  private near(me: BotClient): { r: Rival; d: number; sees: boolean } | null {
+  protected near(me: BotClient): { r: Rival; d: number; sees: boolean } | null {
     const p = me.physics, w = WITS[this.level];
     if (me.ticks < this.lookAgain && this.last) { const r = me.rivals.get(this.last.r.id); return r && me.isFoe(r.id) ? { r, d: Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z), sees: this.last.sees } : null; }
     this.lookAgain = me.ticks + 4;
@@ -122,10 +124,10 @@ export class RaiderBrain implements Player {
     }
     return this.last = best;
   }
-  private last: { r: Rival; d: number; sees: boolean } | null = null;
-  private lookAgain = 0;
+  protected last: { r: Rival; d: number; sees: boolean } | null = null;
+  protected lookAgain = 0;
 
-  private fights(me: BotClient, foe: { r: Rival; d: number; sees: boolean } | null): boolean {
+  protected fights(me: BotClient, foe: { r: Rival; d: number; sees: boolean } | null): boolean {
     const w = WITS[this.level], p = me.physics, now = me.ticks;
     if (!foe) { return this.duel > now && now - this.hurtAt < 30 ? (this.fight(me), true) : false; }
     const flat = Math.hypot(foe.r.x - p.x, foe.r.z - p.z), level = Math.abs(foe.r.y - p.y) < 3.2, struck = now - this.hurtAt < 40;
@@ -140,7 +142,7 @@ export class RaiderBrain implements Player {
     return false;
   }
   /** Walking somewhere: no step into nothing, whatever the way says. */
-  private brink(me: BotClient): void {
+  protected brink(me: BotClient): void {
     const p = me.physics, i = me.input;
     // (On to a ladder that leads down it does go over the edge, and down to ground that is right there.)
     const n = this.legs.ahead;
@@ -150,15 +152,15 @@ export class RaiderBrain implements Player {
     i.sneak = true; i.sprint = false;
     if (++this.held > 12) { this.held = 0; this.legs.reset(); i.forward = i.strafe = 0; }
   }
-  private held = 0;
+  protected held = 0;
   /** Is there nothing under where it is going? A quick look, before a careful one. */
-  private edge(me: BotClient): boolean {
+  protected edge(me: BotClient): boolean {
     const p = me.physics, i = me.input, w = this.match.server.world, sin = Math.sin(me.yaw), cos = Math.cos(me.yaw), dx = -sin * i.forward - cos * i.strafe, dz = -cos * i.forward + sin * i.strafe, l = Math.hypot(dx, dz) || 1;
     for (const k of [0, 0.7, 1.4]) { const x = Math.floor(p.x + dx / l * k + p.vx * 2), z = Math.floor(p.z + dz / l * k + p.vz * 2), y = Math.floor(p.y - 0.01); if (w.getBlock(x, y, z) === AIR && w.getBlock(x, y - 1, z) === AIR && w.getBlock(x, y - 2, z) === AIR && w.getBlock(x, y + 1, z) === AIR) return true; }
     return false;
   }
   /** The fight itself, with an eye on the edge: a step or a jump that would end in the void is not made. */
-  private fight(me: BotClient): void {
+  protected fight(me: BotClient): void {
     this.fighter.play(me);
     const p = me.physics, i = me.input;
     if (!this.edge(me)) return;
@@ -176,7 +178,7 @@ export class RaiderBrain implements Player {
     if (this.lands(me, i.forward, 0, false)) i.strafe = 0; else if (this.lands(me, 0, -i.strafe, false)) { i.forward = 0; i.strafe = -i.strafe; } else i.forward = i.strafe = 0;
   }
   /** Keep on like this for a little, and there is still ground under the feet, or not far below. */
-  private lands(me: BotClient, forward: number, strafe: number, jump: boolean): boolean {
+  protected lands(me: BotClient, forward: number, strafe: number, jump: boolean): boolean {
     const s: PhysicsState = { ...me.physics }, w = this.match.server.world;
     for (let n = 0; n < (jump || !s.onGround ? 26 : 7); n++) {
       tickPhysics(s, { forward: n < 14 ? forward : 0, strafe: n < 14 ? strafe : 0, jump: jump && n === 0, descend: false, sneak: false, sprint: me.input.sprint, sprintOn: me.input.sprint, yaw: me.yaw, speed: me.stats.speed ?? 1 }, w);
@@ -187,7 +189,7 @@ export class RaiderBrain implements Player {
     return false;
   }
   /** The nearest ground one could still come down on. */
-  private shore(me: BotClient): { x: number; z: number } | null {
+  protected shore(me: BotClient): { x: number; z: number } | null {
     const p = me.physics;
     let best: { x: number; z: number } | null = null, least = 4.5;
     for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) for (const s of this.ground.spots(Math.floor(p.x) + dx, Math.floor(p.z) + dz)) {
@@ -196,17 +198,17 @@ export class RaiderBrain implements Player {
     }
     return best;
   }
-  private stop(me: BotClient): void { this.legs.reset(); me.input.releaseAll(); }
-  private shots(me: BotClient): boolean { const s = me.inventory.slots; return (s.some((o) => /arrow$/.test(bare(o))) && (slotWith(me, 'bow') >= 0 || slotWith(me, 'crossbow') >= 0)) || slotWith(me, 'snowball') >= 0; }
-  private canGet(me: BotClient, r: Rival): boolean {
+  protected stop(me: BotClient): void { this.legs.reset(); me.input.releaseAll(); }
+  protected shots(me: BotClient): boolean { const s = me.inventory.slots; return (s.some((o) => /arrow$/.test(bare(o))) && (slotWith(me, 'bow') >= 0 || slotWith(me, 'crossbow') >= 0)) || slotWith(me, 'snowball') >= 0; }
+  protected canGet(me: BotClient, r: Rival): boolean {
     const p = me.physics, a = this.ground.under(p.x, p.y, p.z), b = this.ground.under(r.x, r.y, r.z);
     if (!a || !b) return !!a && Math.hypot(r.x - p.x, r.z - p.z) < 5;
     return flood(this.ground, a, Math.hypot(r.x - p.x, r.z - p.z) * 1.6 + 5, 4).has(b);
   }
 
   /** A creeper or TNT at somebody's feet, and back. */
-  private back = -1; private noTrick = 0;
-  private trick(me: BotClient, foe: { r: Rival; d: number; sees: boolean }, flat: number): boolean {
+  protected back = -1; protected noTrick = 0;
+  protected trick(me: BotClient, foe: { r: Rival; d: number; sees: boolean }, flat: number): boolean {
     const now = me.ticks, p = me.physics;
     if (this.back > now) {
       const yaw = Math.atan2(-(foe.r.x - p.x), -(foe.r.z - p.z)), bx = p.x + Math.sin(yaw) * 1.4, bz = p.z + Math.cos(yaw) * 1.4;
@@ -227,10 +229,10 @@ export class RaiderBrain implements Player {
 
   // --- What it has ----------------------------------------------------------------------------
 
-  private readonly key = (slot: number, to: number) => ({ t: 'inventoryKey', slot, to } as const);
-  private nextSort = 0;
+  protected readonly key = (slot: number, to: number) => ({ t: 'inventoryKey', slot, to } as const);
+  protected nextSort = 0;
   /** Put on what is better, and the right things into the hotbar: one move at a time. True: it is at it. */
-  private sort(me: BotClient, foe: { d: number } | null): boolean {
+  protected sort(me: BotClient, foe: { d: number } | null): boolean {
     if (me.ticks < this.nextSort) return this.sorting;
     const s = me.inventory.slots, say = (m: Parameters<typeof me.server.handle>[1]) => me.server.handle(me.player.id, m), w = WITS[this.level];
     const move = this.sortMove(me);
@@ -243,9 +245,9 @@ export class RaiderBrain implements Player {
     this.nextSort = me.ticks + w.grab;
     return true;
   }
-  private keyDrop(slot: number) { return { t: 'inventoryKey', slot, to: 'all' } as const; }
-  private sorting = false;
-  private sortMove(me: BotClient): { wear: number; part: number } | { from: number; to: number } | { drop: number } | null {
+  protected keyDrop(slot: number) { return { t: 'inventoryKey', slot, to: 'all' } as const; }
+  protected sorting = false;
+  protected sortMove(me: BotClient): { wear: number; part: number } | { from: number; to: number } | { drop: number } | null {
     const s = me.inventory.slots, worn = me.inventory.armor ?? [];
     const free = s.some((o) => !o);
     for (let part = 0; part < 4; part++) {
@@ -267,8 +269,8 @@ export class RaiderBrain implements Player {
     return null;
   }
 
-  private chew = -1;
-  private eat(me: BotClient, foe: { d: number } | null): boolean {
+  protected chew = -1;
+  protected eat(me: BotClient, foe: { d: number } | null): boolean {
     const st = me.stats, hungry = st.food < 15 || (st.food < 20 && st.health < 16), slot = me.inventory.slots.findIndex((o, i) => i < 9 && /^(cooked_beef|bread|golden_carrot|cooked_porkchop|baked_potato)$/.test(bare(o)));
     if (this.chew < 0 && (!hungry || slot < 0 || (foe && foe.d < 14) || this.legs.building || !me.physics.onGround)) return false;
     if (slot < 0 || st.food >= 20 || (foe && foe.d < 8) || me.ticks - this.chew > 60 && this.chew >= 0) { this.chew = -1; return false; }
@@ -279,7 +281,7 @@ export class RaiderBrain implements Player {
 
   // --- Chests -----------------------------------------------------------------------------------
 
-  private search(me: BotClient): void {
+  protected search(me: BotClient): void {
     const o = this.open!, menu = me.player.menu, i = me.input, foe = this.near(me);
     i.releaseAll();
     const done = (searched: boolean) => { me.closeBag(); if (searched) { this.seen.add(keyOf(o.chest)); this.opened++; } this.open = null; this.thought = -99; this.nextSort = 0; };
@@ -292,8 +294,8 @@ export class RaiderBrain implements Player {
     if (k < 0 || !me.inventory.slots.some((s) => !s)) { done(true); return; }
     me.server.handle(me.player.id, { t: 'inventoryClick', slot: MENU_SLOT_BASE + k, button: 0, shift: true });
   }
-  private misses = 0;
-  private wants(me: BotClient, s: ItemStack): boolean {
+  protected misses = 0;
+  protected wants(me: BotClient, s: ItemStack): boolean {
     const all = me.inventory.slots, part = getItem(s.item)?.armor?.slot;
     if (part) return armorOf(s) > Math.max(armorOf(me.inventory.armor?.[ARMOR_SLOTS.indexOf(part)]), ...all.filter((o) => o && getItem(o.item)?.armor?.slot === part).map((o) => armorOf(o)), 0) + 0.01;
     if (bladeOf(s)) return bladeOf(s) > Math.max(0, ...all.map((o) => bladeOf(o))) + 0.01;
@@ -302,7 +304,7 @@ export class RaiderBrain implements Player {
 
   // --- Where to --------------------------------------------------------------------------------------
 
-  private think(me: BotClient, here: Spot): void {
+  protected think(me: BotClient, here: Spot): void {
     const m = this.match, p = me.physics, soon = m.halfAt(200), later = m.halfAt(500);
     this.outNow = m.outside(p.x, p.z, m.halfAt(60));
     if (m.outside(p.x, p.z, soon - 1.5) > 0) { this.flee(me, here, soon); return; }
@@ -331,9 +333,9 @@ export class RaiderBrain implements Player {
     // Nothing to do here: towards the middle.
     this.flee(me, here, Math.min(later, 10));
   }
-  private take(j: NonNullable<RaiderBrain['job']>, me: BotClient): void { this.job = j; this.since = me.ticks; this.match.goingFor.set(this.seat, j.kind === 'chest' ? keyOf(j.chest) : ''); }
+  protected take(j: NonNullable<RaiderBrain['job']>, me: BotClient): void { this.job = j; this.since = me.ticks; this.match.goingFor.set(this.seat, j.kind === 'chest' ? keyOf(j.chest) : ''); }
   /** Where one can stand to open a chest. */
-  private beside(mine: Far | null, c: LootChest): { spot: Spot; far: number } | null {
+  protected beside(mine: Far | null, c: LootChest): { spot: Spot; far: number } | null {
     let best: { spot: Spot; far: number } | null = null;
     for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) for (const s of this.ground.spots(c.x + dx, c.z + dz)) {
       if (s.kind !== 'floor' || Math.abs(s.h - c.y) > 1.6) continue;
@@ -344,7 +346,7 @@ export class RaiderBrain implements Player {
   }
 
   /** Into the border: to where one can walk, else over a bridge. */
-  private flee(me: BotClient, here: Spot, half: number): void {
+  protected flee(me: BotClient, here: Spot, half: number): void {
     const m = this.match, p = me.physics, avoid = this.ways().avoid, mine = flood(this.ground, here, 90, 3, avoid ? (s) => !avoid(s) : undefined);
     if (this.job?.kind === 'go' && this.job.why === 'safe' && m.outside(this.job.at.x, this.job.at.z, half - 1) === 0 && me.ticks - this.since < 300) return;
     let best: Spot | null = null, least = Infinity;
@@ -359,7 +361,7 @@ export class RaiderBrain implements Player {
   }
 
   /** A bridge from the ground it is on to the ground around `to`: where it is shortest, straight or with one corner. True: there is one. */
-  private plan(mine: Far, to: Spot): boolean {
+  protected plan(mine: Far, to: Spot): boolean {
     if (mine.has(to)) { this.span = null; return true; }
     // (From there to here without falling further than one can climb again: for it is the other way round that it is walked.)
     const theirs = flood(this.ground, to, 34, 1.2), g = this.ground, dead: Far[] = [];
@@ -388,7 +390,7 @@ export class RaiderBrain implements Player {
     }
     return false;
   }
-  private cells(a: Spot, b: Spot, first: 'x' | 'z'): string[] | null {
+  protected cells(a: Spot, b: Spot, first: 'x' | 'z'): string[] | null {
     const out: string[] = [], y = Math.round(a.h), w = this.ground.world, sx = Math.sign(b.x - a.x), sz = Math.sign(b.z - a.z);
     let { x, z } = a;
     for (let n = 0; n < 60; n++) {
@@ -400,7 +402,7 @@ export class RaiderBrain implements Player {
     return null;
   }
 }
-const keyOf = (c: { x: number; y: number; z: number }): string => `${c.x},${c.y},${c.z}`;
+export const keyOf = (c: { x: number; y: number; z: number }): string => `${c.x},${c.y},${c.z}`;
 const same = (a: ItemStack | null | undefined, b: ItemStack | null | undefined): boolean => !!a && !!b && a.item === b.item && JSON.stringify(a) === JSON.stringify(b);
 /** Nothing solid between the eyes and the chest. */
 function canTouch(me: BotClient, c: { x: number; y: number; z: number }): boolean { const p = me.physics; return canSeeBox(me.server.world, p.x, me.eyeY, p.z, c.x + 0.5, c.y + 0.9, c.z + 0.5, 0.3, 0.3); }

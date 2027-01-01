@@ -3836,6 +3836,7 @@ export class GameServer {
     p.breaking = null;
     this.record?.(p, 'break');
     this.breakFx(x, y, z, id);
+    this.rules?.broke?.(p, x, y, z, id);
     if (hive && !silk) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
     if (GUARDED.has(id)) this.mobs.angerPiglins(this.mobPlayer(p), false);
     if (B.INFESTED_HOST[id] !== undefined && mortal(p.gameMode) && !silk) this.mobs.releaseSilverfish(x, y, z);

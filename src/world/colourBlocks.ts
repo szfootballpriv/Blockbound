@@ -12,4 +12,4 @@ export function registerColours(register: (init: BlockInit) => { id: number }): 
   for (const c of PAINTS) HARDENS.set(CONCRETE_POWDER[c] = register({ name: `blockbound:${c}_concrete_powder`, displayName: `${title(c)} Concrete Powder`, hardness: 0.5, tool: 'shovel' }).id, CONCRETE[c]);
   return { CONCRETE, CONCRETE_POWDER, HARDENS };
 }
-export const COLOUR_TILES: readonly string[] = PAINTS.flatMap((c) => [`${c}_concrete`, `${c}_concrete_powder`]);
+export const COLOUR_TILES: readonly string[] = [...PAINTS.flatMap((c) => [`${c}_concrete`, `${c}_concrete_powder`]), 'airdrop_crate_side', 'airdrop_crate_top'];

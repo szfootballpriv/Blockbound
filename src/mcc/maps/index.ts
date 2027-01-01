@@ -8,6 +8,10 @@ import { drawLanternStreet } from './tagStreet';
 import { drawCanopy } from './tagJungle';
 import { drawObelisks } from './tagDesert';
 import { drawRooftops } from './tagTown';
+import { drawCrossroads } from './landA';
+import { drawHarvest } from './landB';
+import { drawDowntown } from './landC';
+import { drawBonefield, drawFrostpeak } from './landD';
 import { drawBlossom, drawCopperworks, drawFrostfall } from './skyA';
 import { drawCastaway, drawGlowcap, drawKingdom } from './skyB';
 import { drawCliffs, drawGlacier, drawSiege, drawTreetops } from './raceA';
@@ -61,6 +65,11 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'rainbow', game: 'tgttos', kill: 74, chunks: 5, hour: 6000, draw: drawRainbow },
   { id: 'well', game: 'tgttos', kill: 34, chunks: 5, hour: 8000, draw: drawWell },
   { id: 'walls', game: 'tgttos', kill: 52, chunks: 5, hour: 5000, draw: drawSevenWalls },
+  { id: 'crossroads', game: 'survival_games', kill: 44, chunks: 5, hour: 4000, draw: drawCrossroads },
+  { id: 'harvest', game: 'survival_games', kill: 44, chunks: 5, hour: 9800, draw: drawHarvest },
+  { id: 'downtown', game: 'survival_games', kill: 44, chunks: 5, hour: 12300, draw: drawDowntown },
+  { id: 'frostpeak', game: 'survival_games', kill: 44, chunks: 5, hour: 1500, draw: drawFrostpeak },
+  { id: 'bonefield', game: 'survival_games', kill: 44, chunks: 5, hour: 8200, draw: drawBonefield },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

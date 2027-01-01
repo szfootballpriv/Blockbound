@@ -20,3 +20,17 @@ export class Twin {
   }
   zone(name: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void { this.c.zone(name, x0, y0, z0, x1, y1, z1); this.c.zone(name, -x0, y0, -z0, -x1, y1, -z1); }
 }
+
+/** The same brush where there is only one of everything. */
+export class Solo extends Twin {
+  override set(x: number, y: number, z: number, p: Paint): void { this.c.set(x, y, z, p); }
+  override box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, p: Paint): void { this.c.box(x0, y0, z0, x1, y1, z1, p); }
+  override walls(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, p: Paint): void { this.c.walls(x0, y0, z0, x1, y1, z1, p); }
+  override disc(x: number, y: number, z: number, r: number, p: Paint, inner = -1): void { this.c.disc(x, y, z, r, p, inner); }
+  override ball(x: number, y: number, z: number, r: number, p: Paint, squash = 1): void { this.c.ball(x, y, z, r, p, squash); }
+  override stair(x: number, y: number, z: number, kind: string, face: Face, top = false): void { this.c.stair(x, y, z, kind, face, top); }
+  override slab(x: number, y: number, z: number, kind: string, top = false): void { this.c.slab(x, y, z, kind, top); }
+  override on(x: number, y: number, z: number, name: string, face: Face): void { this.c.set(x, y, z, `${name}_${face}`); }
+  override mark(name: string, x: number, y: number, z: number, more: Omit<Mark, 'x' | 'y' | 'z'> = {}): void { this.c.mark(name, x, y, z, more); }
+  override zone(name: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void { this.c.zone(name, x0, y0, z0, x1, y1, z1); }
+}

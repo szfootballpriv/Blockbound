@@ -64,6 +64,8 @@ export interface WorldRules {
   /** They put a block down, or hatched something from an egg. */
   placed?(p: ServerPlayer, x: number, y: number, z: number, id: number): void;
   hatched?(p: ServerPlayer, m: Mob): void;
+  /** They broke a block with their hands. */
+  broke?(p: ServerPlayer, x: number, y: number, z: number, id: number): void;
   /** Something another player did or shot is about to hit them. */
   touched?(p: ServerPlayer, by: string): void;
   /** A player hurt another; `fell`: blocks fallen, when it was a smash with a mace. */

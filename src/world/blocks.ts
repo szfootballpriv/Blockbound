@@ -1392,6 +1392,8 @@ export const { BEETROOTS, TORCHFLOWER_CROP, PITCHER, PITCHER_UPPER, PITCHER_PLAN
 poweredTwins(BEFORE_CAVES);
 // --- Stage 13: concrete ---
 export const { CONCRETE, CONCRETE_POWDER, HARDENS } = registerColours(register);
+/** Survival Games: what comes down from the sky. Eight seconds to open, whatever one holds. */
+export const AIRDROP_CRATE = register({ name: 'blockbound:airdrop_crate', displayName: 'Airdrop Crate', hardness: 16 / 3, resistance: 1200, drops: null, item: null, creative: false, lightEmission: 7, textures: { all: 'airdrop_crate_side', top: 'airdrop_crate_top', bottom: 'airdrop_crate_top' } }).id;
 export const {
   CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,
   BUSH, FIREFLY_BUSH, SHORT_DRY_GRASS, TALL_DRY_GRASS, CACTUS_FLOWER, RED_SHRUB, CLOSED_EYEBLOSSOM, OPEN_EYEBLOSSOM, GOLDEN_DANDELION, WITHER_ROSE, TORCHFLOWER, SUNFLOWER, SUNFLOWER_UPPER,

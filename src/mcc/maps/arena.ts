@@ -39,7 +39,7 @@ export interface House {
 export class Court {
   readonly t: Twin;
   /** How far its own middle is from that of the map. (None at all: one arena, both halves of it the same.) */
-  constructor(readonly c: Canvas, readonly hx: number, readonly hz: number, protected readonly at = hz + 10) { this.t = new Twin(c, sides); }
+  constructor(readonly c: Canvas, readonly hx: number, readonly hz: number, protected readonly at = hz + 10, t?: Twin) { this.t = t ?? new Twin(c, sides); }
   /** What the brush gives for a place is kept: the second arena gets the very same, also where the brush looks at what is there already. */
   private p(p: Paint): Paint {
     if (typeof p === 'string') return p;

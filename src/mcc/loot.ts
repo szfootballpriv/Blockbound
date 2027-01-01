@@ -48,3 +48,23 @@ export const SKY_LOOT: readonly Table[] = [
     { take: 2, from: [['ender_pearl', 2, 3], ['strength_potion', 1], ['arrow', 2, 16], ['splash_healing_potion', 1, 3]] },
   ],
 ];
+
+/** Survival Games: what lies about in the land (0), what is hidden better (1), and what is in the middle (2). As at MCC no chestplates and no axes of iron, and something to enchant with. */
+export const SG_LOOT: readonly Table[] = [
+  [
+    { take: [1, 2], from: [['leather_helmet', 2], ['leather_chestplate', 3], ['leather_leggings', 3], ['golden_helmet', 2], ['golden_boots', 2], ['golden_chestplate', 2], ['golden_leggings', 2], ['chainmail_helmet', 2], ['chainmail_boots', 2], ['chainmail_chestplate', 1], ['chainmail_leggings', 1]] },
+    { take: 1, from: [['wooden_sword', 3], ['stone_sword', 4], ['wooden_axe', 2], ['stone_axe', 2], ['golden_sword', 2], ['bow', 2], ['fishing_rod', 2]] },
+    { take: [1, 2], from: [['bread', 3, [1, 3]], ['apple', 3, [2, 4]], ['cooked_chicken', 2, [1, 3]], ['cooked_beef', 2, [1, 2]], ['carrot', 2, [2, 4]], ['baked_potato', 2, [1, 3]]] },
+    { take: [1, 2], from: [['arrow', 4, [2, 5]], ['lapis_lazuli', 4, [1, 3]], ['snowball', 2, [3, 6]], ['wind_charge', 1, [1, 2]], ['shield', 1]] },
+  ],
+  [
+    { take: [1, 2], from: [['chainmail_chestplate', 3], ['chainmail_leggings', 3], ['chainmail_helmet', 2], ['chainmail_boots', 2], ['iron_helmet', 2], ['iron_boots', 2], ['iron_leggings', 1]] },
+    { take: 1, from: [['stone_sword', 3, 1, { sharpness: 1 }], ['iron_sword', 3], ['stone_axe', 3], ['bow', 3], ['crossbow', 2]] },
+    { take: [2, 3], from: [['arrow', 4, [4, 8]], ['lapis_lazuli', 4, [2, 5]], ['golden_apple', 2, 1], ['wind_charge', 3, [2, 4]], ['chorus_fruit', 2, [1, 2]], ['splash_healing_potion', 2, 1], ['splash_harming_potion', 2, 1], ['splash_slowness_potion', 1, 1], ['shield', 1], ['fishing_rod', 1], ['golden_carrot', 2, [2, 4]], ['cooked_beef', 2, [2, 4]]] },
+  ],
+  [
+    { take: [1, 2], from: [['iron_leggings', 3], ['iron_helmet', 2, 1, { protection: 1 }], ['iron_boots', 2, 1, { protection: 1 }], ['chainmail_chestplate', 3, 1, { protection: 2 }], ['diamond_helmet', 1], ['diamond_boots', 1]] },
+    { take: 1, from: [['iron_sword', 4, 1, { sharpness: 1 }], ['diamond_sword', 1], ['bow', 2, 1, { power: 1 }], ['crossbow', 2, 1, { quick_charge: 1 }]] },
+    { take: [3, 4], from: [['golden_apple', 4, [1, 2]], ['arrow', 3, [6, 10]], ['lapis_lazuli', 4, [4, 8]], ['wind_charge', 3, [3, 6]], ['chorus_fruit', 2, [2, 4]], ['splash_healing_potion', 3, [1, 2]], ['splash_harming_potion', 2, [1, 2]], ['splash_regeneration_potion', 1, 1], ['strength_potion', 1], ['golden_carrot', 2, [3, 5]]] },
+  ],
+];

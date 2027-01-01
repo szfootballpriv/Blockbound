@@ -160,6 +160,8 @@ export abstract class MccMatch {
   /** They hit something alive that is no player. True: that was all there is to it. */
   struckMob?(s: Seat, m: Mob): boolean;
   placed?(s: Seat, x: number, y: number, z: number, id: number): void;
+  /** They broke a block with their hands. */
+  broke?(s: Seat, x: number, y: number, z: number, id: number): void;
   hatched?(s: Seat, m: Mob): void;
   /** Why they cannot be the hunter, or null. */
   volunteer(_s: Seat): string | null { return 'There are no hunters in this game.'; }
@@ -494,13 +496,16 @@ export abstract class MccMatch {
   /** Points of a side. */
   sideScore(t: TeamId): number { return Math.max(0, ...this.inIt.filter((s) => s.team === t).map((s) => s.score)); }
 
+  /** What decides between the sides at the end: more is better. */
+  protected sideRank(t: TeamId): number { return this.sideScore(t); }
+
   private finish(): void {
     this.phase = 'done';
     this.timer = DONE_TICKS;
     const order = this.standings(), places = new Map<Seat, number>();
     if (this.sided) {
-      const sides = [...new Set(order.map((s) => s.team))].sort((a, b) => this.sideScore(b) - this.sideScore(a));
-      for (const s of order) places.set(s, 1 + sides.filter((t) => this.sideScore(t) > this.sideScore(s.team)).length);
+      const sides = [...new Set(order.map((s) => s.team))].sort((a, b) => this.sideRank(b) - this.sideRank(a));
+      for (const s of order) places.set(s, 1 + sides.filter((t) => this.sideRank(t) > this.sideRank(s.team)).length);
       order.sort((a, b) => places.get(a)! - places.get(b)! || (a.team < b.team ? -1 : a.team > b.team ? 1 : 0) || this.rank(a, b));
     } else order.forEach((s, i) => places.set(s, i && this.rank(order[i - 1], s) === 0 ? places.get(order[i - 1])! : i + 1));
     this.results = order.map((s) => ({ id: s.id, name: s.name, ...(s.bot ? { bot: true as const } : {}), team: s.team, place: places.get(s)!, score: s.score, kills: s.kills, ...(this.note(s) ? { note: this.note(s) } : {}) }));

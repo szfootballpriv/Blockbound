@@ -46,7 +46,16 @@ export interface News {
 export interface MatchCard { key: string; game: GameId; map: string; mode: string; phase: Phase; people: number; bots: number; seats: number; closed?: true; round: number; rounds: number }
 
 /** The border: where it is now, and where it will be at a tick of the server. */
-export interface Ring { x: number; z: number; from: number; to: number; start: number; end: number }
+export interface Ring {
+  x: number; z: number; from: number; to: number; start: number; end: number;
+  /** It is a circle, not a square. */
+  round?: true;
+  /** It closes in from above as well: how high it is, in the same ticks. */
+  lid?: { from: number; to: number };
+}
+
+/** A crate that comes down from the sky, has landed, or has been opened. `since`, `lands`: ticks of the server. */
+export interface Drop { n: number; x: number; y: number; z: number; state: 'falling' | 'landed' | 'broken'; since: number; lands: number; high: number }
 
 /** A wall on its way: see walls.ts for what the numbers mean. */
 export interface WallView { id: number; shape: number; side: 0 | 1 | 2 | 3; start: number; speed: number; colour: number }
@@ -75,6 +84,8 @@ export interface MatchViewM {
   /** To Get to the Other Side: the time, the place one is at right now, how far everybody is (0 to 100), and what is different about the round. */
   race?: { ticks: number; of: number; place: number; all: { id: string; far: number; done?: true; out?: true }[]; mod?: string; light?: 'green' | 'yellow' | 'red'; done?: true };
   ring?: Ring;
+  /** Survival Games: crates in the air and on the ground. */
+  drops?: Drop[];
   walls?: WallView[];
   /** Where their middle and floor are. */
   walled?: { x: number; y: number; z: number };
