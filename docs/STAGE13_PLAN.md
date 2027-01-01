@@ -68,6 +68,24 @@ Rounds between bots only, before and after (seconds, mean of all rounds measured
 
 At the end the table counts kills in Battle Box (the rounds are on top already); the other games keep their points.
 
+### The six maps redrawn (Update 12.9, 1 Jan)
+
+The user: "good variety but no depth". Each map is now 41 by 53 blocks between the walls (it was 31 by 41) with at least three floors, and the
+middle is somewhere else on each of them. Layouts, textures and names are our own; from the real ones only the idea that every map asks for another way to play.
+
+| Map | The wool | Ways to it |
+|---|---|---|
+| Crossfire | in a basin, 5 down | broad steps on four sides, passages from below, galleries and a glass bridge 5 up |
+| Overgrown | on a temple, 4 up | stairs, tunnels under it, a cliff path 6 up, a gorge 6 down with a cave |
+| Sakura | under a gate of two floors on a river island | bridges, the river bed, a tea house with a walk over to the gate, a hill with a grotto |
+| Foundry | on a pillar over a pit of fire | grates, pipes from behind, catwalks 6 up |
+| Icecap | on a glacier, 6 up | over the ice, a cave right through it, towers and wall walks |
+| Sunken | 7 down in a temple under the sea | two rings of steps, a cellar, colonnades and walks 6 up |
+
+Bots find their way over all floors (`deepNav.ts`) and take a fall of up to 5 blocks when that is quicker. Measured between bots: rounds of 40 to 50 seconds on average,
+longest server tick 59 to 163 ms. A test walks every map from both rooms: the same places for both sides,
+the wool equally far, both potions reachable, no place one cannot leave again.
+
 ## Parkour Tag (27 Dec)
 
 As in the [rules](https://mcchampionship.com/pages/parkour-tag/) and on the [wiki](https://mcchampionship.fandom.com/wiki/Parkour_Tag):
@@ -79,6 +97,15 @@ As in the [rules](https://mcchampionship.com/pages/parkour-tag/) and on the [wik
 - Bots run, jump and hide by what they see and hear. How often a jump goes wrong depends on the level.
 - Runners do laps over the whole arena from the first second to the last, away from each other and out of the corners (Update 12.8). Before, they hid and waited until somebody came: they stood for 20 seconds at a time and 45 to 62% of the round in corners; now for 1 to 2 seconds, and 0 to 3%.
 - If no real player of a side rings within a few seconds, one of its bots does. A real player can still take over, and hunts only if they want to.
+
+### The six maps redrawn, five times the size (Update 12.9, 1 Jan)
+
+The user: "these maps are tiny". Every arena is now 61 by 61 blocks with more than 4,500 places to stand on (a test counts them), on many floors.
+Of 660 trips between far places that bots were sent on, 657 arrived. Whoever hunts is a little quicker (Speed I), people and bots alike; without that nobody was caught on maps this big.
+
+Runners used to stop dead before some long jumps: they ran past the place to jump from, went back, and again, for up to 12 seconds. Now they take one or two runs at a jump and then another way.
+On all six maps together: 6 times caught like that in 11,400 seconds of running (before the change 31 times in 5,700 seconds on three of them).
+They may stand still where it is really safe (the user, 1 Jan): the hunter at least 38 steps away and ways on from there; that is 3 to 4% of the time, for 1 to 3.5 seconds, and they look at the hunter meanwhile.
 
 ## Sky Battle (27 Dec, not open yet)
 
