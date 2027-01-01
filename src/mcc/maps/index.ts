@@ -10,6 +10,7 @@ import { drawObelisks } from './tagDesert';
 import { drawRooftops } from './tagTown';
 import { drawBlossom, drawCopperworks, drawFrostfall } from './skyA';
 import { drawCastaway, drawGlowcap, drawKingdom } from './skyB';
+import { drawAscent, drawDepths, drawFunfair, drawPlayroom } from './wayCourses';
 import { drawIcecap, drawSakura, drawSunken } from './boxLow';
 
 /** A map as it is known before it is drawn. */
@@ -46,6 +47,10 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'castaway', game: 'sky_battle', kill: 40, chunks: 5, draw: drawCastaway },
   { id: 'kingdom', game: 'sky_battle', kill: 40, chunks: 5, hour: 3000, draw: drawKingdom },
   { id: 'glowcap', game: 'sky_battle', kill: 40, chunks: 5, hour: 14200, draw: drawGlowcap },
+  { id: 'ascent', game: 'parkour_warrior', kill: 30, chunks: 5, hour: 2500, draw: drawAscent },
+  { id: 'depths', game: 'parkour_warrior', kill: 30, chunks: 5, draw: drawDepths },
+  { id: 'playroom', game: 'parkour_warrior', kill: 30, chunks: 5, draw: drawPlayroom },
+  { id: 'funfair', game: 'parkour_warrior', kill: 30, chunks: 5, hour: 12900, draw: drawFunfair },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

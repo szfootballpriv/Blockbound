@@ -51,5 +51,5 @@ export function stamp(to: Canvas, from: Canvas, x: number, y: number, z: number,
     const [ax, az] = spin(m.x - 0.5, m.z - 0.5);
     to.mark(name, x + ax, y + m.y, z + az, { ...(m.yaw !== undefined ? { yaw: m.yaw - q * Math.PI / 2 } : {}), ...(m.tag ? { tag: m.tag } : {}), ...(o.of ?? m.of) !== undefined ? { of: o.of ?? m.of } : {} });
   }
-  for (const [name, all] of Object.entries(from.zones)) for (const b of all) { const [ax, az] = spin(b.x0, b.z0), [bx, bz] = spin(b.x1, b.z1); to.zone(name, x + ax, y + b.y0, z + az, x + bx, y + b.y1, z + bz); }
+  for (const [name, all] of Object.entries(from.zones)) for (const b of all) { const [ax, az] = spin(b.x0, b.z0), [bx, bz] = spin(b.x1, b.z1); to.zone(name, x + ax, y + b.y0, z + az, x + bx, y + b.y1, z + bz, o.of ?? b.of); }
 }

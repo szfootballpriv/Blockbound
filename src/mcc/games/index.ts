@@ -2,12 +2,14 @@ import type { MatchChoice } from '../games';
 import type { MatchHost, MccMatch } from '../match';
 import { BattleBox } from './battleBox';
 import { ParkourTag } from './parkourTag';
+import { ParkourWarrior } from './parkourWarrior';
 import { SkyBattle } from './skyBattle';
 
 const KINDS: Partial<Record<MatchChoice['game'], new (host: MatchHost, key: string, slot: number, choice: MatchChoice) => MccMatch>> = {
   battle_box: BattleBox,
   parkour_tag: ParkourTag,
   sky_battle: SkyBattle,
+  parkour_warrior: ParkourWarrior,
 };
 /** Still being tried out: not to be chosen yet. (The tests take them off.) */
 export const soon = new Set<MatchChoice['game']>();

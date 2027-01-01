@@ -83,7 +83,7 @@ export class MccShow {
       case 'finish': {
         const w = o.who!, words = `${nth(o.place ?? 1)}${o.ticks ? ` &middot; ${clock(o.ticks)}` : ''}`;
         this.line(`${mccImg('flag')}${inColour(w)} finished ${words} ${pts}`, now);
-        if (w.id === me) { this.big('finish', `${nth(o.place ?? 1)} place`, `${o.ticks ? clock(o.ticks) : ''}${o.best ? ' New record!' : ''}`, '#ffd84a', now); this.sound('match.round_won', 0.7, 1); this.burst(16); if (o.pts) this.gain(o.pts, 'Finished', now); }
+        if (w.id === me) { this.big('finish', `${nth(o.place ?? 1)} place`, `${o.ticks ? clock(o.ticks) : ''}${this.beats(o.ticks ?? 0) ? ' \u00b7 New best time!' : ''}`, '#ffd84a', now); this.sound('match.round_won', 0.7, 1); this.burst(16); if (o.pts) this.gain(o.pts, 'Finished', now); }
         else if (o.place === 1 || !up) this.push(`${mccImg('flag')}${inColour(w)} <span>finished ${words}</span>`, TEAMS[w.team].css, now);
         return;
       }
@@ -131,6 +131,9 @@ export class MccShow {
     setTimeout(() => all.forEach((e) => e.remove()), 1250);
   }
 
+  /** Their own best time on this map so far: 0 for none yet, null while nobody knows. */
+  best: number | null = null;
+  private beats(t: number): boolean { if (this.best === null || !t || (this.best && t >= this.best)) return false; this.best = t; return true; }
   private gain(n: number, why: string, now: number): void {
     if (n <= 0) return;
     void now;

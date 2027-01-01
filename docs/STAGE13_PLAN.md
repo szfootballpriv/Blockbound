@@ -135,3 +135,36 @@ All drawn by `src/mcc/maps/skyA.ts` and `skyB.ts` with the helpers of `skyKit.ts
 `tests/unit/mccSky.test.ts` walks every map: the eight home islands alike, every chest to be got at from where one starts or arrives, and a way back from each (no pit to be caught in).
 
 Bots, measured with `tools/skyplay.tool.ts` (18 rounds, all six maps, normal): rounds of 155 to 228 seconds, 110 of 125 put out by somebody (not by a fall of their own or the border). Found on the way, and true for all three games: a rounding error that made the search for ways drop some that are there; time at a chest or in a fight counted as being stuck, which shut the next step for 15 seconds; letting go of a ladder to reach for a chest; bridging to ledges one only gets to from above.
+
+## Parkour Warrior (Update 13.1, 1 Jan)
+
+From the [event rules](https://mcchampionship.com/pages/parkour-warrior/), the [wiki](https://mcchampionship.fandom.com/wiki/Parkour_Warrior), [wiki.gg](https://mcchampionship.wiki.gg/wiki/Parkour_Warrior) and the Dojo of [MCC Island](https://mccisland.wiki/Parkour_Warrior_Dojo):
+
+- Ten minutes for a course of five stages with three obstacles each, harder from stage to stage. Every obstacle done is a checkpoint and 5 points.
+- At the start of every stage a side way goes off to the left: three harder obstacles for a bronze, silver and gold medal (8, 14, 24 points). A scroll takes one back.
+- At the end three ways to the finish: easy 20, medium 45, hard 90 points, and up to 40 more for being there before others.
+- A fall leads back to the last checkpoint; a feather does the same by hand. In the last 30 seconds (overtime) a fall is the end of the run.
+- Runners walk through each other. Whoever is through looks on. When only bots are left, one more minute.
+- On the screen: the clock, all fifteen obstacles, the medals, one's own best time on this map, the falls. "New best time!" when it is one. Best times for every map, online for everybody.
+- Alone (8), in pairs (4 x 2) or in fours (2 x 4), one to three rounds, each on another map.
+
+Four courses of our own (`src/mcc/maps/wayCourses.ts`), each once round a square of 112 by 112 blocks and upwards, with side ways outside of it and a landscape inside:
+
+| Map | What one climbs through |
+| --- | --- |
+| The Ascent | out of the woods, past a waterfall, up cliffs, into snow and ice, round a mountain |
+| The Depths | a cave with lava, mine, moss, crystals and old ruins, lit by shafts of light |
+| The Playroom | as small as a toy: blocks, pencils, books, dominoes, a bear, a rocket, up to a shelf |
+| The Funfair | merry-go-round, roller coaster, cups, stalls and a great wheel at nightfall |
+
+There are 31 kinds of obstacles for all courses (`wayPieces.ts`): jumps, beams, ladders, ledges, windows, rails, blocks that come and go in turns, slime, honey, bubble columns; 15 more that belong to one course only; and three ways to the finish.
+
+The user (1 Jan): "There should be about 7 checkpoints atleast per map". Every map has 15 on the main way, and 15 more on its side ways.
+
+**Can it all be done?** `tests/unit/mccWarrior.test.ts` walks every obstacle of every course with what a body can jump. Slime, honey and water are tried by a search over the keys with the real physics (`tools/waybody.tool.ts`: 3.6, 3.4 and 15.2 seconds).
+Bots run the same courses with the same keys and physics as a person, no help: between bots on normal all eight are through after 303 to 351 seconds with 5 to 25 falls each, on hard after 193 to 219 seconds. Where an obstacle takes slime, honey or a dive they turn back, as they have not learnt it.
+
+Found by playing it in the browser: the feather did nothing in a real player's hand, because the page never told the server about it (fixed, and part of the browser test).
+
+Tests: 10 unit tests, one over the net with a slow line (140 ms each way: a fall counts once, nobody gets on by claiming to be further, a cut line keeps the run), browser tests on a computer and a phone, and two browsers online where one leaves and comes back.
+

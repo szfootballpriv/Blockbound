@@ -13,11 +13,15 @@ it('box play', () => {
   const m = g.match() as BattleBox;
   m.seats.splice(0, m.seats.length); m.add('mcc-bot-x', '[BOT] Extra', true); Object.defineProperty(m, 'people', { get: () => 1 });
   let was = '', worst = 0, last = performance.now(), ticks = 0; const heights = new Map<number, number>(), at = new Map<Seat, { x: number; y: number; z: number; n: number; d: string }>(), stuck = new Map<string, number>(), doing = new Map<string, number>(), lens: number[] = [], left: string[] = [], fell: string[] = [];
+  let alone = 0;
   g.run(20 * 60 * 20, () => {
     const now = performance.now(); if (m.phase === 'play') { ticks++; worst = Math.max(worst, now - last); } last = now;
     if (m.phase !== was) { was = m.phase; if (m.phase === 'over') { lens.push(m.played / 20); left.push(`${m.won.at(-1) || 'draw'}:${m.sidesOf().map((t) => m.inIt.filter((s) => s.team === t && s.up).length).join('-')}:${m.sidesOf().map((t) => m.holding(t)).join('-')}`); } at.clear(); }
     if (m.phase === 'done' || m.closing || now - t0 > 70_000) return true;
-    if (m.phase !== 'play') return false;
+    if (m.phase !== 'play') { alone = 0; return false; }
+    // Who is left when the others are out, and what keeps them.
+    alone = m.sidesOf().some((t) => !m.inIt.some((s) => s.team === t && s.up)) ? alone + 1 : 0;
+    if (alone > 199 && alone % 40 === 0) out.push(`  ALONE ${alone / 20}s round ${m.round} at ${m.played / 20}s: ${m.inIt.filter((s) => s.up).map((s) => { const p = m.body(s)!, b = (g.hub as unknown as { bots: Map<string, { brain: { fighter: { doing: string } }; client: { input: Record<string, unknown> } }> }).bots.get(s.id); return `${s.name.slice(6)} ${s.kit} ${(p.x - m.ox).toFixed(1)},${p.y.toFixed(1)},${(p.z - m.oz).toFixed(1)} ${b?.brain.fighter.doing}`; }).join(' | ')}, holding ${m.sidesOf().map((t) => m.holding(t)).join('-')}`);
     for (const s of m.inIt) {
       const p = m.body(s); if (!p || !s.up) continue;
       const h = Math.round(p.y) - 65; heights.set(h, (heights.get(h) ?? 0) + 1);

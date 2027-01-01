@@ -4,7 +4,7 @@ import { SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO, chunkKey, sectionInde
 /** A place on a map that means something: where somebody starts, a chest, a checkpoint. In blocks, at the middle of where feet stand. */
 export interface Mark { x: number; y: number; z: number; yaw?: number; /** Which team, stage or island it belongs to. */ of?: number; tag?: string }
 /** A box of blocks, both ends in it. */
-export interface Zone { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }
+export interface Zone { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; /** Which one it is, as with marks. */ of?: number }
 
 const ids = new Map<string, number>();
 export function id(name: string): number {
@@ -103,7 +103,7 @@ export class Canvas {
   }
 
   mark(name: string, x: number, y: number, z: number, more: Omit<Mark, 'x' | 'y' | 'z'> = {}): void { (this.marks[name] ??= []).push({ x: x + 0.5, y, z: z + 0.5, ...more }); }
-  zone(name: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void { (this.zones[name] ??= []).push({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), z1: Math.max(z0, z1) }); }
+  zone(name: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, of?: number): void { (this.zones[name] ??= []).push({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), z1: Math.max(z0, z1), ...(of === undefined ? {} : { of }) }); }
 
   /** Steps that go up towards `face`; `top`: hanging upside down. */
   stair(x: number, y: number, z: number, kind: string, face: Face, top = false): void { this.set(x, y, z, `${kind}_stairs${face === 'north' && !top ? '' : `_${face}`}${top ? '_top' : ''}`); }

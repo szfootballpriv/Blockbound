@@ -40,7 +40,6 @@ export interface News {
   team?: TeamId;
   place?: number; ticks?: number;
   /** Better than ever before. */
-  best?: true;
 }
 
 /** A match as the lobby lists it. */
@@ -72,7 +71,7 @@ export interface MatchViewM {
   /** Whose each round was that has been played; nothing for a draw. */
   won: (TeamId | '')[];
   /** The run of somebody in a race: stage, how many, ticks since the start. */
-  run?: { stage: number; stages: number; ticks: number; best?: number };
+  run?: { stage: number; stages: number; ticks: number; /** Parkour Warrior: how many medals of each side way. */ medals?: number[]; /** They are through. */ done?: true };
   ring?: Ring;
   walls?: WallView[];
   /** Where their middle and floor are. */

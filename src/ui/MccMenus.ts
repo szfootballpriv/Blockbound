@@ -131,11 +131,11 @@ export class MccMenus {
 
   /** After a match: how it went, and once more. */
   result(m: MatchViewM, me: string): void {
-    const g = GAMES[m.game], r = m.results ?? [], own = r.find((x) => x.id === me), won = !!own && own.place === 1, kills = g.counts === 'kills';
+    const g = GAMES[m.game], r = m.results ?? [], own = r.find((x) => x.id === me), won = !!own && own.place === 1, kills = g.counts === 'kills', time = g.counts === 'time';
     const el = this.menus.show(`
       <h1 class="pvp-result ${won ? 'won' : 'lost'}" data-testid="mcc-result">${!own ? 'Match Over' : won ? 'Victory!' : `Number ${own.place}`}</h1>
       <div class="pvp-against mc-text">${esc(g.name)}, ${esc(g.maps.find((x) => x.id === m.map)?.name ?? '')}</div>
-      <table class="mcc-table"><tr><th></th><th>Player</th>${kills ? '' : `<th>${m.game === 'parkour_tag' ? 'Tags' : 'Kills'}</th>`}<th></th><th>${kills ? 'Kills' : 'Points'}</th></tr>${r.map((x) => `<tr class="${x.id === me ? 'me' : ''}"><td class="place p${x.place}">${x.place}</td><td class="who"><i style="background:${TEAMS[x.team].css}"></i>${nameOf(x.name)}</td>${kills ? '' : `<td>${x.kills}</td>`}<td>${esc(x.note ?? '')}</td><td>${kills ? x.kills : x.score}</td></tr>`).join('')}</table>
+      <table class="mcc-table"><tr><th></th><th>Player</th>${kills || time ? '' : `<th>${m.game === 'parkour_tag' ? 'Tags' : 'Kills'}</th>`}<th>${time ? 'Time' : ''}</th><th>${kills ? 'Kills' : 'Points'}</th></tr>${r.map((x) => `<tr class="${x.id === me ? 'me' : ''}"><td class="place p${x.place}">${x.place}</td><td class="who"><i style="background:${TEAMS[x.team].css}"></i>${nameOf(x.name)}</td>${kills || time ? '' : `<td>${x.kills}</td>`}<td>${esc(x.note ?? '')}</td><td>${kills ? x.kills : x.score}</td></tr>`).join('')}</table>
       <div class="btn-row mcc-row"><button class="btn go" data-action="again">Play Again</button><button class="btn" data-action="other">Other Games</button><button class="btn" data-action="lobby">To the Lobby</button></div>`, { dim: true, id: 'mcc-result' });
     el.querySelector('[data-action=again]')!.addEventListener('click', () => void this.ask({ do: 'play', choice: this.choiceOf(m.game) }).then((ok) => ok && this.actions.play()));
     el.querySelector('[data-action=other]')!.addEventListener('click', () => this.home());
@@ -180,4 +180,4 @@ export class MccMenus {
   }
 }
 /** Games where the time counts. */
-const TIMED: readonly GameId[] = ['parkour_warrior', 'tgttos'];
+const TIMED: readonly GameId[] = GAME_IDS.filter((g) => GAMES[g].counts === 'time');

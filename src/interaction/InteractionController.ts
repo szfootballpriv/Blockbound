@@ -1,3 +1,4 @@
+import { MCC } from '../world/dimensions';
 import { IS_RAIL } from '../world/rails';
 import { axeWorks, blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
@@ -133,7 +134,7 @@ export class InteractionController {
   private selectedPlacesBlock(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
     const item = h ? getItem(h) : undefined;
-    if (h === 'blockbound:ender_eye') return true;
+    if (h === 'blockbound:ender_eye' || (h && this.toolOfGame(h))) return true;
     if (h === ROCKET) return !!this.target || !!this.ctx.gliding?.();
     return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && item.use !== 'spear' && (item.use !== 'lure' || !!this.ctx.riding?.())));
   }
@@ -174,8 +175,10 @@ export class InteractionController {
     return !!h && (getItem(h)?.use === 'block' || getItem(h)?.use === 'spear') && !this.ctx.coolingDown?.(h);
   }
 
+  /** In the minigames some things in the hand do what the game says (back to the checkpoint), though they are good for nothing elsewhere. */
+  private toolOfGame(item: string): boolean { return this.ctx.world.dimension.id === MCC.id && (item === 'blockbound:feather' || item === 'blockbound:paper'); }
   /** An egg, a snowball or a potion to throw: a tap throws it too, but hits whoever stands in front. */
-  private throwsHeld(hand: Hand): boolean { const h = this.held(hand); return !!h && (getItem(h)?.use === 'throw' || h === 'blockbound:ender_eye' || (h === ROCKET && !!this.ctx.gliding?.())); }
+  private throwsHeld(hand: Hand): boolean { const h = this.held(hand); return !!h && (this.toolOfGame(h) || getItem(h)?.use === 'throw' || h === 'blockbound:ender_eye' || (h === ROCKET && !!this.ctx.gliding?.())); }
 
   /** The hand whose item "use" would act with: eat, drink, draw, shoot, throw or block; null when neither has one. */
   holdingHand(): Hand | null {
@@ -374,6 +377,7 @@ export class InteractionController {
     if (t && this.targetHasMenu(hand)) return place(t);
     // Rockets: in the air they push whoever glides, otherwise they are set off on a block.
     if (held === ROCKET) return this.ctx.gliding?.() ? useItem(true) : !!t && place(t);
+    if (held && this.toolOfGame(held)) return useItem(true);
     // An eye fills a frame, and everywhere else is thrown (vanilla EnderEyeItem.use: not at a frame that has one).
     if (held === 'blockbound:ender_eye') return !!t && itemWorks(t.block, held) ? place(t) : !(t && stOf(t.block, 'frame')) && useItem(true);
     // An axe strips the log rather than raising the shield, unless there is a shield to raise (vanilla AxeItem.playerHasBlockingItemUseIntent).

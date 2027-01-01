@@ -31,7 +31,7 @@ import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { MccSession, mccMeta, ownAnswers } from '../mcc/MccSession';
 import { drawn } from '../mcc/world';
 import { PLANS } from '../mcc/maps';
-import { TEAMS, type GameId, type MatchChoice } from '../mcc/games';
+import { GAMES, TEAMS, type GameId, type MatchChoice } from '../mcc/games';
 import type { MccPort } from '../mcc/port';
 import { OnlineMcc, mccTouched } from '../net/mccPort';
 import type { MatchViewM, MccView } from '../mcc/view';
@@ -519,12 +519,21 @@ export class App {
     this.touch.reset();
     show();
   }
+  /** Races: the best time one has had on this map, to run against. */
+  private ownBest(m: MatchViewM | null | undefined): void {
+    const at = m && GAMES[m.game].counts === 'time' ? `${m.key}/${m.map}` : '', show = this.mccHud.show;
+    if (at === this.bestOf) return;
+    this.bestOf = at; show.best = null;
+    if (at) void this.mcc?.stats().then((s) => { if (this.bestOf === at) show.best = s.games[m!.game]?.best[m!.map] ?? 0; }).catch(() => undefined);
+  }
+  private bestOf = '';
   /** Once a frame. */
   private frameMcc(g: Game, now: number): void {
     const v = this.mcc!.view;
     if (!v) return;
     const next = this.touchMode ? 'Tap: next player' : this.pad.active ? `${this.pad.name('a')}: next player` : 'Click: next player', open = this.touchMode ? 'tap \u22EF to choose a game' : this.pad.active ? `press ${this.pad.name('y')} to choose a game` : `press ${keyName(keyOf(this.settings.keys, 'inventory'))} to choose a game`;
     this.mccHud.help = { next, open, hunt: this.touchMode || this.pad.active ? '' : keyName(keyOf(this.settings.keys, 'hunt')) };
+    this.ownBest(v.match);
     this.mccHud.update(v, now);
     const m = v.match, own = m?.you, team = own?.team, won = m && own && m.phase === 'done' ? m.results?.find((r) => r.id === g.playerId)?.place === 1 : m?.call.kind === 'draw' ? null : m?.call.kind === 'won';
     if (m && v.at !== 'lobby') this.ui.fight(m.phase === 'count' ? 'countdown' : m.phase === 'play' ? 'fight' : m.phase === 'over' ? 'over' : 'done', m.left, team ? won : null); else this.ui.noFight();

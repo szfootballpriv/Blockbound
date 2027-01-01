@@ -74,7 +74,7 @@ export class MccHud {
     this.html(p.hunt, m.hunt ? this.hunt(m.hunt) : '');
     if (m.phase === 'done') this.html(p.rows, ''); else if (v !== this.drew || now < this.rollsUntil) { this.drew = v; this.html(p.rows, this.panel(m, now)); }
     this.html(p.results, m.phase === 'done' && m.results ? this.results(m) : '');
-    this.html(p.watch, m.phase !== 'done' && (!m.you || !m.you.up) ? `<b>${m.you ? 'You are out' : 'Watching'}</b> ${esc(this.help.next)}` : '');
+    this.html(p.watch, m.phase !== 'done' && (!m.you || !m.you.up) ? `<b>${m.run?.done ? 'You are through' : m.you ? GAMES[m.game].counts === 'time' ? 'Your run is over' : 'You are out' : 'Watching'}</b> ${esc(this.help.next)}` : '');
     this.show.update(m, v.tick, this.me, now);
   }
 
@@ -149,12 +149,13 @@ export class MccHud {
       body = list.map((r) => row(r.at, TEAMS[r.team].css, nameOf(r.name), r.score, `${r.id === this.me ? 'me' : ''} ${r.up ? '' : 'gone'}`, `p${m.key}${r.id}`, r.away ? 'gone' : r.note)).join('');
     }
     const own = me && m.teams ? `<p class="sub">Your points</p>${row([...m.rows].sort((a, b) => b.score - a.score).findIndex((r) => r.id === me.id) + 1, TEAMS[me.team].css, nameOf(me.name), me.score, 'me', `p${m.key}${me.id}`)}` : '';
-    return `${head}${low && m.teams ? '' : `<p class="sub">${m.teams ? 'Teams' : 'Players'}</p>`}${body}${own}${m.you && !low ? `<p class="kd">${mccImg('sword')}${m.you.kills}${mccImg('skull')}${m.you.deaths}</p>` : ''}`;
+    return `${head}${low && m.teams ? '' : `<p class="sub">${m.teams ? 'Teams' : 'Players'}</p>`}${body}${own}${m.you && !low ? `<p class="kd">${GAMES[m.game].counts === 'time' ? `${mccImg('down')}${m.you.deaths} ${m.you.deaths === 1 ? 'fall' : 'falls'}` : `${mccImg('sword')}${m.you.kills}${mccImg('skull')}${m.you.deaths}`}</p>` : ''}`;
   }
 
   private run(m: MatchViewM): string {
-    const r = m.run!;
-    return `<b>${clock(r.ticks)}</b><div class="stages">${Array.from({ length: r.stages }, (_, i) => `<i class="${i < r.stage ? 'on' : ''}"></i>`).join('')}</div>${r.best ? `<span>Best ${clock(r.best)}</span>` : ''}`;
+    const r = m.run!, bit = (i: number) => `<i class="${i < r.stage ? 'on' : i === r.stage ? 'now' : ''}"></i>`, bits = (from: number, n: number) => Array.from({ length: n }, (_, i) => bit(from + i)).join('');
+    // Three obstacles to a stage, with the best medal of its side way; or simply one after the other.
+    return `<b>${clock(r.ticks)}</b><div class="stages">${r.medals ? r.medals.map((k, i) => `<span class="st">${bits(i * 3, 3)}<u class="k${k}"></u></span>`).join('') : bits(0, r.stages)}</div>${this.show.best ? `<span>Best ${clock(this.show.best)}</span>` : ''}`;
   }
 
   private results(m: MatchViewM): string {

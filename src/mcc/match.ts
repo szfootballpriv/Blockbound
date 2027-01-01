@@ -589,7 +589,7 @@ export abstract class MccMatch {
   /** A moment that everybody should notice. */
   big(text: string, sub = '', team?: TeamId): void { this.news({ what: 'big', text, ...(sub ? { sub } : {}), ...(team ? { team } : {}) }); }
   /** Somebody is through, as the how-manieth. */
-  protected through(s: Seat, place: number, ticks: number, pts: number, best = false): void { if (pts) this.gain(s, pts); this.news({ what: 'finish', who: this.who(s), place, ticks, ...(pts ? { pts } : {}), ...(best ? { best: true } : {}) }); }
+  protected through(s: Seat, place: number, ticks: number, pts: number): void { if (pts) this.gain(s, pts); this.news({ what: 'finish', who: this.who(s), place, ticks, ...(pts ? { pts } : {}) }); }
 
   view(id: string): MatchViewM {
     const you = this.seat(id), rows = (this.sided ? this.inIt : this.standings()).map((s): Row => {

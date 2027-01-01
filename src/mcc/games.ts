@@ -39,7 +39,7 @@ export interface GameInfo {
   rounds: number;
   roundChoices: readonly number[];
   /** What the last column of the results says: points, or who got how many (where the rounds on top decide it). */
-  counts?: 'kills';
+  counts?: 'kills' | 'time';
 }
 
 export const GAMES: Readonly<Record<GameId, GameInfo>> = {
@@ -76,11 +76,16 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   },
   parkour_warrior: {
     id: 'parkour_warrior', name: 'Parkour Warrior', icon: 'golden_boots',
-    about: 'A long course in stages that get harder and harder. The fastest wins.',
-    rules: ['Every stage ends at a checkpoint. If you fall you go back to the last one.', 'Players do not get in each other\'s way.', 'Finish as fast as you can. Your best time is kept.', 'When time runs out, whoever got further is ahead.'],
-    modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }],
-    maps: [{ id: 'ascent', name: 'The Ascent', about: 'Eight stages up and around a mountain of colour.' }, { id: 'depths', name: 'The Depths', about: 'Eight stages through glowing caves.' }],
-    rounds: 1, roundChoices: [1],
+    about: 'A course in five stages that get harder and harder, with side ways for medals.',
+    rules: ['Every obstacle ends at a checkpoint. If you fall you go back to the last one.', 'At each stage a harder side way goes off to the left: bronze, silver and gold medals.', 'Three ways lead to the finish. The harder one is worth much more.', 'You have ten minutes. In the last 30 seconds a fall ends your run.'],
+    modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }, { id: 'duos', name: 'Duos', teams: 4, size: 2 }, { id: 'squads', name: 'Squads', teams: 2, size: 4 }],
+    maps: [
+      { id: 'ascent', name: 'The Ascent', about: 'Out of the woods, past a waterfall and up cliffs into the snow, all round a mountain.' },
+      { id: 'depths', name: 'The Depths', about: 'Mine, crystals, fire and ruins, round a shaft of light in a cave without end.' },
+      { id: 'playroom', name: 'The Playroom', about: 'As small as a toy: over dominoes, books and pencils, round a rocket.' },
+      { id: 'funfair', name: 'The Funfair', about: 'Merry-go-round, roller coaster and cups at nightfall, up to the great wheel.' },
+    ],
+    rounds: 1, roundChoices: [1, 2, 3], counts: 'time',
   },
   tgttos: {
     id: 'tgttos', name: 'To Get to the Other Side', icon: 'chicken_spawn_egg',
@@ -88,7 +93,7 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
     rules: ['Get to the platform on the other side before the others.', 'The earlier you are there, the more points you get.', 'You have wool to build with, and falling puts you back at the start.', 'Every round is on another map. Whoever is not there in time gets nothing.'],
     modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }],
     maps: [{ id: 'cliffs', name: 'Cliffs', about: 'Rock pillars over a deep gorge.' }, { id: 'treetops', name: 'Treetops', about: 'From crown to crown.' }, { id: 'glacier', name: 'Glacier', about: 'Slippery floes, one after the other.' }, { id: 'terraces', name: 'Terraces', about: 'Up a hill of ledges.' }, { id: 'broken_bridge', name: 'Broken Bridge', about: 'What is missing of it you have to build.' }],
-    rounds: 5, roundChoices: [1, 3, 5],
+    rounds: 5, roundChoices: [1, 3, 5], counts: 'time',
   },
   survival_games: {
     id: 'survival_games', name: 'Survival Games', icon: 'bow',

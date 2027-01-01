@@ -55,6 +55,9 @@ export class Legs {
   /** Where its way leads next, for whoever wants to know. */
   get next(): Spot | undefined { return this.path[this.at]; }
   get reachable(): boolean { return this.whole; }
+  /** Is a jump not to be made yet (as what it goes to is not there)? `short`: there is little room to stand back. */
+  holds: ((from: Step, to: Step) => boolean) | null = null;
+  short = false;
   /** What comes next. */
   get ahead(): Step | undefined { return this.path[this.at]; }
 
@@ -89,6 +92,8 @@ export class Legs {
     // Not a step further for a long while: think anew, and not of the same way.
     if (Math.hypot(p.x - this.wasAt.x, p.z - this.wasAt.z) + Math.abs(p.y - this.wasAt.y) > 0.8) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
     else if (now - this.wasAt.tick > (this.bounds ? 32 : 70)) { this.ban(); this.wasAt.tick = now; this.path = []; }
+    // Off the edge a moment ago, for the longest of jumps: now.
+    if (this.dare === now - 1 && p.onGround && this.path[this.at]?.how === 'jump') { this.leap(me, this.path[this.at - 1], this.path[this.at]); return 'going'; }
     const here = this.ground.under(p.x, p.y, p.z);
     if (!here) { // on the very rim of something: towards the middle of whatever is next
       const n = this.path[this.at] ?? { x: Math.floor(p.x), z: Math.floor(p.z) };
@@ -268,7 +273,7 @@ export class Legs {
       const f = { ...s }; tickPhysics(f, this.input(me, yaw, 1, true, false), w);
       const last = this.ground.free(f.x, h - 0.2, f.z, 0.18);
       if (n > 2 && this.lands(me, t, 0.5, true, s)) return true;
-      if (last) return this.lands(me, c, 0.76, true, s);
+      if (last && this.lands(me, c, 0.76, true, s)) return true;
     }
     return false;
   }
@@ -281,6 +286,14 @@ export class Legs {
   }
   private leap(me: BotClient, from: Step, to: Step): void {
     const p = me.physics, t = this.aim(to), dx = t.x - from.x - 0.5, dz = t.z - from.z - 0.5, d = Math.hypot(dx, dz), ux = dx / d, uz = dz / d;
+    if (this.holds?.(from, to) && p.onGround) {
+      // Not yet: a few steps back, and ready to run.
+      const q = this.runUp(from, ux, uz, this.short ? 4 : 2), rx = q.x - p.x, rz = q.z - p.z, r = Math.hypot(rx, rz), back = rx * ux + rz * uz < 0;
+      this.run = { ...q, since: me.ticks, at: this.at }; this.wasAt.tick = me.ticks;
+      this.turn(me, r < 0.15 ? Math.atan2(-dx, -dz) : back ? Math.atan2(rx, rz) : Math.atan2(-rx, -rz), 1.2);
+      if (r > 0.15) { me.input.forward = back ? -1 : 1; me.input.sneak = r < 0.4; }
+      return;
+    }
     if (this.run) {
       // Backwards, with the eyes on the other side, until running from here would work out.
       const rx = this.run.x - p.x, rz = this.run.z - p.z, r = Math.hypot(rx, rz), n = me.ticks - this.run.since;
@@ -312,6 +325,8 @@ export class Legs {
       return;
     }
     // A run-up along the line to it. One more step and there is nothing under the feet: back, and once more.
+    // (The farthest ones go off the very edge: one may still jump in the tick after the last foot left it.)
+    if (last && !p.horizontalCollision && p.onGround && s.onGround && this.lands(me, { x: to.x + 0.5, y: to.h, z: to.z + 0.5 }, 0.76, true, s)) { me.yaw = yaw0; me.input.forward = 1; me.input.sprint = true; this.dare = me.ticks; return; }
     if (last || p.horizontalCollision) {
       if (!this.again(me, from, to)) return;
       // Holding on to the edge meanwhile.
@@ -329,10 +344,12 @@ export class Legs {
     this.run = { ...this.runUp(from, dx / d, dz / d, this.tries), since: me.ticks, at: this.at };
     return true;
   }
+  /** When it ran off an edge to jump in the very next tick. */
+  private dare = -1;
   /** Not over the edge with whatever speed is left: hold on to it. */
   private cling(me: BotClient): void {
     const p = me.physics, s: PhysicsState = { ...p };
-    if (!p.onGround) return;
+    if (!p.onGround || this.dare === me.ticks) return;
     tickPhysics(s, this.input(me, me.yaw, me.input.forward, me.input.sprint, false), this.ground.world);
     if (this.over(s)) { me.input.sneak = true; me.input.sprint = false; }
   }
