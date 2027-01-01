@@ -77,3 +77,9 @@ Written down from the user's messages. **Order the user set: first the stage (al
 > But for the parkour tag map expansion do that now and also make the maps for all games cooler like look battle box has good variety but no depth look at MCCI battle boxtheir maps are insanely cool you need much more diversity in maps for battle box and others
 > When I say parkour tag map expansion as in make the maps much bigger look at real mcc it is massive these maps are tiny
 > Also add to list trial chambers need to be much closer to Java, it's not big enough nowhere enough vaults and shi and just yeah make ominous bottle chance a bit higher
+
+## Said on 1 January, done with Survival Games (Update 13.3)
+
+- "Make it so u can talk to your teammate even bots": a team chat in the minigames; bots on one's side read it, do what is asked and answer.
+- "Also they can order too sometimes": now and then a bot asks for something itself ("come with me", "fill the wool", "help!"), and yes or no is an answer.
+- "But not all teammates talking at once": one of them speaks for all, with a pause between any two lines.

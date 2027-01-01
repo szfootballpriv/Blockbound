@@ -100,7 +100,7 @@ export class TagBrain implements Player {
       const far = this.far = flood(this.ground, here, 110, 12), was = this.target;
       let best = Infinity; this.target = null;
       for (const [id, k] of this.known) {
-        const d = far.of(this.spotOf(k)), c = (d < Infinity ? d : 60 + Math.hypot(k.x - p.x, k.z - p.z)) + (me.ticks - k.tick) * 0.25 + Math.random() * w.blunder - (id === was ? 4 : 0);
+        const d = far.of(this.spotOf(k)), c = (d < Infinity ? d : 60 + Math.hypot(k.x - p.x, k.z - p.z)) + (me.ticks - k.tick) * 0.25 + Math.random() * w.blunder - (id === was ? 4 : 0) - (id === this.match.orderOf(this.seat)?.foe?.id ? 200 : 0);
         if (c < best) { best = c; this.target = id; }
       }
       const k = this.target ? this.known.get(this.target) : undefined;
@@ -182,6 +182,14 @@ export class TagBrain implements Player {
     if (m.phase === 'play' && age > 40) { const s = slotWith(me, 'ender_eye'); if (s >= 0 && me.coolingDown('blockbound:ender_eye') <= 0 && me.ticks % 7 === 0) { me.selectSlot(s); me.input.press('use'); } }
     const from = k && age < 160 ? this.spotOf(k) : null, theirs = from && here ? m.fieldOf(from, me.ticks) : null;
     const near = theirs && here && age < 60 ? Math.min(60, theirs.of(here)) : 60, chased = near < w.wary + (this.chased ? 3 : 0);
+    // What one of its side asked for, as long as the hunter is not near.
+    const o = m.orderOf(this.seat), b = o && o.with !== this.seat.id ? this.bodyOf(o.with) : undefined, to_ = o?.do === 'stay' ? o.at : o?.do === 'follow' || o?.do === 'help' ? b : undefined;
+    if (to_ && here && !chased) {
+      const d = Math.hypot(to_.x - p.x, to_.z - p.z);
+      this.goal = null; this.chased = false;
+      if (d > (o!.do === 'stay' ? 1.2 : 3.2) || Math.abs(to_.y - p.y) > 2.5) this.legs.go(me, { x: to_.x, y: to_.y, z: to_.z }, this.o, o!.do === 'stay' ? 0.8 : 2.6); else if (k) this.look(me, k.x, k.y + 1.2, k.z); else if (b) me.yaw = b.yaw;
+      return;
+    }
     // Really safe (one knows where the hunter is, that is a long way off, and there are ways on from here): one may stand and watch for a while.
     if (this.rest > me.ticks && here && !chased && near >= REST.near && dist > 14 && age < 40) { if (k) this.look(me, k.x, k.y + 1.2, k.z); if (me.physics.onGround && Math.hypot(p.vx, p.vz) > 0.05) this.legs.go(me, { x: here.x + 0.5, y: here.h, z: here.z + 0.5 }, this.o, 0.4); return; }
     const left = this.goal ? Math.hypot(this.goal.x + 0.5 - p.x, this.goal.z + 0.5 - p.z) + Math.abs(this.goal.h - p.y) * 0.5 : 0;
@@ -197,6 +205,9 @@ export class TagBrain implements Player {
     const r = this.legs.go(me, { x: this.goal.x + 0.5, y: this.goal.h, z: this.goal.z + 0.5 }, { ...this.o, avoid: chased && this.safe ? (s) => !this.safe!.has(s) : by && off > 2.5 ? (s) => Math.hypot(s.x + 0.5 - by.x, (s.h - by.y) * 0.7, s.z + 0.5 - by.z) < (dist > 7 ? 3.6 : 2.4) : undefined }, 0.6);
     if (r !== 'going') this.goal = null;
   }
+  private bodyOf(id: string) { const s = this.match.seat(id); return s?.up ? this.match.body(s) : undefined; }
+  /** What it would say it is at. */
+  doing(): string { const m = this.match; return m.phase === 'count' ? 'I am getting ready.' : m.isHunter(this.seat) ? (this.target ? 'I am after one of them!' : 'I am looking for the runners.') : this.chased ? 'The hunter is after me!' : 'I am keeping away from the hunter.'; }
   /** In a corner one is caught: how little room there is to run on from a place, 0 to 1. */
   private cornered(s: Spot): number { return Math.max(0, 0.62 - this.ground.room(s)) * 1.6; }
   /** Out in a corner of the whole arena: there are only half as many ways to run from there. */
@@ -207,6 +218,7 @@ export class TagBrain implements Player {
   private lap(me: BotClient, here: Spot, theirs: Far | null, age: number): Spot | null {
     const m = this.match, w = WITS[this.level], p = me.physics, mates = this.mates(), [den] = m.marks('den').filter((o) => o.of === m.arenaOf(this.seat));
     const v = Math.hypot(p.vx, p.vz) || 1, sure = Math.max(0.3, 1 - age / 160), mine = flood(this.ground, here, 30, 12);
+    const told = m.orderOf(this.seat), apart = told?.do === 'split' ? this.bodyOf(told.with) : undefined;
     let best: Spot | null = null, most = -Infinity;
     for (const s of mine.spots) {
       const far = mine.of(s);
@@ -217,6 +229,7 @@ export class TagBrain implements Player {
       c += Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 70;
       c += (dx * p.vx + dz * p.vz) / d / v * 1.6 - this.cornered(s) * 6 - this.outer(s) + Math.min(far, 22) * 0.12 + Math.min(s.h - this.ground.low, 16) * 0.16;
       for (const o of mates) c -= Math.max(0, 11 - Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5)) * 0.4;
+      if (apart) c -= Math.max(0, 26 - Math.hypot(apart.x - s.x - 0.5, apart.z - s.z - 0.5)) * 0.7;
       c += Math.random() * (3 + w.blunder * 0.5);
       if (c > most) { most = c; best = s; }
     }

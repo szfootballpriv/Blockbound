@@ -45,7 +45,7 @@ export async function startApp(o: AppOptions): Promise<App> {
     return {
       seconds: (Date.now() - since) / 1000, cpu: (cpu.user + cpu.system) / 1e6, rss: m.rss, heap: m.heapUsed, external: m.external, connections: gateway.connections, sent: { ...gateway.sent, wire: gateway.wire }, received: gateway.received,
       rooms: [...hub.rooms.values()].map((r) => ({
-        id: r.id, players: r.online, tick: r.ticks.read(), save: r.saveTimes.read(), chunks: r.chunks.stats(), mobs: r.server.mobs.mobs.size, refused: r.guard.total, ticks: r.server.tickCount,
+        id: r.id, players: r.online, tick: r.ticks.read(), save: r.saveTimes.read(), chunks: r.chunks.stats(), mobs: r.server.mobs.mobs.size, refused: r.guard.total, ticks: r.server.tickCount, resting: r.mcc?.resting,
       })),
     };
   };

@@ -3,6 +3,7 @@ import type { BotLevel } from '../../pvp/kit';
 import { MAIN, type ParkourWarrior } from '../games/parkourWarrior';
 import type { Seat } from '../match';
 import type { Step } from './ground';
+import { waits } from './hands';
 import { Legs, type WayOptions } from './legs';
 import { FEET } from './skill';
 
@@ -52,6 +53,7 @@ export class CourseBrain implements Player {
       if (r.end !== this.end) { to = at.ends[this.end]; low = Math.min(low, at.checks[MAIN].y - 4); }
       else { const [f] = m.marks('finish'); to = { ...f, x: f.x + (at.ends[this.end].x - at.checks[MAIN].x), z: f.z + (at.ends[this.end].z - at.checks[MAIN].z) }; if (!m.ground.under(to.x, to.y, to.z)) to = f; }
     } else if (r.at % 3 === 0 && this.sides[r.at / 3] && !this.crowd(r.at / 3) && !m.tricky(r.at / 3, 0) && !r.medals[r.at / 3] && m.timer > 3600) to = at.sides[(r.at / 3) * 4];
+    if (waits(me, m, this.seat)) { this.spot[3] = me.ticks; this.since++; return; }
     if (me.ticks < this.wait) { this.spot[3] = me.ticks; const d = Math.atan2(-(to.x - p.x), -(to.z - p.z)); me.yaw = d; return; }
     // Somewhere it cannot get on from: back, as anybody would.
     if (me.ticks - this.since > 1500) { this.since = me.ticks; if (!r.side && r.at === MAIN) this.end = 0; m.used(this.seat, 'blockbound:feather'); return; }

@@ -2,6 +2,7 @@ import type { ClientMessage, Difficulty, GameMode, ServerMessage } from '../game
 import type { Reach } from '../commands/names';
 import type { MatchSetup } from '../pvp/kit';
 import type { MccView } from '../mcc/view';
+import type { TeamId } from '../mcc/games';
 import { BLOCKS } from '../world/blocks';
 
 /**
@@ -171,10 +172,11 @@ export interface JoinInfo {
 export interface ArenaSide { id: string; name: string; health: number; absorption: number; score: number }
 export interface ArenaView { a: ArenaSide; b: ArenaSide; phase: 'countdown' | 'fight' | 'over' | 'done'; round: number; rounds: number; ticks: number | null; winner: string | null; message: string; waiting: string[] }
 
-export type ChatScope = 'server' | 'party' | 'private';
+/** `team`: one's own side in a match of the minigames, bots included. */
+export type ChatScope = 'server' | 'party' | 'private' | 'team';
 /** Things the server tells without being asked. */
 export type Notice =
-  | { n: 'chat'; scope: ChatScope; id: number; from: string; tag: string; text: string; to?: string; role?: Role }
+  | { n: 'chat'; scope: ChatScope; id: number; from: string; tag: string; text: string; to?: string; role?: Role; team?: TeamId; bot?: true; /** It can be answered with yes or no. */ asks?: true }
   | { n: 'system'; text: string; kind?: 'join' | 'leave' | 'death' | 'info' | 'warn' }
   | { n: 'social'; state: SocialState }
   | { n: 'invite'; invite: InviteInfo }

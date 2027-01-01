@@ -11,6 +11,7 @@ import type { How, MatchViewM, News, Phase, ResultRow, Ring, Row, Who } from './
 import { Podium } from './podium';
 import type { Outcome } from './stats';
 import type { Mob } from '../server/mobs/Mob';
+import type { Foe, Want } from './bots/teamTalk';
 
 /** Somebody's place in a match. It stays theirs for a while when the connection is lost. */
 export interface Seat {
@@ -41,6 +42,20 @@ export interface Seat {
   quit: boolean;
 }
 
+/** What a bot has been told by somebody of its side (or has set itself to do for it), until it is done or forgotten. */
+export interface Standing {
+  do: 'follow' | 'stay' | 'help' | 'attack' | 'back' | 'middle' | 'loot' | 'crate' | 'table' | 'wool' | 'left' | 'right' | 'heal' | 'give' | 'split';
+  /** Whose word it is, or whom it is about: a seat id. */
+  with: string;
+  until: number; round: number;
+  /** Whom to go for, where there is somebody in particular. */
+  foe?: Foe | null;
+  at?: { x: number; y: number; z: number };
+  what?: Want;
+  /** How it came out: whoever talks for the side says so. */
+  done?: 'done' | 'cannot';
+}
+
 /** What a match needs of whoever runs it. */
 export interface MatchHost {
   readonly server: GameServer;
@@ -54,6 +69,8 @@ export interface MatchHost {
   outcome(id: string, o: Outcome): void;
   /** Back to the lobby. */
   home(p: ServerPlayer): void;
+  /** One of a side says something to one of its people. `asks`: it can be answered with yes or no. */
+  talk(to: string, by: Seat, text: string, asks?: boolean): void;
 }
 
 export const COUNT_TICKS = 100, NEXT_COUNT = 60, OVER_TICKS = 90, DONE_TICKS = 240;
@@ -602,7 +619,12 @@ export abstract class MccMatch {
   }
   tell(text: string): void { this.news({ what: 'line', text }); }
   /** Something one of a side says to its own people. */
-  toSide(team: TeamId, by: Seat, text: string): void { for (const s of this.inIt) if (s.team === team && !s.bot) this.news({ what: 'line', text: `${by.name}: ${text}` }, s); }
+  /** When somebody of a side last said something to it, and who: they do not all talk at once. */
+  readonly spoke = new Map<TeamId, { at: number; by: Seat }>();
+  toSide(team: TeamId, by: Seat, text: string, asks = false): void { this.spoke.set(team, { at: this.tick, by }); for (const s of this.inIt) if (s.team === team && !s.bot && s.away === null) this.host.talk(s.id, by, text, asks); }
+  /** What bots have been told. */
+  readonly standing = new Map<Seat, Standing>();
+  orderOf(s: Seat): Standing | undefined { const o = this.standing.get(s); if (o && !o.done && (this.tick > o.until || o.round !== this.round)) { this.standing.delete(s); return undefined; } return o?.done ? undefined : o; }
   /** A moment that everybody should notice. */
   big(text: string, sub = '', team?: TeamId): void { this.news({ what: 'big', text, ...(sub ? { sub } : {}), ...(team ? { team } : {}) }); }
   /** Somebody is through, as the how-manieth. */

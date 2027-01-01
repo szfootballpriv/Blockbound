@@ -1,5 +1,6 @@
 import type { BotClient } from '../../bot/BotClient';
 import { raycast } from '../../interaction/raycast';
+import type { MccMatch, Seat } from '../match';
 
 /** Where in the hotbar something is, or -1. */
 export const slotWith = (me: BotClient, item: string): number => me.inventory.slots.findIndex((s, i) => i < 9 && s?.item === `blockbound:${item}`);
@@ -23,4 +24,14 @@ export function aimInto(me: BotClient, x: number, y: number, z: number, reach = 
     return true;
   }
   return false;
+}
+
+/** In a race: somebody of its side asked it to wait for them, and they are not here yet. */
+export function waits(me: BotClient, m: MccMatch, seat: Seat): boolean {
+  const o = m.orderOf(seat);
+  if (o?.do !== 'stay' || !me.physics.onGround) return false;
+  const s = m.seat(o.with), b = s && m.body(s), p = me.physics;
+  if (!b || !s.up || Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z) < 3.5) { m.standing.delete(seat); return false; }
+  me.yaw = Math.atan2(-(b.x - p.x), -(b.z - p.z));
+  return true;
 }

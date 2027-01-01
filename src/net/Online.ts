@@ -1,11 +1,12 @@
 import type { KitLayout } from '../pvp/kit';
 import type { MccView } from '../mcc/view';
+import type { TeamId } from '../mcc/games';
 import { Connection, NetError } from './connection';
 import { RemoteLink } from './RemoteLink';
 import { CLOSE_FLOOD, CLOSE_REPLACED, type ArenaView, type ChatScope, type InviteInfo, type JoinInfo, type Notice, type OwnProfile, type Role, type ServerRules, type SocialState } from './wire';
 
 /** A line of the chat. */
-export interface ChatLine { id: number; kind: ChatScope | 'join' | 'leave' | 'death' | 'info' | 'warn'; from?: string; tag?: string; to?: string; role?: Role; text: string; at: number; mine?: boolean }
+export interface ChatLine { id: number; kind: ChatScope | 'join' | 'leave' | 'death' | 'info' | 'warn'; from?: string; tag?: string; to?: string; role?: Role; text: string; at: number; mine?: boolean; team?: TeamId; bot?: true; asks?: true }
 export type Player = Extract<Notice, { n: 'who' }>['players'][number];
 type Left = Extract<Notice, { n: 'left' }>;
 
@@ -236,7 +237,7 @@ export class Online {
 
   private notice(n: Notice): void {
     switch (n.n) {
-      case 'chat': this.add({ id: n.id, kind: n.scope, from: n.from, tag: n.tag, to: n.to, role: n.role, text: n.text, at: Date.now(), mine: n.from === this.me?.username }); break;
+      case 'chat': this.add({ id: n.bot ? --this.stray : n.id, kind: n.scope, team: n.team, bot: n.bot, asks: n.asks, from: n.from, tag: n.tag, to: n.to, role: n.role, text: n.text, at: Date.now(), mine: n.from === this.me?.username }); break;
       case 'system': this.add({ id: --this.stray, kind: n.kind ?? 'info', text: n.text, at: Date.now() }); break;
       case 'social': this.social = n.state; this.onChange(); break;
       case 'invite': this.onInvite(n.invite); break;

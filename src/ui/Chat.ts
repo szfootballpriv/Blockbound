@@ -5,10 +5,13 @@ import { CommandLine, type Advice } from './CommandLine';
 import { LIMITS, type ChatScope } from '../net/wire';
 import { bars } from './OnlineMenus';
 import { esc } from './Menus';
+import { TEAMS } from '../mcc/games';
 import { richHtml } from './richText';
 
 /** A line stays this long while one plays, and fades at the end of it (vanilla: 10 s). */
 const SHOWN_MS = 10_000, SHOWN_LINES = 10;
+/** What a bot asked can be answered with one touch for so long. */
+const ASKED_MS = 15_000;
 export interface ChatActions {
   close(): void;
   /** Run a command; it has its slash. */
@@ -17,6 +20,8 @@ export interface ChatActions {
   advise(id: number, text: string): void;
   /** Say something where nobody else is. */
   alone(text: string): void;
+  /** Say something to one's own side. */
+  team(text: string): void;
   /** Is there anybody to talk to in a world of one's own? */
   company?(): boolean;
 }
@@ -35,12 +40,17 @@ export class Chat {
   private line: CommandLine;
   private scopeBtn: HTMLButtonElement;
   private list: HTMLElement;
+  private quick: HTMLElement;
   open = false;
   /** Is there anyone to write to, or is this somebody's own world? */
   private alone = false;
   private scope: ChatScope = 'server';
   /** Whom private lines go to. */
   private to = '';
+  /** One is on a side: its colour, and what one may want to tell it in a hurry. */
+  private side: { css: string; quick: readonly string[] } | null = null;
+  /** A bot has asked something, and can still be answered (performance.now). */
+  private askedUntil = 0;
   private sent: string[] = [];
   private back = 0;
   private drawnList = '';
@@ -48,7 +58,7 @@ export class Chat {
   constructor(parent: HTMLElement, private online: Online, private actions: ChatActions) {
     this.root = document.createElement('div');
     this.root.className = 'chat hidden';
-    this.root.innerHTML = `<div class="chat-log" data-testid="chat-log" role="log"></div>
+    this.root.innerHTML = `<div class="chat-log" data-testid="chat-log" role="log"></div><div class="chat-quick hidden" data-testid="chat-quick"></div>
       <div class="chat-help hidden" data-testid="chat-help"></div><div class="chat-menu hidden" data-testid="chat-menu" role="listbox"></div>
       <div class="chat-bar hidden"><button class="btn" data-scope title="Whom to write to"></button><div class="chat-field"><div class="chat-paint" aria-hidden="true"><span></span></div><input type="text" maxlength="${LIMITS.chat}" data-testid="chat-input" aria-label="Chat message" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send"></div><button class="btn" data-send>Send</button><button class="btn" data-chat-close aria-label="Close chat">&#10005;</button></div>
       <div class="player-list hidden" data-testid="player-list"></div>`;
@@ -59,6 +69,8 @@ export class Chat {
       advise: (id, text) => this.actions.advise(id, text), is: (v) => v[0] === '/', near: () => this.alone, most: LIMITS.chat, changed: () => this.drawScope(),
     });
     this.input.addEventListener('keydown', (e) => this.key(e));
+    this.quick = q('.chat-quick');
+    this.quick.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-say]'); if (!b) return; this.actions.team(b.dataset.say!); this.askedUntil = 0; this.close(); });
     q('[data-send]').addEventListener('click', () => this.send());
     q('[data-chat-close]').addEventListener('click', () => this.close());
     this.scopeBtn.addEventListener('click', () => { this.nextScope(); this.input.focus(); });
@@ -88,6 +100,16 @@ export class Chat {
     if (!v) { if (this.open) this.shut(); this.showList(false); this.log.innerHTML = ''; this.scope = 'server'; }
   }
 
+  get teamed(): boolean { return !!this.side; }
+  /** On a side from now on (what is written goes to it unless one chooses otherwise), or on none any more. */
+  setTeam(side: { css: string; quick: readonly string[] } | null): void {
+    const was = this.side;
+    this.side = side;
+    if (side && !was) this.scope = 'team'; else if (!side && this.scope === 'team') this.scope = 'server';
+    if (!side) this.askedUntil = 0;
+    if (this.open) this.drawScope();
+  }
+
   /** All that was written so far, and nothing twice: some of it came while the world was loading. */
   fill(lines: readonly ChatLine[]): void {
     for (const el of [...this.log.children]) if (!el.classList.contains('rich')) el.remove();
@@ -97,7 +119,11 @@ export class Chat {
     this.tidy();
   }
 
-  add(l: ChatLine): void { this.put(this.lineOf(l)); }
+  add(l: ChatLine): void {
+    if (l.asks) this.askedUntil = performance.now() + ASKED_MS;
+    this.put(this.lineOf(l));
+    if (l.asks && this.open) this.drawScope();
+  }
   /** Something a command says, or that the game has to tell. */
   addRich(text: Rich, tone?: 'bad' | 'quiet'): void {
     const el = document.createElement('div');
@@ -109,6 +135,7 @@ export class Chat {
     const el = document.createElement('div');
     el.className = `line ${l.kind}`;
     const name = `<b class="${l.role ?? ''}" data-from="${esc(l.from ?? '')}">${esc(l.tag ?? '')}</b>`, text = esc(l.text);
+    if (l.kind === 'team') { el.innerHTML = `<i style="color:${l.team ? TEAMS[l.team].css : ''}">[Team]</i> &lt;${name}&gt; ${text}`; if (l.asks) el.classList.add('asks'); return el; }
     el.innerHTML = l.kind === 'server' ? `&lt;${name}&gt; ${text}` : l.kind === 'party' ? `<i>[Party]</i> &lt;${name}&gt; ${text}` : l.kind === 'private' ? (l.mine ? `<i>To ${esc(l.to ?? '')}:</i> ${text}` : `<i>From ${name}:</i> ${text}`) : text;
     return el;
   }
@@ -140,6 +167,7 @@ export class Chat {
     this.open = this.line.on = false;
     this.root.classList.remove('open');
     this.bar.classList.add('hidden');
+    this.quick.classList.add('hidden');
     this.line.forget();
     this.input.blur();
     this.log.scrollTop = this.log.scrollHeight;
@@ -152,7 +180,7 @@ export class Chat {
       if (this.sent[this.sent.length - 1] !== text) this.sent.push(text);
       if (this.sent.length > 100) this.sent.shift();
       if (text[0] === '/') this.actions.command(text);
-      else if (this.alone) this.actions.alone(text);
+      else if (this.scope === 'team') { this.askedUntil = 0; this.actions.team(text); } else if (this.alone) this.actions.alone(text);
       else void this.online.say(text, this.scope, this.scope === 'private' ? this.to : undefined);
     }
     this.close();
@@ -185,15 +213,21 @@ export class Chat {
   // --- Whom to write to ---------------------------------------------------------------
 
   private nextScope(): void {
-    const all: ChatScope[] = ['server', ...(this.online.social.party ? ['party' as const] : []), ...(this.to ? ['private' as const] : [])];
+    const all: ChatScope[] = [...(this.side ? ['team' as const] : []), ...(this.alone ? [] : ['server' as const]), ...(this.online.social.party ? ['party' as const] : []), ...(this.to ? ['private' as const] : [])];
     this.scope = all[(all.indexOf(this.scope) + 1) % all.length];
     this.drawScope();
   }
   private drawScope(): void {
     if (this.scope === 'party' && !this.online.social.party) this.scope = 'server';
+    const team = this.open && this.scope === 'team' && this.input.value[0] !== '/', quick = team ? [...(performance.now() < this.askedUntil ? ['Yes', 'No'] : []), ...this.side!.quick] : [];
+    this.quick.classList.toggle('hidden', !quick.length);
+    const key = quick.join('|');
+    if (this.quick.dataset.of !== key) { this.quick.dataset.of = key; this.quick.innerHTML = quick.map((t) => `<button class="btn${t === 'Yes' || t === 'No' ? ' answer' : ''}" data-say="${esc(t)}">${esc(t)}</button>`).join(''); }
+    this.root.style.setProperty('--quick', `${this.quick.offsetHeight}px`); // (however many rows they take)
+    this.scopeBtn.style.color = this.scope === 'team' ? this.side!.css : '';
     this.scopeBtn.classList.toggle('hidden', this.alone || this.input.value[0] === '/');
-    this.scopeBtn.textContent = this.scope === 'server' ? 'All' : this.scope === 'party' ? 'Party' : `To ${this.to}`;
-    this.input.placeholder = this.alone ? (this.actions.company?.() ? 'Talk to your bots, or write / for a command' : 'Write / for a command') : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
+    this.scopeBtn.textContent = this.scope === 'team' ? 'Team' : this.scope === 'server' ? 'All' : this.scope === 'party' ? 'Party' : `To ${this.to}`;
+    this.input.placeholder = this.scope === 'team' ? 'Talk to your team: "follow me", "help", "attack red"...' : this.alone ? (this.actions.company?.() ? 'Talk to your bots, or write / for a command' : 'Write / for a command') : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
   }
 
   /** Who is on (vanilla PlayerTabOverlay), while Tab is held. */

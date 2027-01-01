@@ -31,7 +31,8 @@ import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { MccSession, mccMeta, ownAnswers } from '../mcc/MccSession';
 import { drawn } from '../mcc/world';
 import { PLANS } from '../mcc/maps';
-import { GAMES, TEAMS, type GameId, type MatchChoice } from '../mcc/games';
+import { GAMES, TEAMS, type GameId, type MatchChoice, type TeamId } from '../mcc/games';
+import { QUICK } from '../mcc/quick';
 import type { MccPort } from '../mcc/port';
 import { OnlineMcc, mccTouched } from '../net/mccPort';
 import type { MatchViewM, MccView } from '../mcc/view';
@@ -285,6 +286,13 @@ export class App {
       command: (text) => this.game?.send({ t: 'command', text }),
       advise: (id, text) => this.game?.send({ t: 'suggest', id, text }),
       alone: (text) => { this.chat.addRich([{ s: `<${this.game?.playerName ?? 'Player'}> ${text}` }]); if (this.game?.crew?.names.length) this.game.crew.heard(text); },
+      team: (text) => {
+        const g = this.game, you = this.mcc?.view?.match?.you;
+        if (!g || !you) return;
+        if (g.link) { void this.online.say(text, 'team'); return; }
+        this.chat.add({ id: 0, kind: 'team', tag: g.playerName, text, team: you.team, at: Date.now(), mine: true });
+        this.mcc!.said?.(text);
+      },
       company: () => !!this.game?.crew?.names.length,
     });
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
@@ -463,7 +471,7 @@ export class App {
   /** To their lobby on this device, and into a match. */
   async startMcc(choice?: MatchChoice): Promise<void> {
     await this.startWorld(mccMeta(), (game) => {
-      const s = new MccSession(game, (v) => this.onMcc(v), (t) => this.hud.toast(t));
+      const s = new MccSession(game, (v) => this.onMcc(v), (t) => this.hud.toast(t), (l) => { const line = { id: 0, kind: 'team' as const, tag: l.from, text: l.text, team: l.team, bot: true as const, at: Date.now(), ...(l.asks ? { asks: true as const } : {}) }; this.chat.add(line); this.lineSound(line); });
       this.enterMcc(s);
       if (!choice) return;
       void s.ask({ do: 'play', choice }).then((why) => { if (why) this.hud.toast(why); });
@@ -478,7 +486,18 @@ export class App {
     this.mccHud.setVisible(true);
     this.game!.hour = 6000;
   }
-  private leaveMcc(): void { this.hud.root.classList.remove('staged'); this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
+  /** Whoever is on a side can talk to it. */
+  private mccTeam(m: MatchViewM | null | undefined): void {
+    const on = m?.you?.seat && m.phase !== 'waiting' && m.phase !== 'ready' && GAMES[m.game].modes.find((o) => o.id === m.mode)!.size > 1 ? m.you.team : null;
+    if (on === this.talkTeam) return;
+    this.talkTeam = on;
+    const alone = !this.game?.link;
+    if (alone && !on && this.chat.open) this.chat.close();
+    this.chat.setTeam(on ? { css: TEAMS[on].css, quick: QUICK[m!.game] } : null);
+    if (alone) { this.chat.setVisible(!!on, true); this.touch.setChat(!!on); }
+  }
+  private talkTeam: TeamId | null = null;
+  private leaveMcc(): void { this.mccTeam(null); this.hud.root.classList.remove('staged'); this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
   /** The match whose results are still to be shown. */
   private mccSeen: MatchViewM | null = null;
   private mccPad: { tag: string | null; since: number; done: string | null } = { tag: null, since: 0, done: null };
@@ -491,6 +510,7 @@ export class App {
     g.others.nameColour = playing ? (id) => colours.get(id) ?? '#ffffff' : null;
     g.others.outline(playing ? m.outline : undefined);
     g.ghosts = !playing || !!m.ghosts;
+    this.mccTeam(playing ? m : null);
     const plan = PLANS.find((p) => p.id === (playing ? m.map : 'lobby'));
     g.hour = plan?.hour ?? 6000;
     if (!playing || !m.ring) g.ring = null;
@@ -586,13 +606,18 @@ export class App {
 
   // --- On a server elsewhere ------------------------------------------------------------------
 
+  /** How a line of the chat sounds as it comes in. */
+  private lineSound(l: Online['lines'][number]): void {
+    if (l.kind === 'join' || l.kind === 'leave') this.ui.play(`ui.server.${l.kind}`, 0.5);
+    else if (l.kind === 'warn') this.ui.play('ui.error', 0.5);
+    else if (!l.mine && (l.kind === 'private' || l.kind === 'party' || l.kind === 'server' || l.kind === 'team')) { const me = this.online.me?.tag.split('#')[0].toLowerCase(); this.ui.play(l.kind === 'private' || l.asks || (me && l.text.toLowerCase().includes(me)) ? 'ui.chat.mention' : 'ui.chat.message', 0.6); }
+  }
+
   private wireOnline(): void {
     const o = this.online;
     o.onChange = () => this.onlineMenus.changed();
     o.onLine = (l) => {
-      if (l.kind === 'join' || l.kind === 'leave') this.ui.play(`ui.server.${l.kind}`, 0.5);
-      else if (l.kind === 'warn') this.ui.play('ui.error', 0.5);
-      else if (!l.mine && (l.kind === 'private' || l.kind === 'party' || l.kind === 'server')) { const me = this.online.me?.tag.split('#')[0].toLowerCase(); this.ui.play(l.kind === 'private' || (me && l.text.toLowerCase().includes(me)) ? 'ui.chat.mention' : 'ui.chat.message', 0.6); }
+      this.lineSound(l);
       if (this.game?.link) this.chat.add(l);
       else if (l.kind === 'private' && !l.mine && this.onlineMenus.talkingTo !== l.from) this.hud.toast(`${l.tag}: ${l.text.length > 60 ? `${l.text.slice(0, 60)}...` : l.text}`);
     };
@@ -701,7 +726,7 @@ export class App {
 
   private openChat(to?: string, text = ''): void {
     const g = this.game;
-    if (!g || this.session || (this.mcc && !g.link) || (g.state !== 'playing' && g.state !== 'paused')) return;
+    if (!g || this.session || (this.mcc && !g.link && (!this.chat.teamed || text === '/')) || (g.state !== 'playing' && g.state !== 'paused')) return;
     g.setState('inventory'); // the player stands still, and the world goes on
     this.kbm.unlock();
     this.touch.reset();

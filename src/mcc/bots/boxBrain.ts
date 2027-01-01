@@ -6,7 +6,7 @@ import type { BotLevel } from '../../pvp/kit';
 import { AIR } from '../../world/blocks';
 import type { BattleBox } from '../games/battleBox';
 import { TEAMS, type BoxKit } from '../games';
-import type { Seat } from '../match';
+import type { Seat, Standing } from '../match';
 import { BoxTeam, type Member } from './boxTeam';
 import { DeepNav } from './deepNav';
 import { aimInto, slotWith } from './hands';
@@ -58,7 +58,9 @@ export class BoxBrain implements Player {
     t.tick(this.as);
     const p = me.physics, now = m.played, near = this.near(me);
     if (this.potion(me)) return;
-    const listens = this.as.listens, call = listens ? t.call : now < this.alone && t.foes ? 'poke' : t.call === 'fill' ? 'fill' : 'push';
+    const listens = this.as.listens, o = m.orderOf(this.seat);
+    if (o !== this.order) { this.order = o; this.flankSince = -1; this.job = null; }
+    const told = o && ({ attack: 'push', middle: 'push', left: 'push', right: 'push', back: 'hold', wool: 'gather' } as const)[o.do as 'attack'], call = t.foes && told ? told : listens ? t.call : now < this.alone && t.foes ? 'poke' : t.call === 'fill' ? 'fill' : 'push';
 
     // Hurt: out of it for a while, as long as there is somebody to stand in and time to come back.
     const hp = me.stats.health + (me.stats.absorption ?? 0), mates = t.mates().length;
@@ -69,25 +71,55 @@ export class BoxBrain implements Player {
 
     // The wool, for those who are to see to it.
     const c = m.square[4], toMid = Math.hypot(c[0] + 0.5 - p.x, c[2] + 0.5 - p.z), sure = !t.foes || m.timer < 220;
-    if (m.open && !this.back && t.workers.includes(this.seat) && near > (m.timer < 160 && t.foes ? 1.4 : sure ? (toMid < 3.5 ? 2.2 : 3.5) : 4.5) && this.wool(me)) return;
+    if (m.open && !this.back && o?.do === 'wool' && near > 2.4 && this.wool(me)) return;
+    if (m.open && !this.back && (!o || !t.foes) && t.workers.includes(this.seat) && near > (m.timer < 160 && t.foes ? 1.4 : sure ? (toMid < 3.5 ? 2.2 : 3.5) : 4.5) && this.wool(me)) return;
 
     const orders: Orders = { post: null, leash: 5.5, focus: listens ? t.focus : null, back: this.back };
     if (this.back || call === 'poke' || call === 'gather' || call === 'hold') { orders.post = t.post(this.seat); orders.leash = call === 'hold' ? 4.8 : 5.5; }
+    if (o && t.foes && this.obey(me, o, orders, near)) return;
     // The flanker goes round while the others go in.
     if (call === 'push' && this.seat.kit === 'flanker' && listens && !this.flanked && t.foes > 1 && this.round(me, near)) return;
     this.fighter.orders = orders;
     me.input.attack = false;
     this.fighter.play(me);
   }
+  /** Something somebody of its side asked for. True: it has seen to this tick itself. */
+  private order: Standing | undefined;
+  private obey(me: BotClient, o: Standing, orders: Orders, near: number): boolean {
+    const m = this.match, t = this.team, p = me.physics, about = m.seat(o.with), b = about?.up && about !== this.seat ? t.body(about) : null;
+    switch (o.do) {
+      case 'follow': case 'help': case 'heal': {
+        if (!b) { m.standing.delete(this.seat); return false; }
+        if (o.do === 'heal') {
+          const heal = HEALS.find((n) => slotWith(me, n) >= 0);
+          if (!heal) { m.standing.delete(this.seat); return false; }
+          if (Math.hypot(b.x - p.x, b.z - p.z) < 6.5 && near > 2.5 && this.fighter.aid(me, `blockbound:${heal}`, () => (about!.up ? t.body(about!) : null))) { m.standing.delete(this.seat); this.fighter.play(me); return true; }
+        }
+        // Round whoever it is, each in a place of their own; and after those who are at them.
+        const a = m.inIt.indexOf(this.seat) * 2.1, x = b.x + Math.cos(a) * 1.8, z = b.z + Math.sin(a) * 1.8;
+        orders.post = { x, y: b.y, z, px: x, pz: z }; orders.leash = o.do === 'help' ? 8 : 4.5; orders.back = false;
+        const at = t.spotted(40).sort((c, d) => Math.hypot(c.x - b.x, c.z - b.z) - Math.hypot(d.x - b.x, d.z - b.z))[0];
+        if (at && Math.hypot(at.x - b.x, at.z - b.z) < 9) orders.focus = at.id;
+        return false;
+      }
+      case 'stay': orders.post = { ...o.at!, px: o.at!.x, pz: o.at!.z }; orders.leash = 5; return false;
+      case 'attack': case 'middle': if (o.foe?.id) { if (!m.seat(o.foe.id)?.up) o.done = 'done'; else orders.focus = o.foe.id; } return false;
+      case 'left': case 'right': if (this.round(me, near, o.do === 'left' ? -1 : 1)) return true; m.standing.delete(this.seat); return false;
+      default: return false;
+    }
+  }
+  /** What it would say it is at. */
+  doing(): string { const m = this.match; return m.phase === 'count' ? 'I am waiting for the glass to go.' : this.back ? 'I am hurt, I need a moment.' : this.team.workers.includes(this.seat) ? 'I am filling the wool.' : { poke: 'I am behind cover and look for a shot.', gather: 'I am getting to you, we push in a moment.', push: 'I am going in!', hold: 'I am keeping back, they are more than we are.', stop: 'I am stopping them from filling the middle.', fill: 'I am filling the wool.' }[this.team.call]; }
+
   /** How near the nearest of the others is, as far as it knows. */
   private near(me: BotClient): number { const p = me.physics; return Math.min(99, ...this.fighter.known(me).filter(({ b }) => b.stale < 30).map(({ b }) => Math.hypot(b.x - p.x, b.z - p.z) + Math.abs(b.y - p.y))); }
 
   /** Along the wall to their side of the middle. False: it is there, or somebody is in the way. */
-  private round(me: BotClient, near: number): boolean {
+  private round(me: BotClient, near: number, side: 1 | -1 = this.team.flank): boolean {
     const t = this.team, p = me.physics, now = this.match.played, here = t.from(p.x, p.z);
     if (this.flankSince < 0) this.flankSince = now;
     if (near < 4.5 || here.z < -5 || now - this.flankSince > 180) { this.flanked = true; return false; }
-    const wide = t.wide * 0.83, to = here.z > 3 && Math.abs(here.x) < wide - 3 ? t.at(t.flank * wide, 4) : t.at(t.flank * wide, -t.long * 0.35), n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, to.x, p.y, to.z);
+    const wide = t.wide * 0.83, to = here.z > 3 && Math.abs(here.x) < wide - 3 ? t.at(side * wide, 4) : t.at(side * wide, -t.long * 0.35), n = this.fighter.nav.toward(me.ticks, p.x, p.y, p.z, to.x, p.y, to.z);
     if (Math.hypot(to.x - p.x, to.z - p.z) < 1.5) { this.flanked = here.z < 0; if (this.flanked) return false; }
     this.fighter.known(me);
     this.walkOn(me, n.x, n.z);

@@ -3,7 +3,7 @@ import type { WorldMeta } from '../save/WorldStorage';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { drawn } from './world';
 import { PLANS } from './maps';
-import { MccHub } from './hub';
+import { MccHub, type TeamLine } from './hub';
 import { OwnStats } from './stats';
 import type { MccPort } from './port';
 import type { Ask, MccView, RecordsAnswer, StatsAnswer } from './view';
@@ -33,18 +33,19 @@ export class MccSession implements MccPort {
   readonly stats: MccPort['stats'];
   readonly records: MccPort['records'];
 
-  constructor(readonly game: Game, private readonly told: (v: MccView) => void, private readonly words: (text: string) => void) {
+  constructor(readonly game: Game, private readonly told: (v: MccView) => void, private readonly words: (text: string) => void, private readonly talk: (l: TeamLine) => void = () => undefined) {
     const store = new OwnStats(typeof localStorage === 'undefined' ? null : localStorage);
     ({ stats: this.stats, records: this.records } = ownAnswers(store));
     const server = game.server, me = server.players.get(game.playerId)!;
     this.hub = new MccHub(server, {
       chunks: game.chunks!, party: (id) => [id], outcome: (_id, o) => { store.add(o); },
-      view: (_id, v) => { this.view = v; this.told(v); }, say: (_id, t) => this.words(t), matches: 1, bots: 32, wait: 0,
+      view: (_id, v) => { this.view = v; this.told(v); }, say: (_id, t) => this.words(t), talk: (_id, l) => this.talk(l), matches: 1, bots: 32, wait: 0,
     });
     if (!me.name) me.name = 'You';
     this.hub.joined(me);
     game.onTick = () => this.hub.tick();
   }
 
+  said(text: string): void { this.hub.heard(this.game.playerId, text); }
   ask(a: Ask): Promise<string | null> { const why = this.hub.ask(this.game.playerId, a); this.view = this.hub.view(this.game.playerId); return Promise.resolve(why); }
 }

@@ -10,8 +10,10 @@ import { canSeeBox } from '../../server/pvp';
 import { tickPhysics, type PhysicsState } from '../../player/physics';
 import { AIR } from '../../world/blocks';
 import type { LastUp, LootChest } from '../games/lastUp';
-import type { Seat } from '../match';
+import type { Seat, Standing } from '../match';
+import type { ServerPlayer } from '../../server/GameServer';
 import { aimInto, slotWith } from './hands';
+import { armorOf, bare, bladeOf, spare } from './spare';
 import { Legs, flood, type Far, type Ground, type Spot, type WayOptions } from './legs';
 
 /** How good a bot is at this: how often it thinks, how quickly it goes through a chest, how far it looks for a fight, and how sure of itself it bridges. */
@@ -19,11 +21,7 @@ export const WITS: Record<BotLevel, { think: number; grab: number; keen: number;
   easy: { think: 22, grab: 11, keen: 6, quick: false, sees: 22 }, normal: { think: 15, grab: 7, keen: 8, quick: false, sees: 30 },
   hard: { think: 11, grab: 5, keen: 10, quick: true, sees: 40 }, expert: { think: 8, grab: 3, keen: 12, quick: true, sees: 48 },
 };
-export const bare = (s: ItemStack | null | undefined): string => s?.item.slice(11) ?? '';
 
-/** What a thing is worth to have, to tell better from worse. */
-export const armorOf = (s: ItemStack | null | undefined): number => { const a = s ? getItem(s.item)?.armor : undefined; return a ? a.defense * 2 + a.toughness + enchantLevel(s, 'protection') * 1.5 : 0; };
-export const bladeOf = (s: ItemStack | null | undefined): number => { const t = s ? getItem(s.item)?.tool : undefined; return t && (t.kind === 'sword' || t.kind === 'axe') ? t.attackDamage * Math.min(t.attackSpeed, 2) + enchantLevel(s, 'sharpness') * 1.2 + (t.kind === 'sword' ? 0.5 : 0) : 0; };
 /** What one likes to have at hand, in this order: after the blade, the blocks and the bow. */
 const HANDY = [/^golden_apple$/, /^(crossbow)$/, /_(healing|regeneration|strength|swiftness)_potion$|^(healing|regeneration|strength|swiftness)_potion$/, /^ender_pearl$/, /^splash_/, /^creeper_spawn_egg$/, /^tnt$/, /^(cooked_beef|bread|golden_carrot|cooked_porkchop|baked_potato)$/, /^snowball$|^egg$/, /^cobweb$/, /^shield$/];
 
@@ -38,7 +36,7 @@ export class RaiderBrain implements Player {
   protected readonly ground: Ground;
   protected readonly seen = new Set<string>();
   protected thought = -99;
-  protected job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' | 'crate' | 'table' | 'away' } | null = null;
+  protected job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' | 'crate' | 'table' | 'away' | 'order' } | null = null;
   protected since = 0;
   /** Cells it may build in on its way, for the bridge it has in mind. */
   protected span: Set<string> | null = null;
@@ -64,11 +62,15 @@ export class RaiderBrain implements Player {
     this.now = me.ticks;
     if (this.round !== m.round) { this.round = m.round; this.seen.clear(); this.renewed(); }
     if (m.phase === 'count') { me.input.releaseAll(); return; }
+    const told = m.orderOf(this.seat);
+    if (told !== this.order) { this.order = told; this.giving = null; this.healing = -1; if (this.open) { me.closeBag(); this.open = null; } this.legs.reset(); this.job = null; this.span = null; this.thought = -99; }
     if (this.open) { this.search(me); return; }
     const foe = this.near(me);
-    if (this.fights(me, foe)) return;
+    if (this.healing > me.ticks) { this.fighter.play(me); return; }
+    if (this.holdsBack(me, foe)) { this.duel = -1; me.fighting = null; } else if (this.fights(me, foe)) return;
     if (me.fighting !== null && this.duel < me.ticks) me.fighting = null;
     me.input.releaseAll();
+    if (this.hand(me)) return;
     if (this.sort(me, foe)) return;
     if (this.eat(me, foe)) return;
     const here = p.onGround || p.inWater ? this.ground.under(p.x, p.y, p.z) : null;
@@ -229,6 +231,136 @@ export class RaiderBrain implements Player {
     return true;
   }
 
+  // --- What it is told --------------------------------------------------------------------------
+
+  protected order: Standing | undefined;
+  protected healing = -1;
+  private giving: { slot: number; n: number; all: boolean; next: number } | null = null;
+  private cannot = 0; private misled = 0;
+  /** Whoever the order is about, if they are still in it. */
+  protected lead(): ServerPlayer | undefined { const s = this.order && this.match.seat(this.order.with); return s?.up && s !== this.seat ? this.match.body(s) : undefined; }
+  /** Does what it was told keep it out of a fight it need not have? */
+  protected holdsBack(me: BotClient, foe: { r: Rival; d: number } | null): boolean {
+    const o = this.order, p = me.physics;
+    if (!o || !foe) return false;
+    const struck = me.ticks - this.hurtAt < 30, b = o.do === 'follow' || o.do === 'help' ? this.lead() : undefined;
+    switch (o.do) {
+      case 'back': case 'give': return !(struck && foe.d < 3.6);
+      case 'loot': case 'crate': case 'table': case 'middle': return foe.d > 6 && !(struck && foe.d < 9);
+      case 'stay': return Math.hypot(o.at!.x - p.x, o.at!.z - p.z) > 7 && !(struck && foe.d < 3.5);
+      case 'follow': return !!b && Math.hypot(b.x - p.x, b.z - p.z) > 15 && !(struck && foe.d < 6);
+      // Those who are on the other one, not those who happen to be about.
+      case 'help': return !!b && Math.hypot(b.x - p.x, b.z - p.z) > 12 && Math.hypot(b.x - foe.r.x, b.z - foe.r.z) > 12 && !(struck && foe.d < 5);
+      default: return false;
+    }
+  }
+  /** Somewhere to stand at a place, or as near to it as can be. */
+  protected spotNear(x: number, y: number, z: number): Spot | null {
+    let best: Spot | null = null, least = Infinity;
+    for (let r = 0; r <= 3 && !best; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dz)) === r) for (const s of this.ground.spots(Math.floor(x) + dx, Math.floor(z) + dz)) {
+      const v = Math.abs(s.h - y) + Math.hypot(dx, dz) * 0.5;
+      if (s.kind === 'floor' && Math.abs(s.h - y) < 7 && v < least && this.match.outside(s.x + 0.5, s.z + 0.5, this.match.halfAt(160)) === 0) { least = v; best = s; }
+    }
+    return best;
+  }
+  /** Set out for a place. True: on the way, or there. */
+  protected walkTo(me: BotClient, here: Spot, x: number, y: number, z: number, near: number): boolean {
+    const p = me.physics, j = this.job, d = Math.hypot(x - p.x, z - p.z), mine = j?.kind === 'go' && j.why === 'order' ? j : null;
+    if (d < near && Math.abs(y - p.y) < 2.5) { if (mine) { this.job = null; this.legs.reset(); } return !this.job; }
+    if (mine && Math.hypot(mine.at.x - x, mine.at.z - z) < 2 + d * 0.15 && me.ticks - this.since < 400) return true;
+    if (me.ticks < this.cannot) return false;
+    const to = this.spotNear(x, y, z);
+    if (!to || !this.wayTo(me, here, to)) { this.cannot = me.ticks + 50; return false; }
+    this.take({ kind: 'go', at: { x: to.x + 0.5, y: to.h, z: to.z + 0.5 }, why: 'order' }, me);
+    return true;
+  }
+  /** Is there a way, if need be over a bridge of its own? */
+  protected wayTo(me: BotClient, here: Spot, to: Spot): boolean {
+    void me;
+    const avoid = this.ways().avoid, mine = flood(this.ground, here, 60, 3, avoid ? (s) => !avoid(s) : undefined);
+    return this.o.bridges ? this.plan(mine, to) : mine.has(to);
+  }
+  /** Away from somebody, to where one can get. */
+  protected awayFrom(me: BotClient, here: Spot, r: { x: number; z: number }): boolean {
+    const p = me.physics, from = Math.atan2(p.z - r.z, p.x - r.x), mine = flood(this.ground, here, 30, 3);
+    for (let n = 0; n < 9; n++) { const a = from + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.4, k = n > 5 ? 8 : 14, s = this.spotNear(p.x + Math.cos(a) * k, p.y, p.z + Math.sin(a) * k); if (s && mine.has(s)) { this.legs.reset(); this.take({ kind: 'go', at: { x: s.x + 0.5, y: s.h, z: s.z + 0.5 }, why: 'away' }, me); return true; } }
+    return false;
+  }
+  protected finish(how?: 'done' | 'cannot'): void { const o = this.order; if (!o) return; if (how) o.done = how; else this.match.standing.delete(this.seat); this.order = undefined; if (this.job?.kind === 'go') { this.job = null; this.legs.reset(); } }
+  /** What to do about it just now. True: that is settled; false: as it would without. */
+  protected obey(me: BotClient, here: Spot): boolean {
+    const o = this.order, m = this.match, p = me.physics;
+    if (!o) return false;
+    const foes = () => me.foes().filter((r) => m.seat(r.playerId)?.up).map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).sort((a, b) => a.d - b.d);
+    switch (o.do) {
+      case 'follow': case 'help': {
+        const b = this.lead();
+        if (!b) { this.finish(); return false; }
+        if (o.do === 'help') { const f = foes().filter((q) => Math.hypot(q.r.x - b.x, q.r.z - b.z) < 16).sort((a, c) => Math.hypot(a.r.x - b.x, a.r.z - b.z) - Math.hypot(c.r.x - b.x, c.r.z - b.z))[0]; if (f && this.walkTo(me, here, f.r.x, f.r.y, f.r.z, 2)) return true; }
+        const d = Math.hypot(b.x - p.x, b.z - p.z);
+        // What lies by the way is looked into.
+        if (this.job?.kind === 'chest') { if (Math.hypot(this.job.chest.x - b.x, this.job.chest.z - b.z) < 19) return true; this.job = null; this.legs.reset(); }
+        if (o.do === 'follow' && d < 16) for (const c of m.chests) if (Math.hypot(c.x - b.x, c.z - b.z) < 13 && Math.abs(c.y - p.y) < 5 && !this.seen.has(keyOf(c)) && ![...m.goingFor].some(([s, k]) => s !== this.seat && k === keyOf(c))) { const at = this.beside(this.o.bridges ? flood(this.ground, here, 24, 3) : null, c); if (at) { this.take({ kind: 'chest', chest: c, at: at.spot }, me); return true; } this.seen.add(keyOf(c)); }
+        return this.walkTo(me, here, b.x, b.y, b.z, 3 + (Number(this.seat.id.replace(/\D/g, '')) % 3) * 1.1);
+      }
+      case 'stay': return this.walkTo(me, here, o.at!.x, o.at!.y, o.at!.z, 2);
+      case 'middle': { const c = this.centre(); if (Math.hypot(c.x - p.x, c.z - p.z) < 7) { this.finish(); return false; } return this.walkTo(me, here, c.x, c.y, c.z, 6); }
+      case 'attack': {
+        const f = o.foe, is = (s: Seat) => !f || (f.id ? s.id === f.id : s.team === f.team);
+        if (f && !m.inIt.some((s) => s.up && s.team !== this.seat.team && is(s))) { this.finish('done'); return false; }
+        const t = foes().find((q) => is(m.seat(q.r.playerId)!));
+        return !!t && t.d < 90 && this.walkTo(me, here, t.r.x, t.r.y, t.r.z, 1.6);
+      }
+      case 'back': {
+        if (this.job?.kind === 'go' && this.job.why === 'away') return true;
+        const [f] = foes(), b = this.lead();
+        if (f && f.d < 26) return this.awayFrom(me, here, f.r);
+        return !!b && this.walkTo(me, here, b.x, b.y, b.z, 5);
+      }
+      case 'give': { const b = this.lead(); if (!b) { this.finish(); return false; } if (this.walkTo(me, here, b.x, b.y, b.z, 2.6)) this.misled = 0; else if (++this.misled > 12) { this.misled = 0; this.finish('cannot'); return false; } return true; }
+      case 'heal': {
+        const b = this.lead(), item = me.inventory.slots.map((s) => bare(s)).find((n) => /^splash_(healing|regeneration)_potion$/.test(n));
+        if (!b || !item) { this.finish(); return false; }
+        if (Math.hypot(b.x - p.x, b.z - p.z) < 6) { if (this.fighter.aid(me, `blockbound:${item}`, () => this.lead() ?? null)) { this.healing = me.ticks + 26; this.match.standing.delete(this.seat); } return true; }
+        return this.walkTo(me, here, b.x, b.y, b.z, 5);
+      }
+      // (Chests only: the rest of its thinking keeps to that.)
+      default: return false;
+    }
+  }
+  protected centre(): { x: number; y: number; z: number } { const m = this.match, [i] = m.marks('isle').sort((a, b) => Math.hypot(a.x - m.ox, a.z - m.oz) - Math.hypot(b.x - m.ox, b.z - m.oz)); return i ?? { x: m.ox + 0.5, y: 80, z: m.oz + 0.5 }; }
+  /** Somebody of its side is to have something: out with it, at their feet. True: it is at it. */
+  private hand(me: BotClient): boolean {
+    const o = this.order, b = o?.do === 'give' ? this.lead() : undefined, p = me.physics;
+    if (!o || !b || !o.what) { this.giving = null; return false; }
+    if (!this.giving) {
+      if (Math.hypot(b.x - p.x, b.z - p.z) > 3.2 || Math.abs(b.y - p.y) > 2.5) return false;
+      const g = spare(me.inventory, o.what, b.inventory);
+      if (!g) { this.finish('cannot'); return false; }
+      this.giving = { slot: g.slot, n: g.n === 'all' ? 1 : g.n, all: g.n === 'all', next: me.ticks + 5 };
+      me.openBag();
+    }
+    const g = this.giving;
+    this.look(me, b.x, b.y + 0.9, b.z);
+    if (me.ticks < g.next) return true;
+    g.next = me.ticks + 3;
+    if (g.n-- > 0) { me.server.handle(me.player.id, { t: 'inventoryKey', slot: g.slot, to: g.all ? 'all' : 'one' }); return true; }
+    me.closeBag();
+    this.giving = null;
+    this.finish('done');
+    // A step back, so as not to pick it up again.
+    const here = this.ground.under(p.x, p.y, p.z);
+    if (here) this.awayFrom(me, here, b);
+    return true;
+  }
+  /** What it would say it is at. */
+  doing(): string {
+    const j = this.job;
+    if (this.duel > this.now) return 'I am fighting!';
+    if (this.open || j?.kind === 'chest') return 'I am searching a chest.';
+    return j ? { hunt: 'I am going after somebody.', safe: 'I am getting to where the border will not get me.', roam: 'I am looking around.', crate: 'I am after the crate.', table: 'I am going to enchant.', away: 'I am getting away from somebody.', order: 'I am on my way.' }[j.why] : 'I am having a look around.';
+  }
+
   // --- What it has ----------------------------------------------------------------------------
 
   protected readonly key = (slot: number, to: number) => ({ t: 'inventoryKey', slot, to } as const);
@@ -310,6 +442,7 @@ export class RaiderBrain implements Player {
     const m = this.match, p = me.physics, soon = m.halfAt(200), later = m.halfAt(500);
     this.outNow = m.outside(p.x, p.z, m.halfAt(60)) + m.above(p.y, m.lidAt(60));
     if (m.outside(p.x, p.z, soon - 1.5) > 0 || m.above(p.y, m.lidAt(200)) > 0) { this.flee(me, here, soon); return; }
+    if (this.obey(me, here)) return;
     if (this.job) return;
     this.span = null;
     // (By the ways it will take: none of them outside the border.)
@@ -323,7 +456,7 @@ export class RaiderBrain implements Player {
     }
     if (best) { this.take({ kind: 'chest', chest: best.c, at: best.at }, me); return; }
     // Somebody within reach, once it has something to fight with.
-    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
+    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = this.order?.do === 'loot' ? [] : me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
     for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = mine.of(s); if (k < Infinity && (armed || k < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return; } }
     if (this.o.bridges) {
       const goals: { v: number; at: { x: number; y: number; z: number }; job: () => NonNullable<RaiderBrain['job']> | null }[] = [];

@@ -231,6 +231,7 @@ export class BoxTeam {
     const words = ({ poke: null, gather: 'Get together, we push in a moment', push: was === 'gather' || was === 'poke' ? 'Push! All together' : 'Go, go!', hold: 'Back! Stay together behind cover', stop: 'They are filling the middle, stop them!', fill: 'Fill the middle now, no time left!' } as const)[this.call];
     if (!words) return;
     this.said = now;
-    this.match.toSide(this.team, by, words);
+    // (Not into what somebody is saying just now.)
+    if (this.match.tick - (this.match.spoke.get(this.team)?.at ?? -99) >= 30) this.match.toSide(this.team, by, words);
   }
 }

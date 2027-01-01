@@ -10,6 +10,10 @@ import { SHIRTS, type Outfit, type Shirt } from '../net/wire';
 import type { Outcome } from './stats';
 import type { Mob } from '../server/mobs/Mob';
 import type { Ask, MatchCard, MccView } from './view';
+import { SideTalk } from './bots/sideTalk';
+
+/** Something a bot says to its side. `asks`: with yes or no one can answer it. */
+export interface TeamLine { from: string; team: TeamId; text: string; asks?: true }
 
 /** What the hub needs of the game or server it runs in. */
 export interface HubHost {
@@ -20,6 +24,8 @@ export interface HubHost {
   outcome(id: string, o: Outcome): void;
   view(id: string, v: MccView): void;
   say(id: string, text: string): void;
+  /** What one of their side says to them. */
+  talk(id: string, line: TeamLine): void;
   /** At most so many matches and bots at the same time. */
   matches: number; bots: number;
   /** So long others may join before bots take what is left, in ticks. */
@@ -29,9 +35,11 @@ export interface HubHost {
 const BOT_NAMES = ['Ash', 'Birch', 'Cobalt', 'Dune', 'Ember', 'Flint', 'Grove', 'Hazel', 'Iris', 'Juniper', 'Kelp', 'Linden', 'Maple', 'Nimbus', 'Onyx', 'Pebble', 'Quill', 'Rowan', 'Sage', 'Thistle', 'Umber', 'Vesper', 'Willow', 'Zephyr', 'Aspen', 'Basil', 'Clover', 'Drift', 'Echo', 'Fern', 'Glacier', 'Heath', 'Indigo', 'Jasper', 'Lark', 'Moss', 'Nettle', 'Opal', 'Pike', 'Reed', 'Slate', 'Teal', 'Wren', 'Yarrow'];
 const BOT_SHIRTS: Partial<Record<TeamId, Shirt>> = { grey: 'grey', cyan: 'teal', sky: 'blue' };
 const TELL_TICKS = 5;
+/** How often it is seen whether the computer keeps up (ticks), how far off nobody is near, how many ticks are sat out at most, and in matches of how many. */
+const PACE_TICKS = 20, NEAR = 44, REST = 5, CROWD = 12;
 
 /** Told of a bot whether it may act. */
-interface BotSeat { client: BotClient; seat: Seat; match: MccMatch; brain: Player }
+interface BotSeat { client: BotClient; seat: Seat; match: MccMatch; brain: Player; nth: number }
 
 /**
  * The world of the minigames: the lobby, every match that is running, and
@@ -97,6 +105,25 @@ export class MccHub implements WorldRules {
     this.server.respawn(p);
     if (a && a[1].up) a[1].down = 'fell'; else this.home(p);
   }
+
+  // --- Talking --------------------------------------------------------------------------------
+
+  private readonly talks = new Map<string, SideTalk>();
+  /** The side somebody is on, and who of it is a real player; null: there is nobody to talk to. */
+  side(id: string): { team: TeamId; people: string[] } | null {
+    const m = this.matchOf(id), s = m?.seat(id);
+    if (!m || !s || m.phase === 'waiting' || m.phase === 'ready' || m.mode.size < 2) return null;
+    return { team: s.team, people: m.inIt.filter((o) => o.team === s.team && !o.bot).map((o) => o.id) };
+  }
+  /** Somebody said something to their side: the bots of it make of it what they can. */
+  heard(id: string, text: string): void { const at = this.matchOf(id), s = at?.seat(id); if (at && s && this.side(id)) this.talkOf(at, s.team).heard(s, text); }
+  talkOf(m: MccMatch, team: TeamId): SideTalk {
+    const k = `${m.key}/${team}`;
+    let t = this.talks.get(k);
+    if (!t) this.talks.set(k, t = new SideTalk(m, team, () => [...this.bots.values()].filter((b) => b.match === m && b.seat.team === team)));
+    return t;
+  }
+  private chatter(m: MccMatch): void { if (m.mode.size > 1) for (const t of new Set(m.inIt.filter((s) => !s.bot && s.away === null).map((s) => s.team))) this.talkOf(m, t).tick(); }
 
   // --- Coming and going --------------------------------------------------------------------
 
@@ -251,7 +278,7 @@ export class MccHub implements WorldRules {
     client.bars = (id) => { const p = this.server.players.get(id), t = m.seat(id); return p && t?.up ? p.stats.health + p.stats.absorption : 0; };
     client.passes = m.ghosts;
     this.clothe(client.player, s.team);
-    this.bots.set(s.id, { client, seat: s, match: m, brain });
+    this.bots.set(s.id, { client, seat: s, match: m, brain, nth: this.turn + this.bots.size });
   }
   /** Who is with a bot, and who else of its side is one. */
   private sides(m: MccMatch): void {
@@ -281,7 +308,8 @@ export class MccHub implements WorldRules {
 
   private matchHost(): MatchHost {
     const { chunks } = this.host;
-    return { server: this.server, hold: (n, x, z, r) => chunks.hold(`mcc:${n}`, x, z, r), letGo: (n) => chunks.letGo(`mcc:${n}`), loaded: (x, z, r) => chunks.around(x, z, r), changed: () => { this.dirty = true; }, outcome: (id, o) => this.host.outcome(id, o), home: (p) => { this.undress(p); this.home(p); } };
+    return { server: this.server, hold: (n, x, z, r) => chunks.hold(`mcc:${n}`, x, z, r), letGo: (n) => chunks.letGo(`mcc:${n}`), loaded: (x, z, r) => chunks.around(x, z, r), changed: () => { this.dirty = true; }, outcome: (id, o) => this.host.outcome(id, o), home: (p) => { this.undress(p); this.home(p); },
+      talk: (to, by, text, asks) => this.host.talk(to, { from: by.name.replace(/^\[BOT\] /, ''), team: by.team, text, ...(asks ? { asks: true as const } : {}) }) };
   }
   private undress(p: ServerPlayer): void { if (this.outfits.has(p.id)) p.outfit = this.outfits.get(p.id); }
 
@@ -302,20 +330,42 @@ export class MccHub implements WorldRules {
         continue;
       }
       m.step();
+      if (m.phase !== 'ready') this.chatter(m);
       // Whoever only watches comes along to the podium.
       if (m.podium) for (const [id, key] of this.watching) { const p = key === m.key ? this.server.players.get(id) : undefined, v = m.podium.view; if (p && p.y < v.y - 40) this.server.teleport(p, v.x, v.y, v.z, 0, -0.12); }
       if (m.phase === 'count' || (m.phase === 'play' && now % 10 === 0)) this.sides(m);
     }
     this.keepIn();
     // Whoever acts first within a tick has a slight edge: take turns.
-    const all = [...this.bots.values()];
+    const all = [...this.bots.values()], rest = this.pace();
+    const near = rest ? [...this.people].flatMap((id) => { const p = this.server.players.get(id); return p ? [p] : []; }) : [];
     for (let i = 0; i < all.length; i++) {
       const b = all[(i + this.turn) % all.length];
+      if (rest && b.match.phase === 'play' && b.match.inIt.length > CROWD && (b.nth + now) % (rest + 1) !== 0) { const q = b.client.player; if (!near.some((p) => Math.abs(p.x - q.x) < NEAR && Math.abs(p.z - q.z) < NEAR)) continue; }
       if (b.seat.up && !b.match.closing && (b.match.phase === 'play' || b.match.phase === 'count')) b.client.tick(); else if (b.match.phase === 'over' || b.match.phase === 'done') b.client.interaction.reset();
     }
     this.turn++;
     if (this.dirty || ++this.since >= TELL_TICKS) { this.dirty = false; this.since = 0; this.tellAll(); }
   }
+
+  /**
+   * How many ticks in a row bots far from everybody sit out: none, as long as
+   * the computer keeps up. On a small server (or a slow phone) with a great
+   * match, what nobody is near to see goes slower, rather than the whole game.
+   */
+  private rest = 0;
+  private paced = { at: 0, n: 0, good: 0 };
+  private pace(): number {
+    const p = this.paced;
+    if (++p.n < PACE_TICKS) return this.rest;
+    const now = performance.now(), took = (now - p.at) / (PACE_TICKS * 50);
+    p.n = 0; p.at = now;
+    if (took > 1.06 && took < 8) { this.rest = Math.min(REST, this.rest + 1); p.good = 0; }
+    else if (this.rest && took <= 1.03 && ++p.good >= 8) { this.rest--; p.good = 0; }
+    return this.rest;
+  }
+  /** (For measuring.) */
+  get resting(): number { return this.rest; }
 
   /** In the lobby nobody falls out of the world, and whoever watches stays with what they watch. */
   private keepIn(): void {
@@ -334,6 +384,7 @@ export class MccHub implements WorldRules {
     this.matches.splice(this.matches.indexOf(m), 1);
     this.slots.delete(m.slot);
     this.opened.delete(m.key);
+    for (const k of [...this.talks.keys()]) if (k.startsWith(`${m.key}/`)) this.talks.delete(k);
     this.dirty = true;
   }
 

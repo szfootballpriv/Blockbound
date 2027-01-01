@@ -10,8 +10,11 @@ import type { Seat } from '../match';
 import type { Drop } from '../view';
 import type { Spot, WayOptions } from './legs';
 import { canSeeBox } from '../../server/pvp';
-import { RaiderBrain, WITS, armorOf, bare, bladeOf, keyOf } from './raider';
+import { RaiderBrain, WITS, keyOf } from './raider';
+import { armorOf, bare, bladeOf } from './spare';
 
+/** Orders that take it somewhere, past others if need be. */
+const ERRANDS: ReadonlySet<string> = new Set(['follow', 'crate', 'table', 'middle', 'give', 'heal']);
 /** What can be made better at a table. */
 const plain = (s: { item: string; ench?: object } | null | undefined): boolean => { if (!s || s.ench) return false; const d = getItem(s.item); return !!d?.armor && d.armor.slot !== undefined && d.armor.material !== 'elytra' || d?.tool?.kind === 'sword' || d?.tool?.kind === 'axe' || /bow$/.test(s.item); };
 
@@ -40,7 +43,7 @@ export class ScoutBrain extends RaiderBrain {
     super.play(me);
     // Somewhere it only went to be there: as near as one gets will do.
     const j = this.job;
-    if (j?.kind === 'go' && (j.why === 'away' || j.why === 'roam' || j.why === 'safe') && this.legs.nearest && me.ticks - this.since > 20 && this.sg.outside(me.physics.x, me.physics.z, this.sg.halfAt(200)) === 0) { this.job = null; this.legs.reset(); this.thought = -99; }
+    if (j?.kind === 'go' && (j.why === 'away' || j.why === 'roam' || j.why === 'safe' || j.why === 'order') && this.legs.nearest && me.ticks - this.since > 20 && this.sg.outside(me.physics.x, me.physics.z, this.sg.halfAt(200)) === 0) { this.job = null; this.legs.reset(); this.thought = -99; }
   }
   /** Nobody can do anybody harm yet: others are left alone. */
   protected override near(me: BotClient): ReturnType<RaiderBrain['near']> { return this.sg.calm ? null : super.near(me); }
@@ -58,7 +61,7 @@ export class ScoutBrain extends RaiderBrain {
   }
   /** Is this a fight to go into? Not with more of them than of its own around, nor with somebody much better off; and in the first minutes one looks for things, not for trouble. */
   protected dares(me: BotClient, foe: { r: Rival; d: number }): boolean {
-    if (this.sg.played > LAST_STAND) return true;
+    if (this.sg.played > LAST_STAND || this.order?.do === 'attack' || this.order?.do === 'help' || this.order?.do === 'stay') return true;
     if (me.ticks < this.judged && this.judge === foe.r.id) return this.dare;
     const m = this.sg, p = me.physics, near = (x: number, z: number, r: number) => Math.hypot(x - foe.r.x, z - foe.r.z) < r, s = me.inventory.slots;
     const mine = this.strong((me.inventory.armor ?? []).map((a) => a?.item), s.reduce<ItemStack | null>((b, o) => (bladeOf(o) > bladeOf(b) ? o : b), null)?.item, me.stats.health), theirs = this.strong(foe.r.look.armor as (string | null)[], foe.r.look.main ?? undefined, 17);
@@ -75,6 +78,8 @@ export class ScoutBrain extends RaiderBrain {
     if (foe && this.sg.played > 0) {
       // Nearly done for and not cornered: away, and eat.
       const weak = me.stats.health < 7 && this.sg.halfAt() > 16 && foe.d > 2.5, struck = now - this.hurtAt < 25;
+      // With something to do for its side it does not run from everybody on the way.
+      if (!weak && !struck && this.order && ERRANDS.has(this.order.do) && !this.dares(me, foe)) { if (foe.d > 6) { this.duel = -1; return false; } return super.fights(me, foe); }
       if ((weak || (!this.dares(me, foe) && !(struck && foe.d < 4))) && foe.d < 22 && now > this.noFlee) {
         if (this.job?.kind !== 'go' || this.job.why !== 'away' || now - this.since > 100) { if (!this.away(me, foe.r)) { this.noFlee = now + 60; return super.fights(me, foe); } }
         this.duel = -1;
@@ -85,7 +90,7 @@ export class ScoutBrain extends RaiderBrain {
   }
   private noFlee = 0;
   /** Somewhere else, with something between. */
-  private away(me: BotClient, r: Rival): boolean {
+  private away(me: BotClient, r: { x: number; z: number }): boolean {
     const m = this.sg, p = me.physics, half = m.halfAt(300) - 2, from = Math.atan2(p.z - r.z, p.x - r.x);
     for (let n = 0; n < 9; n++) {
       const a = from + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.35, d = 18 + Math.random() * 12, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
@@ -156,13 +161,42 @@ export class ScoutBrain extends RaiderBrain {
     return best;
   }
 
+  // --- What it is told ----------------------------------------------------------------------------
+
+  /** (It is one piece of land, and its legs find out for themselves whether they get there.) */
+  protected override wayTo(): boolean { return true; }
+  protected override awayFrom(me: BotClient, _here: Spot, r: { x: number; z: number }): boolean { return this.away(me, r); }
+  protected override centre(): { x: number; y: number; z: number } { const m = this.match, s = this.spotAt(m.ox + 0.5, m.oz + 0.5, 90); return { x: m.ox + 0.5, y: s?.h ?? 90, z: m.oz + 0.5 }; }
+  protected override obey(me: BotClient, here: Spot): boolean {
+    const o = this.order, m = this.sg, p = me.physics;
+    if (o?.do === 'crate') {
+      if (this.crate) return false;
+      const d = m.drops.filter((q) => q.state !== 'broken').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0], at = d && this.beside(null, { x: d.x, y: d.y, z: d.z } as LootChest, 1.05);
+      if (!d || !at) { this.finish(); return false; }
+      this.crate = d; this.job = null; this.legs.reset(); this.take({ kind: 'go', at: { x: at.spot.x + 0.5, y: at.spot.h, z: at.spot.z + 0.5 }, why: 'crate' }, me);
+      return true;
+    }
+    if (o?.do === 'table') {
+      if (this.bench || (this.job?.kind === 'go' && this.job.why === 'table')) return true;
+      if (this.lapis(me) < 1 || this.toCharm(me) < 0 || this.benches > this.tables) { this.finish(); return false; }
+      const [t] = m.marks('table').filter((q) => m.outside(q.x, q.z, m.halfAt(400)) === 0).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      if (!t) { this.finish('cannot'); return false; }
+      this.tables = this.benches; this.take({ kind: 'go', at: { x: t.x, y: t.y, z: t.z }, why: 'table' }, me);
+      return true;
+    }
+    return super.obey(me, here);
+  }
+  /** Tables it had been at before it was sent to one. */
+  private tables = 0;
+
   // --- Where to ------------------------------------------------------------------------------------
 
-  protected override think(me: BotClient, _here: Spot): void {
+  protected override think(me: BotClient, here: Spot): void {
     const m = this.sg, p = me.physics, soon = m.halfAt(300), later = m.halfAt(900);
     this.outNow = m.outside(p.x, p.z, m.halfAt(80));
     if (m.outside(p.x, p.z, soon - 2) > 0) { this.run(me, soon); return; }
     if (this.job?.kind === 'go' && (this.job.why === 'safe' || this.job.why === 'away')) return;
+    if (this.obey(me, here)) return;
     const armor = (me.inventory.armor ?? []).reduce((n, s) => n + armorOf(s), 0), blade = Math.max(0, ...me.inventory.slots.map(bladeOf)), armed = blade >= 7.5 && armor >= 10, well = me.stats.health >= 12;
     const mates = new Set(m.inIt.filter((s) => s !== this.seat && s.team === this.seat.team).map((s) => m.goingFor.get(s))), dist = (x: number, y: number, z: number) => Math.hypot(x - p.x, z - p.z) + Math.abs(y - p.y) * 1.4;
     // A crate, when it is near enough and there is something to hold it with.
@@ -173,7 +207,7 @@ export class ScoutBrain extends RaiderBrain {
     if (this.job) return;
     if (this.crate) { const at = this.beside(null, { x: this.crate.x, y: this.crate.y, z: this.crate.z } as LootChest, 1.05); if (at && m.outside(this.crate.x, this.crate.z, soon - 1) === 0) { this.take({ kind: 'go', at: { x: at.spot.x + 0.5, y: at.spot.h, z: at.spot.z + 0.5 }, why: 'crate' }, me); return; } this.crate = null; }
     // Somebody it can see, or hears, once it can fight.
-    const foes = m.calm ? [] : me.foes().map((r) => ({ r, d: dist(r.x, r.y, r.z) })).filter((f) => f.d < WITS[this.level].sees * 1.3 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
+    const foes = m.calm || this.order?.do === 'loot' ? [] : me.foes().map((r) => ({ r, d: dist(r.x, r.y, r.z) })).filter((f) => f.d < WITS[this.level].sees * 1.3 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
     const goals: { v: number; go: () => boolean }[] = [];
     // Things near somebody it would rather not meet can wait, and so can those far from its own.
     const shy = foes.filter((f) => f.d < 30 && !(armed && well)).slice(0, 4), side = m.inIt.filter((s) => s.up && s !== this.seat && s.team === this.seat.team).map((s) => m.body(s)!).filter(Boolean), cx = side.reduce((n, b) => n + b.x, 0) / side.length, cz = side.reduce((n, b) => n + b.z, 0) / side.length;

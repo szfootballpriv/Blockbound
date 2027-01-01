@@ -600,18 +600,23 @@ export class Hub {
   }
 
   private async chat(s: Session, d: Data): Promise<void> {
-    const text = tidy(d.text, LIMITS.chat), scope = oneOf(d.scope, ['server', 'party', 'private'] as const, 'server');
+    const text = tidy(d.text, LIMITS.chat), scope = oneOf(d.scope, ['server', 'party', 'private', 'team'] as const, 'server');
     if (!text) return;
     if (!s.chat.take()) refuse('slow', 'You are writing too fast.');
     s.repeats = text === s.lastLine ? s.repeats + 1 : 0;
     s.lastLine = text;
     if (s.repeats >= 3) refuse('slow', 'You have said that already.');
-    let to: Session[] = [], name: string | undefined, role: Role | undefined;
+    let to: Session[] = [], name: string | undefined, role: Role | undefined, side: ReturnType<NonNullable<Room['mcc']>['side']> = null;
     if (scope === 'server') {
       if (!s.on) return refuse('bad', 'You are not on a server.');
       if ((s.on.place.muted ?? 0) > Date.now()) refuse('denied', 'You are muted on this server.');
       to = this.on(s.on.room);
       role = roleOf(s.on.place);
+    } else if (scope === 'team') {
+      side = s.on?.room.mcc?.side(s.account.id) ?? null;
+      if (!s.on || !side) return refuse('bad', 'You have no team to talk to right now.');
+      if ((s.on.place.muted ?? 0) > Date.now()) refuse('denied', 'You are muted on this server.');
+      to = side.people.map((p) => this.sessions.get(p)).filter((o) => !!o);
     } else if (scope === 'party') {
       const p = this.social.party(s.account.id);
       if (!p) return refuse('bad', 'You are not in a party.');
@@ -630,8 +635,10 @@ export class Hub {
     for (const o of to) {
       if (o !== s && this.social.blocks(o.account.id, s.account.id)) continue;
       if (o !== s) { o.heard.push({ from: s.account.id, text, at: Date.now() }); if (o.heard.length > 60) o.heard.shift(); }
-      this.notice(o.account.id, { n: 'chat', scope, id, from: s.account.username, tag: s.account.tag, text: o.account.filter ? tame : text, ...(name ? { to: name } : {}), ...(role && role !== 'member' ? { role } : {}) });
+      this.notice(o.account.id, { n: 'chat', scope, id, from: s.account.username, tag: s.account.tag, text: o.account.filter ? tame : text, ...(name ? { to: name } : {}), ...(role && role !== 'member' ? { role } : {}), ...(side ? { team: side.team } : {}) });
     }
+    // The bots of the side hear it too.
+    if (side) s.on?.room.mcc?.heard(s.account.id, text);
   }
 
   // --- The end ------------------------------------------------------------------------------

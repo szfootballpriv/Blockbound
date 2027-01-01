@@ -5,7 +5,7 @@ import { Beats } from '../beats';
 import type { Tgttos } from '../games/tgttos';
 import type { Mark } from '../maps/Canvas';
 import type { Seat } from '../match';
-import { slotWith } from './hands';
+import { slotWith, waits } from './hands';
 import type { Step } from './ground';
 import { Legs, type WayOptions } from './legs';
 import { FEET } from './skill';
@@ -58,6 +58,7 @@ export class RaceBrain implements Player {
     if (this.wait < 0) this.wait = me.ticks + Math.floor(this.w.look * (0.3 + Math.random() * 1.4));
     if (me.ticks < this.wait && p.onGround) { this.spot[3] = me.ticks; return; }
     if (this.red(me)) { this.spot[3] = me.ticks; this.since++; return; }
+    if (waits(me, m, this.seat)) { this.spot[3] = me.ticks; this.since++; this.stand(me); return; }
     const lane = m.places.lanes[this.lane] ?? [], next = lane[this.at];
     if (!next) { this.hen(me); return; }
     if (this.shut(me)) { this.spot[3] = me.ticks; this.stand(me); return; }
@@ -74,6 +75,8 @@ export class RaceBrain implements Player {
     if (p.onGround && what !== 'pad') { const b = lane[this.at + 1]; if (b && m.farAt(p.x, p.y, p.z) > m.farAt(next.x, next.y, next.z) + 0.015 && Math.hypot(p.x - b.x, p.z - b.z) < 14) { this.on(me); return; } }
     this.care(me, going === 'stuck' || !this.legs.reachable);
   }
+  /** What it would say it is at. */
+  doing(): string { return 'I am running!'; }
   private flying: Mark | null = null;
   private flew = 0;
   private on(me: BotClient): void { this.at++; this.since = me.ticks; this.lost = 0; if (Math.random() > this.w.swift) this.wait = me.ticks + Math.floor(this.w.look * Math.random()); }

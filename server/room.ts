@@ -187,6 +187,7 @@ export class Room {
     if (setup === 'mcc') this.mcc = new MccHub(this.server, {
       ...Room.mcc, chunks: this.chunks, party: (id) => this.host.party(id), outcome: (id, o) => this.host.outcome(id, o),
       view: (id, view) => this.host.notice(id, { n: 'mcc', view }), say: (id, text) => this.host.notice(id, { n: 'system', text, kind: 'info' }),
+      talk: (id, l) => this.host.notice(id, { n: 'chat', scope: 'team', id: 0, from: '', tag: l.from, text: l.text, team: l.team, bot: true, ...(l.asks ? { asks: true } : {}) }),
     }); else if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
     this.applyRules(rules);
   }
