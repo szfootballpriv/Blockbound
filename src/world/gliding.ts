@@ -46,7 +46,8 @@ export const sideAt = (g: Glider, t: number): Side | null => (!g.turn || t < g.t
 export interface Pushed { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround?: boolean }
 
 /** So far into a cell sideways (or its edge from above) one is helped round it, rather than pushed back. */
-const EASE = 0.16, LIFT = 0.36, DUCK = 0.3;
+const EASE = 0.16, DUCK = 0.3;
+export const LIFT = 0.36;
 
 /** All of them in one world. */
 export class Gliders {

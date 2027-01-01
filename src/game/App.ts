@@ -532,6 +532,7 @@ export class App {
     if (!playing || !m.ring) g.ring = null;
     else if (!g.ring || g.ring.start !== m.ring.start || g.ring.x !== m.ring.x || g.ring.z !== m.ring.z) g.ring = { ...m.ring, tick: v.tick, at: performance.now() };
     g.airdrops.set((playing && m.drops) || [], v.tick, m?.key ?? '');
+    g.setWalls(playing ? m.walled : undefined, m?.walls, v.tick);
     g.stage = playing && m.stage && m.phase === 'done' ? { ...m.stage, since: g.stage?.since ?? performance.now() } : null;
     this.hud.root.classList.toggle('staged', !!g.stage);
     // (Side by side on the podium: one name above the other.)

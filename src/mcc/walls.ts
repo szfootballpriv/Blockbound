@@ -109,6 +109,8 @@ export function holes(r: Rand, h: Hard): number[] {
   }
   return rows;
 }
+/** The same row from the other end: cells are counted from the west and the north, whichever way a wall looks. */
+export const mirror = (row: number): number => { let m = 0; for (let i = 0; i < WIDE; i++) if (row >> i & 1) m |= 1 << (WIDE - 1 - i); return m; };
 /** How one gets through at a cell: 0 not at all, 1 on foot, 2 with a jump. */
 export function passAt(rows: readonly number[], i: number): 0 | 1 | 2 {
   const open = (y: number) => y >= rows.length || !(rows[y] >> i & 1);
@@ -124,7 +126,7 @@ export const opposite = (s: Side): Side => ((s + 2) % 4) as Side;
 
 /** The walls that come of it. `hold`: until when one that only looks like it waits. */
 export function make(r: Rand, p: Plan, id: () => number, h: Hard, hold = 0): Glider[] {
-  const { start: t0, far: D, v, side, rows, look } = p, at = (d: number) => t0 + Math.round((d + D) / v), one = (way: number[], more: Partial<Glider> = {}): Glider => ({ id: id(), side, rows, way, look, ...more });
+  const { start: t0, far: D, v, side, rows, look } = p, at = (d: number) => t0 + Math.round((d + D) / v), one = (way: number[], more: Partial<Glider> = {}): Glider => ({ id: id(), side, rows, way: way.map((w) => Math.round(w * 1000) / 1000), look, ...more });
   switch (p.kind) {
     case 'sike': {
       const stop = -(EDGE + 0.7), t = at(stop), until = Math.max(t + 26, hold);
@@ -148,7 +150,7 @@ export function make(r: Rand, p: Plan, id: () => number, h: Hard, hold = 0): Gli
       return [one(way)];
     }
     case 'morph': { const t = at(-(EDGE + 2 + v * 14)); return [one([t0, -D, at(OFF), OFF], { next: { at: t, rows: holes(r, h) } })]; }
-    case 'sideswipe': { const d = -(EDGE + 5), t = at(d), round = 14; return [one([t0, -D, t, d, t + round, d, t + round + Math.round((OFF - d) / v), OFF], { turn: { from: t, to: t + round, side: ((side + (r() < 0.5 ? 1 : 3)) % 4) as Side } })]; }
+    case 'sideswipe': { const d = -(EDGE + 5), t = at(d), round = 14; const right = r() < 0.5, to = ((side + (right ? 1 : 3)) % 4) as Side; return [one([t0, -D, t, d, t + round, d, t + round + Math.round((OFF - d) / v), OFF], { turn: { from: t, to: t + round, side: to }, ...(right === (side % 2 === 1) ? { next: { at: t + round, rows: rows.map(mirror) } } : {}) })]; }
     case 'sandwich': { const t = at(-1.05); return [one([t0, -D, t, -1.05]), { id: id(), side: opposite(side), rows: holes(r, h), look, way: [t0, -D, t, -1.05] }]; }
     default: return [one([t0, -D, at(OFF), OFF])];
   }

@@ -103,7 +103,7 @@ export class MovingView {
     const r = meshSection({ blocks, around, light, biomes, sectionY: 0, ...options, shortArm }), out: THREE.Mesh[] = [];
     for (const [data, water] of [[r.opaque, false], [r.water, true]] as const) {
       if (!data) continue;
-      const mesh = new THREE.Mesh(geometry(data), water ? this.materials.water : data.solid === 0 ? this.materials.opaque : data.solid === data.index.length ? this.materials.solid : [this.materials.solid, this.materials.opaque]);
+      const mesh = new THREE.Mesh(blockGeometry(data), water ? this.materials.water : data.solid === 0 ? this.materials.opaque : data.solid === data.index.length ? this.materials.solid : [this.materials.solid, this.materials.opaque]);
       if (Array.isArray(mesh.material)) { mesh.geometry.addGroup(0, data.solid, 0); mesh.geometry.addGroup(data.solid, data.index.length - data.solid, 1); }
       mesh.matrixAutoUpdate = false;
       mesh.position.set(at.x, at.y, at.z);
@@ -121,7 +121,8 @@ export class MovingView {
   }
 }
 
-function geometry(data: MeshData): THREE.BufferGeometry {
+/** What the mesher made, in the form the materials of chunks want. */
+export function blockGeometry(data: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
   g.setAttribute('tex', new THREE.BufferAttribute(data.tex, 4));

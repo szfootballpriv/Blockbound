@@ -16,7 +16,9 @@ import type { WorkerPool } from '../world/WorkerPool';
 import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import { MovingView } from '../engine/MovingView';
+import { GliderView, type WallNews } from '../engine/GliderView';
 import { heading, shoveOf, type Moving } from '../world/moving';
+import { GliderField, type Glider } from '../world/gliding';
 import { CutPushes, shoveBody, slide, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
@@ -135,6 +137,8 @@ export class Game {
   private trip: { ticks: number; there: boolean } | null = null;
   readonly chunkRenderer: ChunkRenderer;
   private moving: MovingView;
+  /** The walls of Hole in the Wall. */
+  readonly gliding: GliderView;
   readonly physics: PhysicsState;
   readonly interaction: InteractionController;
   readonly playerId: string;
@@ -315,6 +319,9 @@ export class Game {
     this.moving = new MovingView(renderer.materials, this.chunkRenderer);
     if (link) this.world.moving.left = this.cutShort;
     renderer.scene.add(this.moving.group);
+    this.gliding = new GliderView(renderer.materials);
+    this.gliding.onNews = (n) => this.wallNews(n);
+    renderer.scene.add(this.gliding.group);
     renderer.scene.add(this.precipitation.mesh);
     renderer.scene.add(this.clouds.group, this.shafts.group);
     renderer.scene.add(this.edge.group);
@@ -1531,6 +1538,7 @@ export class Game {
     const lens = cam.position;
     this.chunkRenderer.cull(lens.x, lens.y, lens.z, this.mode === 'spectator' && B.IS_OPAQUE[this.world.getBlockOr(Math.floor(lens.x), Math.floor(lens.y), Math.floor(lens.z), B.AIR)] !== 0);
     this.moving.update(this.world, a, cam.position, this.chunkRenderer.options);
+    this.gliding.update(this.world.gliders, a, cam.position, this.chunkRenderer.options);
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
       this.lastAutosave = performance.now();
@@ -2092,6 +2100,33 @@ export class Game {
     try { await this.saving; } finally { this.saving = null; }
   }
 
+  /** From afar: what walls there are now, as the server has told (one's own page moves the world they are in itself). */
+  setWalls(at: { x: number; y: number; z: number; half: number } | undefined, walls: readonly Glider[] | undefined, tick: number): void {
+    const fields = this.world.gliders.fields;
+    if (!this.link) return;
+    if (!at) { fields.clear(); return; }
+    let f = fields.get('');
+    if (!f || f.x !== at.x || f.y !== at.y || f.z !== at.z) { fields.set('', f = new GliderField(at.x, at.y, at.z, at.half)); f.tick = f.was = Math.round(this.link.playback.showing ?? tick); }
+    // (Those that are over there may still be on their way here.)
+    const known = new Map(f.all.map((g) => [g.id, g])), now = f.tick, next = (walls ?? []).map((g) => known.get(g.id) ?? g), ids = new Set(next.map((g) => g.id));
+    f.all = walls?.length ? [...f.all.filter((g) => !ids.has(g.id) && g.way[g.way.length - 2] >= now - 10), ...next] : [];
+  }
+  /** What a wall does is heard, and some of it seen. */
+  private wallNews(n: WallNews): void {
+    const say = (name: Parameters<typeof this.ear.play>[0], volume: number, pitch: number) => this.ear.play(name, { x: n.x, y: n.y + 1.5, z: n.z, volume, pitch }), along = (k: number, f: (x: number, y: number, z: number) => void) => { for (let i = 0; i < k; i++) { const u = (Math.random() * 2 - 1) * n.half; f(n.x + n.ax * u, n.y + Math.random() * 5, n.z + n.az * u); } }, r = () => (Math.random() - 0.5) * 0.1;
+    switch (n.what) {
+      case 'comes': say('block.piston.extend', 2, 0.5); along(14, (x, y, z) => this.particles.smoke(x, y, z)); break;
+      case 'enters': say('entity.ender_dragon.flap', 1.6, 0.75); break;
+      case 'stops': say('block.iron_door.close', 1.3, 0.6); along(10, (x, _y, z) => this.particles.smoke(x, n.y + 0.1, z)); break;
+      case 'goes on': say('block.piston.extend', 1.5, 0.9); break;
+      case 'jumps': say('entity.enderman.teleport', 2, 0.9); along(60, (x, y, z) => this.particles.portal(x, y, z, r() * 8, r() * 8, r() * 8)); break;
+      case 'changes': say('entity.illusioner.mirror_move', 2, 1.2); along(50, (x, y, z) => this.particles.spark(x, y, z, r(), r() + 0.05, r(), 0xffd86b, { twinkle: true })); break;
+      case 'swings': say('entity.breeze.inhale', 2, 0.8); along(16, (x, y, z) => this.particles.whirl(x, y, z, 0.5)); break;
+      case 'gone': along(18, (x, _y, z) => this.particles.smoke(x, n.y + Math.random(), z)); break;
+      case 'passes': break;
+    }
+  }
+
   /** Walls that glide through the world go on by a tick, and take the player along. */
   private glide(p: PhysicsState): void {
     const all = this.world.gliders;
@@ -2170,6 +2205,8 @@ export class Game {
     this.renderer.scene.remove(this.chunkRenderer.group);
     this.moving.clear();
     this.renderer.scene.remove(this.moving.group);
+    this.gliding.clear();
+    this.renderer.scene.remove(this.gliding.group);
     this.chunkRenderer.dispose();
     this.renderer.scene.remove(this.precipitation.mesh);
     this.precipitation.dispose();

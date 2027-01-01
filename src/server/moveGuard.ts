@@ -8,7 +8,7 @@ import {
 } from '../player/physics';
 import { COBWEB, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
-import type { GliderField, Gliders } from '../world/gliding';
+import { LIFT, type GliderField, type Gliders } from '../world/gliding';
 import { heading, type Moving } from '../world/moving';
 import { slide } from '../player/shove';
 import { DX, DY, DZ } from '../world/signals';
@@ -18,6 +18,7 @@ type Move = Extract<ClientMessage, { t: 'move' }>;
 type Vec = { vx: number; vy: number; vz: number };
 
 const EPS = 2e-3;
+const NOWHERE: never[] = [];
 const GRAVITY = 0.08, DRAG = 0.98, RESTING = -GRAVITY * DRAG;
 /** Moves a client may be behind by and still have them all count (a stall of the connection, 2 s), and how many come in a second. */
 const BURST = 40, RATE = 21;
@@ -96,6 +97,17 @@ export class MoveGuard {
     try {
       const at = { x: p.x, y: p.y, z: p.z }, goes = f.beside(p.x, p.y, p.z, w, from);
       this.glides = goes === null ? 0 : Math.max(0.52, goes + 0.15);
+      this.taken = [];
+      if (goes !== null) {
+        // To where the walls took them, before they went on by themselves (by the last tick, or all since they were heard of).
+        const height = poseHeight(p.sneaking, p.prone);
+        for (const since of w - 1 > from ? [from, w - 1] : [from]) {
+          f.was = since;
+          const b = { ...at, vx: 0, vy: s.vv, vz: 0, onGround: s.ground };
+          if (f.shove(b, height, (q, dx, dy, dz) => slide(this.world, q, PLAYER_WIDTH / 2, height, dx, dy, dz))) this.taken.push(b);
+        }
+        f.was = from;
+      }
       const put = this.judge(p, m);
       if (put) return put;
       const height = poseHeight(!!m.sneaking, p.prone);
@@ -112,10 +124,11 @@ export class MoveGuard {
         return { x: b.x, y: b.y, z: b.z };
       }
       return null;
-    } finally { f.tick = now; f.was = was; this.glides = 0; }
+    } finally { f.tick = now; f.was = was; this.glides = 0; this.taken = NOWHERE; }
   }
   /** How much farther than by themselves the walls beside them may have taken whoever is looked at. */
   private glides = 0;
+  private taken: { x: number; y: number; z: number; vy: number }[] = NOWHERE;
 
   /** How many rockets may be pushing this player, by a count of theirs that is `late` ticks behind at most. */
   rockets: (p: ServerPlayer, late: number) => number = () => 0;
@@ -152,7 +165,7 @@ export class MoveGuard {
   /** A block changed: players near it may stand on, or walk through, what was there until they hear. */
   blockChanged(x: number, y: number, z: number): void {
     this.changes.push({ x, y, z, tick: this.tick(), by: this.actor });
-    if (this.changes.length > 512) this.changes.splice(0, 256);
+    if (this.changes.length > 2048) this.changes.splice(0, 1024);
   }
 
   /** What pistons have set going lately: whoever is beside it may be pushed by it, or thrown off. */
@@ -263,7 +276,7 @@ export class MoveGuard {
     if (s.tokens < BURST) s.tokens = Math.min(BURST, s.tokens + passed * RATE);
     s.tokens = Math.max(s.tokens, Math.min(passed, SILENCE) * RATE);
     s.at = at;
-    const dx = m.x - p.x, dy = m.y - p.y, dz = m.z - p.z, d = Math.hypot(dx, dz);
+    let dy = m.y - p.y, d = Math.hypot(m.x - p.x, m.z - p.z);
     if (p.gameMode === 'spectator') return d <= SPECTATOR_LIMIT && Math.abs(dy) <= SPECTATOR_LIMIT ? null : this.refuse(p, m, s, 'far');
     if (s.tokens < 1) return this.refuse(p, m, s, 'often');
     s.tokens--;
@@ -278,12 +291,13 @@ export class MoveGuard {
     s.fresh = false;
     // (Flat as well where they come down and cannot stand up.)
     const height = poseHeight(!!m.sneaking, glides || (p.prone && !flying && !fitsPose(this.world, m, true)));
-    const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
+    const endOn = this.support(m.x, m.y, m.z);
+    let landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
 
     /** How fast they may have gone by themselves, whatever pushed them besides. */
     let own = Infinity, ownUp = Infinity;
     /** Would these starting speeds explain the move? Gives the friction that follows it, or -1. */
-    const explains = (vh: number, vv: number, extra: number, room = 0): number => {
+    const explains = (vh: number, vv: number, extra: number, room = 0, rise = room): number => {
       let up: number, accel: number, drag: number;
       if (wings) {
         const w = vh === s.vh && vv === s.vv ? wings : glideLimits(vh, vv, Math.min(s.low, vv), m.pitch, GRAVITY, this.rockets(p, LATE_TICKS));
@@ -311,9 +325,9 @@ export class MoveGuard {
       if (caught === COBWEB && g.weaves) { far *= WOVEN[0]; up *= WOVEN[1]; } else if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
       own = far; ownUp = up;
       if (d > far + room + EPS) return -1;
-      if (dy > up + room + EPS && !landed) {
+      if (dy > up + rise + EPS && !landed) {
         // A ledge: from the ground, or from what it lands on in this very tick.
-        const step = dy <= STEP_HEIGHT + EPS && endOn && (s.ground || this.support(p.x, p.y, p.z, water || lava ? 0.5 : Math.max(0, -vv) + EPS));
+        const step = dy <= STEP_HEIGHT + EPS && endOn && (s.ground || (this.glides > 0 && dy <= LIFT + EPS) || this.support(p.x, p.y, p.z, water || lava ? 0.5 : Math.max(0, -vv) + EPS));
         if (!step) return -1;
       }
       return caught >= 0 ? 0 : drag;
@@ -324,7 +338,15 @@ export class MoveGuard {
     if (drag < 0) {
       const extra = nudge();
       if (extra > 0) drag = explains(s.vh, s.vv, extra);
-      if (drag < 0 && this.glides && (drag = explains(s.vh, s.vv, extra, this.glides)) >= 0) { most = own; mostUp = ownUp; }
+      if (drag < 0 && this.taken.length) {
+        const far = d, up = dy, down = landed;
+        for (const b of this.taken) {
+          d = Math.hypot(m.x - b.x, m.z - b.z); dy = m.y - b.y; landed = dy <= 1e-6 && (endOn || this.support(b.x, m.y, b.z));
+          if ((drag = explains(s.vh, b.vy, extra)) >= 0) break;
+        }
+        if (drag < 0) { d = far; dy = up; landed = down; }
+      }
+      if (drag < 0 && this.glides && (drag = explains(s.vh, s.vv, extra, this.glides, this.support(m.x, m.y, m.z, LIFT * 2) ? LIFT : 0)) >= 0) { most = own; mostUp = ownUp; }
       for (let i = 0; drag < 0 && i < s.pushes.length; i++) {
         const { v, until, add } = s.pushes[i];
         if (until < t) continue;
@@ -350,12 +372,20 @@ export class MoveGuard {
       }
       if (drag < 0) return this.refuse(p, m, s, 'speed');
     }
-    if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
+    // (Walls that glide are looked at by themselves: they come to people, not people to them.)
+    const g0 = this.gliders;
+    if (g0) g0.off = true;
+    let free: boolean;
+    try { free = dy >= -4 && (this.through(p, m, height, s.ground || landed, s.vv) || this.changedNear(p, m)); } finally { if (g0) g0.off = false; }
+    if (!free) return this.refuse(p, m, s, 'through');
 
     const onGround = m.onGround && (landed || endOn);
-    s.vh = Math.min(d, most) * drag * (wings || flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
+    // (Who runs against a wall that pushes them back gets nowhere, and is as fast as ever the moment it is gone.)
+    const against = this.taken.reduce((v, b) => Math.max(v, Math.hypot(m.x - b.x, m.z - b.z)), 0);
+    s.vh = Math.max(Math.min(d, most), Math.min(against, own)) * drag * (wings || flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
     // Caught in a web, all motion is lost; and slime turns a fall round.
-    const kept = caught >= 0 ? 0 : !onGround ? Math.min(dy, mostUp) : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
+    // (Ducked by a wall under the edge of its hole, one falls no faster for it.)
+    const kept = caught >= 0 ? 0 : !onGround ? Math.min(this.glides && dy < 0 ? Math.max(dy, Math.min(0, s.vv)) : dy, mostUp) : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
     // How fast they really can be falling, whatever they say: that is what wings turn into speed ahead.
     const sunk = onGround || caught >= 0 ? 0 : flying || water || lava ? Math.min(0, dy) : Math.max(Math.min(0, dy), wings ? wings.low : s.low) - 1e-3;
     s.low = wings || onGround ? sunk : (sunk - GRAVITY) * DRAG;
