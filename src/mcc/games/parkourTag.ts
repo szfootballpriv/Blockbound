@@ -159,6 +159,8 @@ export class ParkourTag extends MccMatch {
   }
 
   protected override onTick(): void {
+    // Nobody gets hungry from running here: whoever could not sprint any more would be lost.
+    if (this.played % 20 === 0) for (const s of this.inIt) { const p = this.body(s); if (p) { p.stats.food = 20; p.stats.exhaustion = 0; } }
     if (this.played % TEN === 0) for (const t of this.sidesOf()) if (!this.done.has(this.other(t))) for (const r of this.runners(t)) if (r.up) this.pay(r, TAG_POINTS.ten, 'Still running');
     for (const [s, v] of this.vision) if (v.until === this.tick) { void s; this.host.changed(); }
   }
