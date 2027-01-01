@@ -45,7 +45,6 @@ test('Hole in the Wall from the menu to the results', async ({ page, isMobile })
   await expect.poll(() => act<number>(page, 'return me.score;')).toBe(was + 2);
   let [x, y, z] = await at();
   expect(Math.hypot(x - 2, z - 2)).toBeLessThan(0.1); expect(y).toBe(0);
-  await expect(page.getByTestId('mcc-left').or(page.locator('.mcc-hud'))).toBeTruthy();
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.gliding.count)).toBe(0);
   expect(await act<number>(page, 'return m.passed.get(me);')).toBeGreaterThanOrEqual(1);
 
@@ -87,11 +86,18 @@ test('Hole in the Wall from the menu to the results', async ({ page, isMobile })
   await send(page, 5, 120);
   await expect.poll(() => act<number>(page, 'return m.tick - F.all[0].way[0];')).toBeGreaterThan(75);
   await page.screenshot({ path: test.info().outputPath('pushed.png') });
+  // Somebody of one's side calls out the hole: on a phone that stands clear of the score above it and of who is out below it.
+  await act(page, `m.toSide(me.team, B.mcc.hub.botsOf(m).map((b) => m.seat(b.player.id)).find((s) => s.team === me.team), 'The hole is 7 blocks to your right!');`);
+  const line = page.locator('[data-testid=chat-log] .line.team').last();
+  await expect(line).toContainText('The hole is 7 blocks to your right!');
   await expect.poll(() => act<boolean>(page, 'return me.up;')).toBe(false);
   await expect(page.locator('.mcc-hud .m-watch')).toContainText('You are out');
   await expect(page.getByTestId('mcc-task')).toHaveText('You fell. Watch the others');
   await page.waitForTimeout(900);
   await page.screenshot({ path: test.info().outputPath('watching.png') });
+  await expect(page.locator('.mcc-hud .m-feed div').first()).toBeVisible();
+  const [chat, feed, bar] = (await Promise.all([line.boundingBox(), page.locator('.mcc-hud .m-feed').boundingBox(), page.locator('.mcc-hud .m-bar').boundingBox()])).map((o) => o!), apart = (a: typeof chat, b: typeof chat) => a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1 || a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1;
+  expect(apart(chat, bar) && apart(feed, bar) && apart(chat, feed), JSON.stringify({ chat, feed, bar })).toBe(true);
   const score = await act<number>(page, 'return me.score;');
   expect(score).toBeGreaterThanOrEqual(was + 2);
 
@@ -104,6 +110,11 @@ test('Hole in the Wall from the menu to the results', async ({ page, isMobile })
   await expect(page.getByTestId('mcc-result')).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: test.info().outputPath('result.png') });
   await expect(page.locator('[data-screen=mcc-result] .mcc-table.by tr')).toHaveCount(9);
+  // The sides in the order of their points, and nothing of kills in it.
+  const points = (await page.locator('[data-screen=mcc-result] .mcc-table.by tr td:last-child').allTextContents()).map(Number);
+  expect(points).toEqual([...points].sort((a, b) => b - a));
+  await expect(page.locator('[data-screen=mcc-result]')).not.toContainText(/kill/i);
+  await expect(page.locator('[data-screen=mcc-result] .mcc-own')).toHaveText(/^You: \d+ walls?, \d+ points$/);
   await expect(page.locator('[data-screen=mcc-result] tr.me .who span')).toHaveCount(4);
   for (const b of await page.locator('[data-screen=mcc-result] button').all()) { const r = (await b.boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(0); expect(r.y + r.height).toBeLessThanOrEqual(view.height + 0.5); }
   await press('[data-action=lobby]');

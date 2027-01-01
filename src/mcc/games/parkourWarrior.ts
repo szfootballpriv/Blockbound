@@ -201,7 +201,6 @@ export class ParkourWarrior extends MccMatch {
     this.endRound(first.length === 1 ? first : [], 0);
   }
   protected override onOut(): void { if (!this.inIt.some((s) => s.up)) this.over(); }
-  override sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0); }
   /** More points first; then whoever is further, and whoever was there sooner. */
   protected override rank(a: Seat, b: Seat): number { const p = this.runOf(a), q = this.runOf(b); return b.score - a.score || q.at - p.at || (p.done ?? Infinity) - (q.done ?? Infinity) || 0; }
 

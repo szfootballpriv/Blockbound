@@ -211,8 +211,6 @@ export class ParkourTag extends MccMatch {
     this.endRound(n(a) === n(b) ? [] : [n(a) > n(b) ? a : b], 0);
   }
 
-  /** Here everyone's points together are those of the side. */
-  override sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0); }
   protected override decided(): boolean { return new Set(this.inIt.map((s) => s.team)).size < 2; }
 
   // --- Runner Vision ----------------------------------------------------------------------------

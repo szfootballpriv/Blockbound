@@ -82,7 +82,6 @@ export class SkyBattle extends LastUp {
 
   protected override killPoints(): number { return SKY_POINTS.kill; }
   protected override word(how: 'hurt' | 'fell', by: Seat | undefined): How { return how === 'fell' ? (by ? 'knocked out' : 'fell') : 'eliminated'; }
-  override sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0); }
   task(s: Seat | undefined): string {
     if (this.phase === 'count') return this.mode.size > 1 ? 'Search your island, then build your way to the middle' : 'Search your island, then build your way to the others';
     if (s && !s.up) return 'You are out. Watch the others';

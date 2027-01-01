@@ -143,7 +143,7 @@ export class MccHud {
     const low = innerHeight < 500, me = m.rows.find((r) => r.id === this.me), my = m.you?.team, row = (n: number, css: string, name: string, pts: number, cls: string, key: string, note = '') => `<div class="r ${cls} ${this.rising(key, now) ? 'up' : ''}"><u>${n}.</u><span style="color:${css}">${name}</span><s></s>${note ? `<i>${esc(note)}</i>` : ''}<b>${this.roll(key, pts, now)}</b>${mccImg('coin')}</div>`;
     const rounds = m.rounds > 1 ? `<p>Rounds <u>${Array.from({ length: m.rounds }, (_, i) => { const w = m.won[i]; return w === undefined ? `<em>${i === m.round - 1 ? '-' : '/'}</em>` : w === '' ? '<em class="d">D</em>' : my ? (w === my ? '<em class="w">W</em>' : '<em class="l">L</em>') : `<em style="color:${TEAMS[w].css}">${TEAMS[w].name[0]}</em>`; }).join('')}</u></p>` : '';
     const up = m.rows.filter((r) => r.up), left = m.game === 'survival_games' || m.game === 'sky_battle' ? `<p data-testid="mcc-left">Left <u>${m.teams ? `${new Set(up.map((r) => r.team)).size} teams, ` : ''}${up.length} ${up.length === 1 ? 'player' : 'players'}</u></p>` : '';
-    const head = `<h4>${esc(GAMES[m.game].name)}</h4>${low ? '' : `<p>Map <u>${esc(GAMES[m.game].maps.find((o) => o.id === m.map)?.name ?? '')}</u></p>`}${rounds}${left}`;
+    const head = `<h4>${esc(GAMES[m.game].name)}</h4>${low ? '' : `<p>Map <u>${esc(GAMES[m.game].maps.find((o) => o.id === m.map)?.name ?? '')}</u></p>`}${rounds}${left}${m.walled && !low ? `<p class="sorts">Walls <u>${m.walled.kinds.map(esc).join(', ')}</u></p>` : ''}`;
     let body: string;
     if (m.teams) body = [...m.teams].sort((a, b) => b.points - a.points).map((t, i) => row(i + 1, TEAMS[t.id].css, `${mccImg('shield', TEAMS[t.id].css)}${TEAMS[t.id].name}`, t.points, t.id === my ? 'me' : '', `p${m.key}${t.id}`)).join('');
     else {
@@ -152,7 +152,7 @@ export class MccHud {
       body = list.map((r) => row(r.at, TEAMS[r.team].css, nameOf(r.name), r.score, `${r.id === this.me ? 'me' : ''} ${r.up || through.has(r.id) ? '' : 'gone'}`, `p${m.key}${r.id}`, r.away ? 'gone' : r.note)).join('');
     }
     const own = me && m.teams ? `<p class="sub">Your points</p>${row([...m.rows].sort((a, b) => b.score - a.score).findIndex((r) => r.id === me.id) + 1, TEAMS[me.team].css, nameOf(me.name), me.score, 'me', `p${m.key}${me.id}`)}` : '';
-    return `${head}${low && m.teams ? '' : `<p class="sub">${m.teams ? 'Teams' : 'Players'}</p>`}${body}${own}${m.you && !low ? `<p class="kd">${GAMES[m.game].counts === 'time' ? `${mccImg('down')}${m.you.deaths} ${m.you.deaths === 1 ? 'fall' : 'falls'}` : `${mccImg('sword')}${m.you.kills}${mccImg('skull')}${m.you.deaths}`}</p>` : ''}`;
+    return `${head}${low && m.teams ? '' : `<p class="sub">${m.teams ? 'Teams' : 'Players'}</p>`}${body}${own}${m.you && !low ? `<p class="kd">${GAMES[m.game].counts === 'walls' ? me?.note ?? '' : GAMES[m.game].counts === 'time' ? `${mccImg('down')}${m.you.deaths} ${m.you.deaths === 1 ? 'fall' : 'falls'}` : `${mccImg('sword')}${m.you.kills}${mccImg('skull')}${m.you.deaths}`}</p>` : ''}`;
   }
 
   private run(m: MatchViewM): string {

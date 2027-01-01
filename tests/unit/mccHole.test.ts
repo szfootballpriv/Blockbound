@@ -183,12 +183,13 @@ function play(names: string[], over: Record<string, unknown> = {}, quiet = true)
 }
 
 describe('Hole in the Wall: a round', () => {
-  it('begins with standard and sike and one more, gets harder by time, and brings new sorts of walls as it goes', () => {
+  it('begins with standard and sike and one more, gets harder by time, and brings two more sorts of walls as it goes', () => {
     const { m, own, run } = play(['a', 'b', 'c', 'd']);
-    expect(m.kinds).toEqual(['standard', 'sike']);
+    expect(m.kinds.slice(0, 2)).toEqual(['standard', 'sike']);
+    expect(m.kinds).toHaveLength(3);
     const seen: number[] = [];
     for (const [sec, level] of [[29, 0], [31, 1], [66, 2], [101, 3], [141, 4]]) { own.played = sec * 20; run(3); seen.push(m.kinds.length); expect(m.level, `${sec} s`).toBe(level); }
-    expect(seen).toEqual([2, 3, 3, 4, 5]);
+    expect(seen).toEqual([3, 3, 4, 5, 5]);
     expect(new Set(m.kinds).size).toBe(5);
     expect(m.kinds.slice(2).every((k) => TRICKS.includes(k))).toBe(true);
   });
@@ -228,6 +229,17 @@ describe('Hole in the Wall: a round', () => {
     expect(two.m.phase).not.toBe('play');
     expect(two.seat('b').score).toBe(two.seat('c').score);
     expect(two.seat('b').score).toBe(2 + HW_POINTS.place[0] / 2);
+  });
+  it('a side has what all of its people made together, and the sides come in the order of that', () => {
+    const { g, m, run, seat } = play(['a', 'b', 'c', 'd'], { mode: 'duos', bots: true, level: 'easy' });
+    // (The best single one of them is not what counts.)
+    seat('a').score = 30;
+    for (const s of m.inIt) if (s.id !== 'a') g.server.teleport(m.body(s)!, m.field.x, 50, m.field.z);
+    run(1200, () => m.phase === 'done');
+    const r = m.view('a').results!, sum = (t: string) => m.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0), teams = [...new Set(r.map((o) => o.team))];
+    expect(teams.map(sum)).toEqual(teams.map(sum).sort((a, b) => b - a));
+    for (const o of r) expect(o.place).toBe(1 + teams.filter((t) => sum(t) > sum(o.team)).length);
+    expect(r.find((o) => o.id === 'a')!.note).toMatch(/^\d+ walls?$/);
   });
   it('a team stays in as long as one of them is up, and the round is over with the last team', () => {
     const { m, run, fall, seat } = play(['a', 'b', 'c', 'd'], { mode: 'duos' });

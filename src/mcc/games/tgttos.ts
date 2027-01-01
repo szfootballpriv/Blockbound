@@ -357,7 +357,6 @@ export class Tgttos extends MccMatch {
     this.endRound(first.length === 1 ? first : [], 0);
   }
   protected override onOut(): void { if (!this.inIt.some((s) => s.up)) this.over(); }
-  override sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((a, s) => a + s.score, 0); }
   /** More points first; then whoever got across more often, and then faster. */
   protected override rank(a: Seat, b: Seat): number { const best = (s: Seat) => Math.min(Infinity, ...Object.values(s.times)); return b.score - a.score || b.finishes - a.finishes || (best(a) === best(b) ? 0 : best(a) - best(b)); }
   /** Who is ahead right now: those who are through by place, then by how far they are. */

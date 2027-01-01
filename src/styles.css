@@ -1400,3 +1400,12 @@ body:has(.screen:not(.hidden)) .titles, body:has(.inventory-screen:not(.hidden))
 .mcc-hud table.by em { max-width: calc(78 * var(--px)); overflow: hidden; text-overflow: ellipsis; }
 .mcc-hud table.by .who b { min-width: calc(25 * var(--px)); } .mcc-hud table.by .who em { text-align: left; margin-right: auto; }
 @media (max-width: 1100px) and (min-height: 501px) { .mcc-hud.many .m-feed { top: calc(50 * var(--px)); } }
+/* Nothing wears out where armor is only a colour. */
+body:has(.mcc-hud:not(.hidden):is([data-game=hole_in_the_wall], [data-game=tgttos], [data-game=parkour_warrior], [data-game=parkour_tag])) .worn { display: none; }
+/* On a phone what is said stands below the score, and who is out below that. */
+@media (pointer: coarse) {
+  body:has(.mcc-hud:not(.hidden)) .chat:not(.open) .chat-log { top: calc(20 * var(--px)); width: 32vw; max-height: calc(44 * var(--px)); }
+  body:has(.mcc-hud.many:not(.hidden)) .chat:not(.open) .chat-log { top: calc(33 * var(--px)); }
+  body:has(.mcc-hud:not(.hidden)) .chat:not(.open) .chat-log .line.old { display: none; }
+  .mcc-hud .m-feed { top: calc(21 * var(--px) + var(--said, 0px)); } .mcc-hud.many .m-feed { top: calc(34 * var(--px) + var(--said, 0px)); }
+}

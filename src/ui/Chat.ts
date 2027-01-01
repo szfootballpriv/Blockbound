@@ -64,7 +64,10 @@ export class Chat {
       <div class="player-list hidden" data-testid="player-list"></div>`;
     parent.appendChild(this.root);
     const q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
-    this.log = q('.chat-log'); this.bar = q('.chat-bar'); this.input = q('input'); this.scopeBtn = q('[data-scope]'); this.list = q('.player-list');
+    this.log = q('.chat-log');
+    // (What else is written along the same side of the screen keeps below it.)
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => document.body.style.setProperty('--said', `${this.log.offsetHeight}px`)).observe(this.log);
+     this.bar = q('.chat-bar'); this.input = q('input'); this.scopeBtn = q('[data-scope]'); this.list = q('.player-list');
     this.line = new CommandLine({ input: this.input, paint: q('.chat-paint span'), help: q('.chat-help'), menu: q('.chat-menu') }, {
       advise: (id, text) => this.actions.advise(id, text), is: (v) => v[0] === '/', near: () => this.alone, most: LIMITS.chat, changed: () => this.drawScope(),
     });

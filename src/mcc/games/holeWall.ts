@@ -14,8 +14,8 @@ import { CELLS, EDGE, FLOOR, HALF, HARD, KINDS, TRICKS, cellOf, chance, holes, k
 /** What MCC pays: for every wall one is still there after, for everybody else who falls, and by place. */
 export const HW_POINTS = { wall: 2, outlive: 2, place: [100, 70, 30] } as const;
 const S = 20;
-/** When it gets harder, and when there is another sort of wall. */
-export const STEPS = [0, 30 * S, 65 * S, 100 * S, 140 * S] as const, NEW_KIND = [1, 3, 4] as const;
+/** When it gets harder, and with which step there is another sort of wall (three from the start, a fourth and a fifth later). */
+export const STEPS = [0, 30 * S, 65 * S, 100 * S, 140 * S] as const, NEW_KIND = [2, 3] as const;
 /** So long a part of the floor blinks before it goes. */
 const WARN = 60;
 /** So many ticks ahead the next wave is thought out, one try a tick. */
@@ -69,7 +69,7 @@ export class HoleWall extends MccMatch {
     if (this.phase !== 'play') return 'Stand where the hole is when the wall gets to you';
     return s && !s.up ? 'You fell. Watch the others' : `Get through the holes! Speed ${this.level + 1} of ${HARD.length}`;
   }
-  protected override note(s: Seat): string | undefined { const n = this.passed.get(s); return n && this.phase !== 'waiting' ? `${n} wall${n === 1 ? '' : 's'}` : undefined; }
+  protected override note(s: Seat): string | undefined { const n = this.phase === 'done' ? s.finishes : this.passed.get(s) ?? 0; return this.phase === 'waiting' ? undefined : `${n} wall${n === 1 ? '' : 's'}`; }
 
   // --- The floor ------------------------------------------------------------------------------
 
@@ -87,7 +87,7 @@ export class HoleWall extends MccMatch {
     this.blinks = null; this.stage = this.level = this.walls = 0;
     this.crossing = []; this.outs = []; this.passed.clear(); this.best = null;
     this.more = [...TRICKS].sort(() => Math.random() - 0.5);
-    this.kinds = ['standard', 'sike'];
+    this.kinds = ['standard', 'sike', this.more.pop()!];
     this.lastSide = Math.floor(Math.random() * 4) as Side;
   }
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
@@ -133,6 +133,7 @@ export class HoleWall extends MccMatch {
 
   protected override onTick(): void {
     this.field.to(this.tick);
+    if (this.played === 30) { const k = KINDS[this.kinds[2]]; this.big(`Walls: ${this.kinds.map((q) => KINDS[q].name).join(', ')}`, `${k.name}: ${k.about}`); }
     // It gets harder with time, and the sooner the more have fallen.
     const all = this.inIt.length, out = all ? this.inIt.filter((s) => !s.up).length / all : 0, byTime = STEPS.filter((t) => this.played >= t).length - 1, level = Math.min(HARD.length - 1, Math.max(byTime, Math.floor(out * 3 + 1e-6)));
     if (level > this.level) {
@@ -149,7 +150,7 @@ export class HoleWall extends MccMatch {
     if (this.tick >= this.sendAt) this.send();
     const now = this.tick;
     if (this.field.all.some((g) => g.way[g.way.length - 2] < now - 20)) { this.field.all = this.field.all.filter((g) => g.way[g.way.length - 2] >= now - 20); this.host.changed(); }
-    for (const c of this.crossing) if (c.at <= now) { this.walls++; for (const s of this.inIt) if (s.up) { this.passed.set(s, (this.passed.get(s) ?? 0) + 1); this.pay(s, HW_POINTS.wall); } }
+    for (const c of this.crossing) if (c.at <= now) { this.walls++; for (const s of this.inIt) if (s.up) { this.passed.set(s, (this.passed.get(s) ?? 0) + 1); s.finishes++; this.pay(s, HW_POINTS.wall); } }
     this.crossing = this.crossing.filter((c) => c.at > now);
   }
 

@@ -132,7 +132,6 @@ export class SurvivalGames extends LastUp {
   }
 
   protected override killPoints(): number { return SG_POINTS.kill; }
-  override sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0); }
   /** Whoever is last standing has won it; points decide between the others, and where several rounds were won by as many. */
   private wins(t: TeamId): number { return this.won.filter((w) => w === t).length; }
   protected override sideRank(t: TeamId): number { return this.wins(t) * 1e6 + this.sideScore(t); }

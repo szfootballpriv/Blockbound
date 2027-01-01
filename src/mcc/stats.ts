@@ -5,7 +5,7 @@ export interface GameStats {
   played: number; wins: number; losses: number; draws: number;
   /** Others put out by them (tags, in Parkour Tag), and how often they were. */
   kills: number; deaths: number;
-  /** Got to the end of a course or a crossing, and how often not. */
+  /** Got to the end of a course or a crossing, and how often not. (In Hole in the Wall: walls one was still there after.) */
   finishes: number; missed: number;
   points: number;
   /** Best times in ticks, by map. */

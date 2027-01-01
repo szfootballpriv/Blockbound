@@ -510,8 +510,8 @@ export abstract class MccMatch {
   /** In which order the panel shows them. */
   protected lined(): Seat[] { return this.sided ? this.inIt : this.standings(); }
   standings(): Seat[] { return [...this.inIt].sort((a, b) => this.rank(a, b)); }
-  /** Points of a side. */
-  sideScore(t: TeamId): number { return Math.max(0, ...this.inIt.filter((s) => s.team === t).map((s) => s.score)); }
+  /** Points of a side: everybody's together. */
+  sideScore(t: TeamId): number { return this.inIt.filter((s) => s.team === t).reduce((n, s) => n + s.score, 0); }
 
   /** What decides between the sides at the end: more is better. */
   protected sideRank(t: TeamId): number { return this.sideScore(t); }

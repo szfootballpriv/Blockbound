@@ -22,7 +22,7 @@ export const KINDS: Readonly<Record<Kind, { name: string; about: string }>> = {
   morph: { name: 'Morph', about: 'Changes its holes' }, sideswipe: { name: 'Sideswipe', about: 'Swings round the corner' },
   sandwich: { name: 'Sandwich', about: 'Two at once, from both sides' },
 };
-/** The first two are in every round; of these one comes from the start, and another with each third of it. */
+/** The first two are in every round; of these one comes from the start, and two more as it goes on. */
 export const TRICKS: readonly Kind[] = ['ender', 'returning', 'rush', 'sprint', 'waltz', 'frozen', 'morph', 'sideswipe', 'sandwich'];
 
 /** What walls are made of on a map: the wall, and the cells round a hole. */
