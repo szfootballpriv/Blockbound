@@ -1,4 +1,4 @@
-import { BERRY_AGE, BLOCK_COUNT, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
+import { BERRY_AGE, BLOCKS, BLOCK_COUNT, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
 import { IS_TALL } from '../../world/shapes';
 import { CLIMBABLE, type BlockSource } from '../../player/physics';
 
@@ -9,7 +9,9 @@ import { CLIMBABLE, type BlockSource } from '../../player/physics';
  * jump up one block, drop down up to three, and swim through water at a
  * cost. Lava, fire and cactus are never entered. Mobs wider than a block
  * (spiders) check a 2x2 footprint. Open doors are walked through (vanilla
- * PathType.DOOR_OPEN); closed ones block unless the mob can open them.
+ * PathType.DOOR_OPEN); closed ones block unless the mob can open them. A
+ * trapdoor is firm ground to them, shut or not (vanilla PathType.TRAPDOOR):
+ * over a hole covered with open ones they walk, and fall in.
  */
 export interface PathNode {
   x: number;
@@ -64,6 +66,10 @@ function hasCollision(id: number): boolean {
 /** What harms whoever touches it: 1 everybody, 2 all but the fireproof, 3 (lava) all but those who walk on it. */
 const HARM = new Uint8Array(BLOCK_COUNT);
 for (let id = 0; id < BLOCK_COUNT; id++) HARM[id] = id === CACTUS ? 1 : id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || CAMPFIRE_STATE[id]?.lit ? 2 : FLUID_KIND[id] === FLUID_LAVA ? 3 : 0;
+
+/** Trapdoors, in whatever position. */
+const TRAPDOOR = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) if (/trapdoor/.test(b.name)) TRAPDOOR[b.id] = 1;
 
 /** Top of a block's collision box (0 when it has none). */
 function collisionTop(id: number): number {
@@ -132,6 +138,7 @@ class Evaluator {
 
   /** The cell blocks a body: collision, except doors that are open (or that this mob opens). */
   blocks(id: number): boolean {
+    if (TRAPDOOR[id]) return false;
     const door = DOOR_STATE[id];
     if (door) return !door.open && (!this.doors || door.kind === 'iron');
     return hasCollision(id) && !(this.ladders && CLIMBABLE[id]);
@@ -181,6 +188,7 @@ class Evaluator {
       if (FLUID_KIND[feet] === FLUID_WATER) water = true;
       if (this.lavaWalker && (FLUID_KIND[feet] === FLUID_LAVA || this.lava(x + dx, y - 1, z + dz))) { solid = true; continue; }
       const below = this.block(x + dx, y - 1, z + dz);
+      if (TRAPDOOR[feet] || TRAPDOOR[below]) { solid = true; continue; }
       if (this.harmful(below)) return 'danger';
       // A door is no floor (vanilla: the top of a door panel is never a walkable node).
       if (collisionTop(below) >= 0.4 /* turtle eggs too */ && !DOOR_STATE[below] && !IS_TALL[below]) solid = true;

@@ -76,7 +76,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
 
 const ABOUT: Record<Exclude<DrillKind, 'shield'>, string> = {
   mace: 'You fall from high up, and a bot comes towards you in the air, every time from another side. Hit it with your mace!',
-  stun: 'The bot always shields, and its shield is up again at once when you break it. Fall on it: axe first, and the mace right after!',
+  stun: 'The bot always shields, and its shield is up again 1 second after you break it. Fall on it: axe first, and the mace right after!',
   immortal: 'A bot that stands there and never dies. Try anything on it, and see how much damage every hit does.',
 };
 const ABOUT_KIT: Record<DrillKind, string> = {

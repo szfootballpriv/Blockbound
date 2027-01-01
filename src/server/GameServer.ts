@@ -13,7 +13,7 @@ import {
 import { MAP_KINDS, type MapKind } from '../game/maps';
 import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
-import { givesWay } from '../world/fluids';
+import { givesWay, isLoose } from '../world/fluids';
 import { BEET, growCropAt, TORCH } from '../world/crops';
 import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
@@ -714,7 +714,8 @@ export class GameServer {
       works: () => this.gamerules.get('spawner_blocks_work'),
       fits: (type, x, y, z) => this.mobs.roomFor(type, x, y, z) && this.mobs.spawner.fromSpawner(type, Math.floor(x), Math.floor(y), Math.floor(z)),
       nearby: (type, x, y, z, r) => { let n = 0; for (const m of this.mobs.mobs.values()) { const h = m.width / 2; if (m.type === type && !m.removed && m.x + h > x - r && m.x - h < x + 1 + r && m.z + h > z - r && m.z - h < z + 1 + r && m.y + m.height > y - r && m.y < y + 1 + r) n++; } return n; },
-      hatch: (type, x, y, z) => this.mobEvent(this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'), 'poof'),
+      hatch: (type, x, y, z) => { const m = this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'); this.mobEvent(m, 'poof'); return m.id; },
+      lives: (id) => { const m = this.mobs.mobs.get(id); return !!m && !m.removed && !m.dead; },
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     this.blockEntities.boxed = (x, y, z, s) => this.dropBlock(x, y, z, s);
@@ -742,7 +743,7 @@ export class GameServer {
       if (isPortal(ch.prev) && !isPortal(ch.id) && portalOut !== this.tickCount) { portalOut = this.tickCount; this.sound('block.portal.break', ch.x + 0.5, ch.y + 0.5, ch.z + 0.5); }
       if ((BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) || (B.ANCHOR_CHARGE[ch.prev] >= 0 && B.ANCHOR_CHARGE[ch.id] < 0)) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
-      if ((def.survive === 'none' && ch.prev !== B.COBWEB) || FIRE_AGE[ch.prev] >= 0) return;
+      if ((def.survive === 'none' && ch.prev !== B.COBWEB && !(FLUID_KIND[ch.id] && isLoose(ch.prev))) || FIRE_AGE[ch.prev] >= 0) return;
       if (def.survive === 'seagrass' && BLOCKS[ch.id].survive === 'seagrass') return; // grown taller
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;

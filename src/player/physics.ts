@@ -2,6 +2,7 @@ import { fallBy, gravityOf } from '../mobs/effects';
 import { PRONE_EYE, PRONE_HEIGHT, boost, glide } from './glide';
 import { POWDER_SNOW, ST_STATE, isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
+import { carry } from '../world/fluids';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines, ladders). */
@@ -606,6 +607,9 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     if (s.onGround) s.flying = false;
     return;
   }
+
+  // Carried along by the current (vanilla baseTick: before anything else of the tick).
+  if (s.inWater || s.inLava) carry(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone), s.inWater ? FLUID_WATER : FLUID_LAVA, true);
 
   if (s.inWater) {
     if (input.jump) s.vy += 0.04;

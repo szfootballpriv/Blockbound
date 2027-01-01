@@ -16,7 +16,8 @@ import { FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS, MAGMA_BLOCK, CAMPFIRE_STATE, SOUL_FIRE } from '../../world/blocks';
-import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../world/blocks';
+import { BAMBOO_STATE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, bambooShiftX, bambooShiftZ } from '../../world/blocks';
+import { carry } from '../../world/fluids';
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
@@ -2110,6 +2111,8 @@ export class MobManager implements MobEnv {
   /** Fire, lava, water, air, suffocation, cactus, the void and sunlight (vanilla Entity/LivingEntity.baseTick). */
   private tickSurroundings(m: Mob): void {
     const w = this.world;
+    // Currents carry along whatever is not at home in them (vanilla isPushedByFluid).
+    if ((m.inWater || m.inLava) && !m.vehicle && !m.def.swimmer && !m.def.drifts && !(m.def.swims && m.wantsToSwim && m.underWater)) carry(w, m, m.width / 2, m.height, m.inWater ? FLUID_WATER : FLUID_LAVA, false);
     if (m.sameAround(w) && !(m.def.sunBurns && this.host.isDay())) return;
     // vanilla baseTick updateInWaterStateAndDoFluidPushing: before the AI, so goals see where it is now.
     if (!m.vehicle) m.inWater = isInWater(w, m, m.width / 2);

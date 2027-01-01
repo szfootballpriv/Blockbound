@@ -235,16 +235,34 @@ describe('what the chests hold', () => {
 });
 
 describe('spawners', () => {
-  const world = (over: Partial<SpawnerWorld> = {}) => { const born: [string, number, number, number][] = []; let k = 0; return { born, w: { rand: () => (k = (k * 16807 + 11) % 2147483647) / 2147483647, peaceful: () => false, playerWithin: () => true, fits: () => true, nearby: () => born.length, hatch: (...a: [never, number, number, number]) => { born.push(a); }, ...over } as SpawnerWorld }; };
-  it('bring up to four after a second, then wait 10 to 40, and stop at six', () => {
+  const world = (over: Partial<SpawnerWorld> = {}) => { const born: [string, number, number, number][] = []; let k = 0; return { born, w: { rand: () => (k = (k * 16807 + 11) % 2147483647) / 2147483647, peaceful: () => false, playerWithin: () => true, fits: () => true, nearby: () => born.length, hatch: (...a: [never, number, number, number]) => born.push(a), lives: () => true, ...over } as SpawnerWorld }; };
+  it('bring up to four after a second, then wait 3 to 6, and stop at six', () => {
     const s = new MobSpawner(10, 60, 10, 'blaze'), { born, w } = world();
     for (let i = 0; i < 20; i++) expect(s.tick(w)).toBe(false);
     expect(s.tick(w)).toBe(true);
     expect(born.length).toBe(4);
     for (const [, x, y, z] of born) { expect(Math.abs(x - 10.5)).toBeLessThanOrEqual(4); expect(Math.abs(z - 10.5)).toBeLessThanOrEqual(4); expect([59, 60, 61]).toContain(y); }
-    expect(s.delay).toBeGreaterThanOrEqual(200); expect(s.delay).toBeLessThan(800);
+    expect(s.delay).toBeGreaterThanOrEqual(60); expect(s.delay).toBeLessThan(120);
     for (let i = 0; i < 4000; i++) s.tick(w);
     expect(born.length).toBe(6);
+  });
+  it('bring the next group at once when the last of theirs is dead, and no more than twelve that are led away', () => {
+    const gone = new Set<number>(), s = new MobSpawner(10, 60, 10, 'zombie'), { born, w } = world({ nearby: () => 0, lives: (id) => !gone.has(id) });
+    for (let i = 0; i < 21; i++) s.tick(w);
+    expect(born.length).toBe(4);
+    for (let i = 0; i < 5; i++) s.tick(w);
+    const was = s.delay, told = s.version;
+    for (const id of [1, 2, 3]) gone.add(id);
+    s.tick(w);
+    expect(s.delay).toBe(was - 1);
+    gone.add(4);
+    let n = 0;
+    while (born.length === 4 && n++ < 100) s.tick(w);
+    expect(n).toBeLessThanOrEqual(12);
+    expect(s.version).toBeGreaterThan(told);
+    expect(born.length).toBe(8);
+    for (let i = 0; i < 4000; i++) s.tick(w);
+    expect(born.length).toBe(4 + 12);
   });
   it('rest when nobody is near, when it is peaceful, and where there is no room', () => {
     for (const over of [{ playerWithin: () => false }, { peaceful: () => true }, { fits: () => false }]) { const s = new MobSpawner(0, 60, 0, 'blaze'), { born, w } = world(over); for (let i = 0; i < 300; i++) s.tick(w); expect(born.length).toBe(0); }

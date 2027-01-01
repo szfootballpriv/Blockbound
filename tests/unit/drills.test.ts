@@ -4,7 +4,7 @@ import { ShieldDummy } from '../../src/bot/ShieldDummy';
 import { SHIELD_DELAY_TICKS } from '../../src/inventory/items';
 import { CEILING, FLOOR, RADIUS, STARTS } from '../../src/pvp/arena';
 import { DEFAULT_LAYOUT, DEFAULT_SETUP, type MatchSetup } from '../../src/pvp/kit';
-import { DEFAULT_DRILL, DRILL_KINDS, DROP, Training, cleanDrill, drillSetup, scenario, type Drill, type DrillKind } from '../../src/pvp/training';
+import { DEFAULT_DRILL, DRILL_KINDS, DROP, SHIELD_REST, SLAM_WITHIN, Training, cleanDrill, drillSetup, scenario, type Drill, type DrillKind } from '../../src/pvp/training';
 import { GameServer } from '../../src/server/GameServer';
 import { arenaWorld, idle, seeded } from './duel';
 
@@ -96,7 +96,7 @@ describe('mace scenarios', () => {
 });
 
 describe('stun slam', () => {
-  it('shields for good; an axe knocks it aside, and it is up again at once, not after five seconds', () => {
+  it('shields for good; an axe knocks it aside, and it is up again after one second, not after five', () => {
     const t = train('stun');
     t.run(30);
     expect(t.covers()).toBe(true);
@@ -104,9 +104,9 @@ describe('stun slam', () => {
       t.hit('netherite_axe');
       expect(t.match.drill.disabled).toBe(i + 1);
       expect(t.covers()).toBe(false);
-      const n = t.run(40, t.covers);
-      expect(n, 'ticks until it is up again').toBeLessThanOrEqual(SHIELD_DELAY_TICKS + 3);
-      expect(n).toBeGreaterThanOrEqual(SHIELD_DELAY_TICKS - 1);
+      const n = t.run(60, t.covers);
+      expect(n, 'ticks until it is up again').toBeLessThanOrEqual(SHIELD_REST + SHIELD_DELAY_TICKS + 3);
+      expect(n).toBeGreaterThanOrEqual(SHIELD_REST + SHIELD_DELAY_TICKS - 1);
     }
   });
 
@@ -126,7 +126,7 @@ describe('stun slam', () => {
     t.server.teleport(t.you.player, t.bot.player.x, t.bot.player.y, t.bot.player.z + 2.5);
     t.run(5);
     t.hit('netherite_axe', 12);
-    t.run(12);
+    t.run(SLAM_WITHIN + 2);
     expect(t.match.drill.word).toMatch(/^Too slow/);
     expect(t.match.drill.streak).toBe(0);
   });

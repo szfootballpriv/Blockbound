@@ -57,7 +57,7 @@ test('mace scenarios: falling, steering, a smash, and up again with another one'
   expect(errors).toEqual([]);
 });
 
-test('stun slam: the shield is up again at once after an axe', async ({ page }) => {
+test('stun slam: the shield is up again a second after an axe', async ({ page }) => {
   const errors = collectErrors(page);
   await open(page, 'stun');
   await begin(page);
@@ -67,7 +67,7 @@ test('stun slam: the shield is up again at once after an axe', async ({ page }) 
   await page.waitForTimeout(500);
   await hit(page, 'blockbound:netherite_axe');
   await expect(page.locator('[data-testid=match-more]')).toContainText('Shields 1', { timeout: 15_000 });
-  await expect.poll(up, { timeout: 2500, intervals: [50] }).toBe(true);
+  await expect.poll(up, { timeout: 4000, intervals: [50] }).toBe(true);
   await shot(page, 'again');
   // Axe and mace in one fall.
   await page.evaluate(() => {

@@ -13,7 +13,7 @@ const NEAR = 2.6, FAR = 3.6, RUN = 7;
  * A partner to train against a shield with. It turns to its rival, keeps
  * near, and raises its shield: for good, or up and down in an even beat.
  * It never hits. Knocked aside, the shield is down for its five seconds
- * as in any fight; to train stun slams it is up again at once. In the air
+ * as in any fight; to train stun slams it is up again a second later. In the air
  * (mace scenarios) and as one who cannot die it only looks at its rival.
  */
 export class ShieldDummy implements Player {

@@ -6,7 +6,8 @@ import {
   JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, WOVEN, among, backOf, onSnow, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
-import { COBWEB, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
+import { COBWEB, FLUID_LAVA, FLUID_WATER, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
+import { currentOn } from '../world/fluids';
 import { carryInBubbles } from '../world/bubbles';
 import { LIFT, type GliderField, type Gliders } from '../world/gliding';
 import { heading, type Moving } from '../world/moving';
@@ -73,6 +74,7 @@ export class MoveGuard {
   total = 0;
   /** What was wrong with the last move refused. */
   why = '';
+  private readonly current: [number, number, number] = [0, 0, 0];
 
   /** `crowd`: how many bodies touch this player, each of which nudges it. */
   constructor(private world: BlockSource, private tick: () => number, private crowd: (p: ServerPlayer) => number, private now: () => number = () => performance.now()) {}
@@ -291,6 +293,8 @@ export class MoveGuard {
     s.fresh = false;
     // (Flat as well where they come down and cannot stand up.)
     const height = poseHeight(!!m.sneaking, glides || (p.prone && !flying && !fitsPose(this.world, m, true)));
+    // The current may carry them along (at least a little, from a standstill).
+    const drift = (water || lava) && currentOn(this.world, feet, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), water ? FLUID_WATER : FLUID_LAVA, true, this.current) ? Math.max(0.0045, Math.hypot(this.current[0], this.current[2])) : 0;
     const endOn = this.support(m.x, m.y, m.z);
     let landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
 
@@ -306,10 +310,10 @@ export class MoveGuard {
       } else if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
       else if (water) {
         const stride = g.strider / 3;
-        accel = 0.02 + Math.max(0, 0.1 * g.speed - 0.02) * stride;
+        accel = 0.02 + Math.max(0, 0.1 * g.speed - 0.02) * stride + drift;
         drag = Math.max(g.grace ? 0.96 : 0, 0.8 + (0.546 - 0.8) * g.glide / 3 * (s.ground ? 1 : 0.5));
         up = Math.max(vv, 0.3) + 0.04;
-      } else if (lava) { accel = 0.02; drag = 0.5; up = Math.max(vv, 0.3) + 0.04; }
+      } else if (lava) { accel = 0.02 + drift; drag = 0.5; up = Math.max(vv, 0.3) + 0.04; }
       else {
         const slip = s.ground ? groundSlipperiness(this.world, feet) : 1;
         accel = s.ground ? 0.13 * g.speed * 0.21600002 / slip ** 3 : 0.026;

@@ -1,5 +1,5 @@
 import * as B from './blocks';
-import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, IS_SOLID, fluidBlock } from './blocks';
+import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, IS_SOLID, fluidBlock } from './blocks';
 import { MAX_Y, MIN_Y } from './constants';
 
 /**
@@ -14,7 +14,8 @@ import { MAX_Y, MIN_Y } from './constants';
  *    2 (lava); with no drop in reach, they spread in every open direction.
  *  - Lava touching water turns into obsidian (source) or cobblestone
  *    (flowing); lava flowing down onto water makes stone.
- *  - Flowing fluid washes away non-solid plants.
+ *  - Flowing fluid washes away plants, torches, buttons, dust, carpets and the like. Signs, banners, pressure plates and
+ *    gates hold it back, and so does all that takes no flowing water in (rails, sculk veins, hanging roots ...).
  *
  * Every change goes through `world.setBlock`, so the server's neighbour
  * updates schedule the next fluid ticks (water every 5 game ticks, lava 30).
@@ -43,10 +44,20 @@ export function tickDelay(kind: number, ultraWarm = false): number {
 
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
+/** One can walk through these, and still they hold water and lava back (vanilla blocksMotion, or a block that takes only still water in). */
+const HOLDS = /_(sign|banner|pressure_plate|fence_gate)(_|$)|^(rail|powered_rail|detector_rail|activator_rail|sculk_vein|moving_piston|end_portal|end_gateway)(_|$)/;
+/** Flowing fluid takes these along although there is something to bump into (vanilla: not solid enough to block motion). */
+const LOOSE = /^(repeater|comparator|flower_pot|potted|end_rod|azalea|flowering_azalea|cocoa)(_|$)|_(carpet|head|skull)(_|$)/;
 /** Blocks a flowing fluid may wash away and replace. */
 const WASHABLE = new Uint8Array(B.BLOCK_COUNT);
+/** Carried off by water although it hangs on nothing that could give way: it is dropped as well. */
+export const isLoose = (id: number): boolean => WASHABLE[id] === 1 && IS_SOLID[id] === 1;
+/** What no fluid runs over or into. */
+const STOPS = new Uint8Array(B.BLOCK_COUNT);
 for (const b of B.BLOCKS) {
-  WASHABLE[b.id] = !b.fluid && !IS_SOLID[b.id] && b.id !== B.SUGAR_CANE && !B.WET_OF.has(b.id) && b.id !== B.LILY_PAD && b.renderType !== 'portal' ? 1 : 0;
+  const name = b.name.slice(b.name.indexOf(':') + 1), loose = LOOSE.test(name) && !/_bed_/.test(name);
+  WASHABLE[b.id] = !b.fluid && (loose || (!IS_SOLID[b.id] && !HOLDS.test(name))) && b.id !== B.SUGAR_CANE && !B.WET_OF.has(b.id) && b.id !== B.LILY_PAD && b.renderType !== 'portal' ? 1 : 0;
+  STOPS[b.id] = !b.fluid && !loose && (IS_SOLID[b.id] || HOLDS.test(name)) ? 1 : 0;
 }
 
 /** Does a fluid that is poured or flows into this break it and take its place (vanilla: plants, crops, torches, rails, dust, anything one walks through)? */
@@ -197,3 +208,79 @@ function slope(w: FluidWorld, x: number, y: number, z: number, depth: number, fr
   }
   return best;
 }
+
+// --- Currents ---------------------------------------------------------------------------------
+
+interface Blocks { getBlockOr(x: number, y: number, z: number, fallback: number): number }
+
+/** Height of a fluid's surface in its cell when it is open above (vanilla getOwnHeight). */
+const ownHeight = (id: number): number => (FLUID_KIND[id] ? amountOf(id) / 9 : 0);
+/** A whole wall for falling water to run down along (vanilla isFaceSturdy). */
+function wall(id: number): boolean {
+  const o = id * 6;
+  return COLLISION[o] <= 0 && COLLISION[o + 1] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1 && id !== B.ICE && id !== B.FROSTED_ICE[0];
+}
+
+/** Where the fluid in a cell runs to, as a direction of length 1 or nothing at all (vanilla FlowingFluid.getFlow). */
+export function flowAt(w: Blocks, x: number, y: number, z: number, out: [number, number, number] = [0, 0, 0]): [number, number, number] {
+  const id = w.getBlockOr(x, y, z, B.AIR), kind = FLUID_KIND[id];
+  let fx = 0, fy = 0, fz = 0;
+  if (kind) {
+    const own = ownHeight(id);
+    for (const [dx, dz] of DIRS) {
+      const n = w.getBlockOr(x + dx, y, z + dz, B.BEDROCK);
+      let drop = 0;
+      if (FLUID_KIND[n] === kind) drop = own - ownHeight(n);
+      else if (!FLUID_KIND[n] && !STOPS[n]) {
+        const below = w.getBlockOr(x + dx, y - 1, z + dz, B.BEDROCK);
+        if (FLUID_KIND[below] === kind) drop = own - (ownHeight(below) - 8 / 9);
+      }
+      fx += dx * drop; fz += dz * drop;
+    }
+    // Falling along a wall it pulls down.
+    if (FLUID_LEVEL[id] >= 8 && DIRS.some(([dx, dz]) => [0, 1].some((up) => { const n = w.getBlockOr(x + dx, y + up, z + dz, B.AIR); return FLUID_KIND[n] !== kind && wall(n); }))) {
+      const l = Math.hypot(fx, fz);
+      if (l > 1e-4) { fx /= l; fz /= l; }
+      fy = -6;
+    }
+  }
+  const l = Math.hypot(fx, fy, fz), k = l > 1e-4 ? 1 / l : 0;
+  out[0] = fx * k; out[1] = fy * k; out[2] = fz * k;
+  return out;
+}
+
+/** How hard water pushes each tick, and lava, here and where it is as hot as in the Nether. */
+export const WATER_PUSH = 0.014;
+const LAVA_PUSH = 0.0023333333333333335, HOT_LAVA_PUSH = 0.007;
+const one: [number, number, number] = [0, 0, 0];
+
+/** What the currents a body stands in do to it in one tick (vanilla Entity.updateFluidHeightAndDoFluidPushing); nothing in still water. */
+export function currentOn(w: Blocks & { readonly dimension?: { readonly ultraWarm: boolean } }, b: { x: number; y: number; z: number }, hw: number, h: number, kind: number, player: boolean, out: [number, number, number]): boolean {
+  const e = 0.001, minY = b.y + e;
+  let fx = 0, fy = 0, fz = 0, n = 0, deep = 0;
+  for (let y = Math.floor(minY); y < Math.ceil(b.y + h - e); y++) for (let z = Math.floor(b.z - hw + e); z < Math.ceil(b.z + hw - e); z++) for (let x = Math.floor(b.x - hw + e); x < Math.ceil(b.x + hw - e); x++) {
+    const id = w.getBlockOr(x, y, z, B.AIR);
+    if (FLUID_KIND[id] !== kind) continue;
+    const top = y + (FLUID_KIND[w.getBlockOr(x, y + 1, z, B.AIR)] === kind ? 1 : ownHeight(id));
+    if (top < minY) continue;
+    deep = Math.max(deep, top - minY);
+    flowAt(w, x, y, z, one);
+    const k = deep < 0.4 ? deep : 1;
+    fx += one[0] * k; fy += one[1] * k; fz += one[2] * k; n++;
+  }
+  let l = Math.hypot(fx, fy, fz);
+  if (!n || l < 1e-9) return false;
+  // (A player is carried the less, the shallower it is; everything else always as hard.)
+  const k = (player ? 1 / n : 1 / l) * (kind === FLUID_LAVA ? (w.dimension?.ultraWarm ? HOT_LAVA_PUSH : LAVA_PUSH) : WATER_PUSH);
+  out[0] = fx * k; out[1] = fy * k; out[2] = fz * k;
+  l *= k;
+  return l > 0;
+}
+
+/** Carried along by the current: its speed changes (vanilla: at least a little from a standstill). */
+export function carry(w: Blocks & { readonly dimension?: { readonly ultraWarm: boolean } }, b: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, hw: number, h: number, kind: number, player: boolean): void {
+  if (!currentOn(w, b, hw, h, kind, player, pushed)) return;
+  const l = Math.hypot(...pushed), k = Math.abs(b.vx) < 0.003 && Math.abs(b.vz) < 0.003 && l < 0.0045 ? 0.0045 / l : 1;
+  b.vx += pushed[0] * k; b.vy += pushed[1] * k; b.vz += pushed[2] * k;
+}
+const pushed: [number, number, number] = [0, 0, 0];

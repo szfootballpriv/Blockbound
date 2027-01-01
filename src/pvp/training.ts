@@ -17,8 +17,8 @@ import { Match } from './match';
  * has flung up comes towards them from any side. Whatever became of it, a
  * moment later they are back at the top, and another one comes from elsewhere.
  *
- * Stun slam: the shield is always up, and up again at once when it was
- * knocked aside: only a mace in the very moment after the axe gets through.
+ * Stun slam: the shield is always up, and up again a second after it was
+ * knocked aside: only a mace right after the axe gets through.
  *
  * Immortal bot: with one's own kit, whatever one likes, on someone who does
  * not die and says how hard each hit was.
@@ -48,8 +48,9 @@ export const drillSetup = (d: Drill, own: MatchSetup = DEFAULT_SETUP): MatchSetu
 
 /** Where they stand at first: the bot in front of the player. */
 const SHIELD = 'blockbound:shield', MACE = 'blockbound:mace';
-/** A slam counts so many ticks after the axe. */
-export const SLAM_WITHIN = 10;
+/** So long it has to leave the shield down (a second); the next five ticks it is only on its way up. A slam counts until then. */
+export const SHIELD_REST = 20;
+export const SLAM_WITHIN = SHIELD_REST + 4;
 /** From a smash, and from the ground, back to the top. */
 const NEXT_AFTER = 26, MISSED_AFTER = 14;
 const POSTS = [STARTS[0], { ...STARTS[1], z: STARTS[0].z - 4 }] as const;
@@ -183,8 +184,8 @@ export class Training extends Match {
       if (!blocked) return;
       d.disabled++;
       this.open = this.server.tickCount;
-      // It has the shield up again at once.
-      this.server.setCooldown(at, SHIELD, 0);
+      // It has the shield up again a second later, not after five.
+      this.server.setCooldown(at, SHIELD, SHIELD_REST);
       this.tell();
       return;
     }
