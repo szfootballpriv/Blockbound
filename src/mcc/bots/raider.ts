@@ -104,7 +104,7 @@ export class RaiderBrain implements Player {
 
   protected ways(): WayOptions {
     const s = this.span, edge = this.match.halfAt(60) + 1;
-    return { drop: 3, most: 2000, ...(s ? { toll: 1.1, build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z }) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
+    return { drop: 3, most: 2000, ...(s ? { toll: 1.1, build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z, h }) => { const out = this.match.outside(x + 0.5, z + 0.5, edge) + this.match.above(h, this.match.lidAt(60)); return out > 0 && out > this.outNow + 0.5; } : undefined };
   }
   protected outNow = 0;
   protected look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
@@ -308,15 +308,15 @@ export class RaiderBrain implements Player {
 
   protected think(me: BotClient, here: Spot): void {
     const m = this.match, p = me.physics, soon = m.halfAt(200), later = m.halfAt(500);
-    this.outNow = m.outside(p.x, p.z, m.halfAt(60));
-    if (m.outside(p.x, p.z, soon - 1.5) > 0) { this.flee(me, here, soon); return; }
+    this.outNow = m.outside(p.x, p.z, m.halfAt(60)) + m.above(p.y, m.lidAt(60));
+    if (m.outside(p.x, p.z, soon - 1.5) > 0 || m.above(p.y, m.lidAt(200)) > 0) { this.flee(me, here, soon); return; }
     if (this.job) return;
     this.span = null;
     // (By the ways it will take: none of them outside the border.)
     const avoid = this.ways().avoid, mine = flood(this.ground, here, 60, 3, avoid ? (s) => !avoid(s) : undefined), others = m.inIt.filter((s) => s !== this.seat && s.team === this.seat.team).map((s) => m.goingFor.get(s));
     // What can be walked to, the best of what is near first.
     let best: { c: LootChest; at: Spot } | null = null, least = Infinity;
-    const fresh = m.chests.filter((c) => !this.seen.has(keyOf(c)) && !others.includes(keyOf(c)) && m.outside(c.x + 0.5, c.z + 0.5, later - 1) === 0);
+    const fresh = m.chests.filter((c) => !this.seen.has(keyOf(c)) && !others.includes(keyOf(c)) && m.outside(c.x + 0.5, c.z + 0.5, later - 1) === 0 && m.above(c.y, m.lidAt(500)) === 0);
     for (const c of fresh) {
       const at = this.beside(mine, c);
       if (at && at.far - c.tier * 4 < least) { least = at.far - c.tier * 4; best = { c, at: at.spot }; }
@@ -349,11 +349,11 @@ export class RaiderBrain implements Player {
 
   /** Into the border: to where one can walk, else over a bridge. */
   protected flee(me: BotClient, here: Spot, half: number): void {
-    const m = this.match, p = me.physics, avoid = this.ways().avoid, mine = flood(this.ground, here, 90, 3, avoid ? (s) => !avoid(s) : undefined);
-    if (this.job?.kind === 'go' && this.job.why === 'safe' && m.outside(this.job.at.x, this.job.at.z, half - 1) === 0 && me.ticks - this.since < 300) return;
+    const m = this.match, p = me.physics, lid = m.lidAt(200), avoid = this.ways().avoid, mine = flood(this.ground, here, 90, 3, avoid ? (s) => !avoid(s) : undefined);
+    if (this.job?.kind === 'go' && this.job.why === 'safe' && m.outside(this.job.at.x, this.job.at.z, half - 1) === 0 && m.above(this.job.at.y, lid) === 0 && me.ticks - this.since < 300) return;
     let best: Spot | null = null, least = Infinity;
-    for (const spot of mine.spots) if (spot.kind === 'floor') { const far = mine.of(spot), v = m.outside(spot.x + 0.5, spot.z + 0.5, half - 2.5) * 6 + far * 0.4 + Math.random() * 2; if (v < least) { least = v; best = spot; } }
-    if (best && (m.outside(best.x + 0.5, best.z + 0.5, half - 1) === 0 || !this.o.bridges)) {
+    for (const spot of mine.spots) if (spot.kind === 'floor') { const far = mine.of(spot), v = (m.outside(spot.x + 0.5, spot.z + 0.5, half - 2.5) + m.above(spot.h, lid)) * 6 + far * 0.4 + Math.random() * 2; if (v < least) { least = v; best = spot; } }
+    if (best && ((m.outside(best.x + 0.5, best.z + 0.5, half - 1) === 0 && m.above(best.h, lid) === 0) || !this.o.bridges)) {
       if (Math.hypot(best.x + 0.5 - p.x, best.z + 0.5 - p.z) < 1.5) { this.job = null; return; }
       this.span = null; this.take({ kind: 'go', at: { x: best.x + 0.5, y: best.h, z: best.z + 0.5 }, why: 'safe' }, me); return;
     }

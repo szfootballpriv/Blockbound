@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { WAYPOINT_COLOURS, type Waypoint } from '../game/waypoints';
+import { WAYPOINT_COLOURS } from '../game/waypoints';
 
 const HIGH = 280, FURTHEST = 900;
+
+/** `colour`: one of a waypoint's by its number, or any other as in a style sheet. */
+export interface Beam { x: number; y: number; z: number; colour: number | string }
 
 /**
  * A column of light over every waypoint of this dimension: a bright core and
@@ -14,9 +17,10 @@ export class WaypointBeams {
   readonly group = new THREE.Group();
   private uniforms = { uTime: { value: 0 } };
   private geometry: THREE.BufferGeometry;
-  private beams: { mesh: THREE.Mesh; w: Waypoint; m: THREE.ShaderMaterial }[] = [];
+  private beams: { mesh: THREE.Mesh; w: Beam; m: THREE.ShaderMaterial }[] = [];
 
-  constructor() {
+  /** `thick`: so many times as wide as a waypoint's. */
+  constructor(private readonly thick = 1) {
     // Two boxes without lids in one: the core (0) and the shine (1).
     const at: number[] = [], shine: number[] = [];
     for (const [r, s] of [[0.14, 0], [0.34, 1]] as const) {
@@ -31,11 +35,11 @@ export class WaypointBeams {
     this.geometry.setAttribute('shine', new THREE.Float32BufferAttribute(shine, 1));
   }
 
-  set(list: readonly Waypoint[]): void {
+  set(list: readonly Beam[]): void {
     for (const b of this.beams) { this.group.remove(b.mesh); b.m.dispose(); }
     this.beams = list.map((w) => {
       const m = new THREE.ShaderMaterial({
-        uniforms: { uTime: this.uniforms.uTime, uColour: { value: new THREE.Color(WAYPOINT_COLOURS[w.colour][1]) }, uAlpha: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: { uTime: this.uniforms.uTime, uColour: { value: new THREE.Color(typeof w.colour === 'string' ? w.colour : WAYPOINT_COLOURS[w.colour][1]) }, uAlpha: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
         vertexShader: `
           attribute float shine;
           varying float vShine; varying float vUp;
@@ -64,7 +68,7 @@ export class WaypointBeams {
   update(x: number, z: number, time: number): void {
     this.uniforms.uTime.value = time % 1000;
     for (const { mesh, w, m } of this.beams) {
-      const dx = w.x - x, dz = w.z - z, d = Math.hypot(dx, dz), k = d > FURTHEST ? FURTHEST / d : 1, wide = Math.max(1, (d * k) / 110);
+      const dx = w.x - x, dz = w.z - z, d = Math.hypot(dx, dz), k = d > FURTHEST ? FURTHEST / d : 1, wide = Math.max(1, (d * k) / 110) * this.thick;
       mesh.position.set(x + dx * k, w.y, z + dz * k);
       mesh.scale.set(wide, HIGH, wide);
       // Whoever stands in it sees through it.

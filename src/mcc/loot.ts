@@ -1,5 +1,6 @@
 import type { ItemStack } from '../inventory/Inventory';
 import type { Enchants } from '../inventory/enchantments';
+import { getItem } from '../inventory/items';
 
 /** What lies in the chests of the games in which one starts with little. A line: the thing, how often it comes, how many, and what it is enchanted with. */
 type Line = [item: string, weight: number, count?: number | [number, number], enchants?: Record<string, number>];
@@ -15,7 +16,9 @@ export function pull(t: Table, r: () => number): ItemStack[] {
       let x = r() * left.reduce((n, l) => n + l[1], 0), i = 0;
       while (i < left.length - 1 && (x -= left[i][1]) >= 0) i++;
       const [item, , count, enchants] = left.splice(i, 1)[0];
-      out.push({ item: `blockbound:${item}`, count: many(count, r), ...(enchants ? { ench: { ...enchants } as Enchants } : {}) });
+      const name = `blockbound:${item}`, most = getItem(name)?.maxStack ?? 64;
+      // (What does not lie in one heap lies in several.)
+      for (let n = many(count, r); n > 0; n -= most) out.push({ item: name, count: Math.min(n, most), ...(enchants ? { ench: { ...enchants } as Enchants } : {}) });
     }
   }
   return out;

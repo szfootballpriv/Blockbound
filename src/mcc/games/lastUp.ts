@@ -5,11 +5,12 @@ import { TNT } from '../../world/blocks';
 import { TEAMS, TEAM_IDS, type TeamId } from '../games';
 import { MccMatch, nth, packed, type Seat } from '../match';
 import type { Ground } from '../bots/legs';
+import type { Ring } from '../view';
 
 /** Where something lies on the map. `of`: the isle or part of the land it is on. */
 export interface LootChest { x: number; y: number; z: number; tier: number; of: number }
-/** From this tick of the round on the border closes to `to` blocks from the middle, and needs `over` ticks for it. */
-export interface Closing { at: number; to: number; over: number }
+/** From this tick of the round on the border closes to `to` blocks from the middle, and needs `over` ticks for it. `lid`: how high it is above by then, where it closes in from there as well. */
+export interface Closing { at: number; to: number; over: number; lid?: number }
 
 /**
  * What the games have in common in which the last one up wins: chests to be
@@ -31,6 +32,9 @@ export abstract class LastUp extends MccMatch {
   /** The border: how it closes in, and how far out it is before. */
   protected abstract readonly closing_: readonly Closing[];
   protected abstract readonly wide: number;
+  /** A circle, and not a square; and how high its lid is at first, if it has one. */
+  protected readonly circle: boolean = false;
+  protected readonly high: number = Infinity;
   /** What each of the others gets who is still up when somebody goes. */
   protected readonly outlive: number = 0;
   /** What is shared by those who are left at the end. */
@@ -60,7 +64,8 @@ export abstract class LastUp extends MccMatch {
   }
   isChest(x: number, y: number, z: number): boolean { return this.chestAt.has(packed(x, y, z)); }
 
-  protected override onPlay(): void { this.ring = { x: this.ox + 0.5, z: this.oz + 0.5, from: this.wide, to: this.wide, start: this.tick, end: this.tick }; }
+  protected override onPlay(): void { this.ring = this.border(this.wide, this.wide, this.high, this.high, 0); }
+  private border(from: number, to: number, high: number, low: number, over: number): Ring { return { x: this.ox + 0.5, z: this.oz + 0.5, from, to, start: this.tick, end: this.tick + over, ...(this.circle ? { round: true as const } : {}), ...(high < Infinity ? { lid: { from: high, to: low } } : {}) }; }
   /** How far out the border is, `ahead` ticks from now. */
   halfAt(ahead = 0): number {
     let half = this.wide;
@@ -68,19 +73,31 @@ export abstract class LastUp extends MccMatch {
     for (const c of this.closing_) { if (t < c.at) break; const from = half; half = t >= c.at + c.over ? c.to : from + (c.to - from) * (t - c.at) / c.over; }
     return half;
   }
-  outside(x: number, z: number, half = this.halfAt()): number { return Math.max(0, Math.abs(x - this.ox - 0.5) - half, Math.abs(z - this.oz - 0.5) - half); }
+  /** How high its lid is, `ahead` ticks from now. */
+  lidAt(ahead = 0): number {
+    let high = this.high;
+    const t = this.played + ahead;
+    for (const c of this.closing_) { if (t < c.at || c.lid === undefined) break; const from = high; high = t >= c.at + c.over ? c.lid : from + (c.lid - from) * (t - c.at) / c.over; }
+    return high;
+  }
+  outside(x: number, z: number, half = this.halfAt()): number {
+    const dx = x - this.ox - 0.5, dz = z - this.oz - 0.5;
+    return this.circle ? Math.max(0, Math.hypot(dx, dz) - half) : Math.max(0, Math.abs(dx) - half, Math.abs(dz) - half);
+  }
+  /** How far somebody who stands at `y` is above the lid. */
+  above(y: number, lid = this.lidAt()): number { return Math.max(0, y + 1.6 - lid); }
 
   protected override onTick(): void {
     const next = this.closing_.find((c) => c.at === this.played);
     if (next) {
-      const from = this.halfAt();
-      this.ring = { x: this.ox + 0.5, z: this.oz + 0.5, from, to: next.to, start: this.tick, end: this.tick + next.over };
-      this.big('The border is closing in', next.to > 0 ? 'Get to the middle' : 'It will not stop');
+      const high = this.lidAt();
+      this.ring = this.border(this.halfAt(), next.to, high, next.lid ?? high, next.over);
+      this.big('The border is closing in', next.to > 0 ? next.lid === undefined ? 'Get to the middle' : 'From the sides and from above' : 'It will not stop');
     }
     if (this.played % 20 === 10) for (const s of this.inIt) {
       const p = this.body(s);
       if (!p || !s.up) continue;
-      const out = this.outside(p.x, p.z);
+      const out = Math.max(this.outside(p.x, p.z), this.above(p.y));
       if (out > 0.3) this.server.damage(p, 2 + Math.min(6, Math.floor(out / 5)), 'generic');
     }
   }

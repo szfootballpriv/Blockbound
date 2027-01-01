@@ -25,7 +25,10 @@ export class SkyBattle extends LastUp {
   get roundTicks(): number { return 5 * 60 * 20 + 600; }
   protected readonly wide = 75;
   protected override readonly floor = [58, SKY_TOP + 2] as const;
-  protected readonly closing_: readonly Closing[] = [{ at: 1400, to: 44, over: 900 }, { at: 2900, to: 26, over: 700 }, { at: 4200, to: 11, over: 700 }, { at: 5400, to: 0, over: 700 }];
+  /** Round, and it closes in from the sides and from above, as at MCC. */
+  protected override readonly circle = true;
+  protected override readonly high = 130;
+  protected readonly closing_: readonly Closing[] = [{ at: 1400, to: 48, over: 900, lid: SKY_TOP + 1 }, { at: 2900, to: 29, over: 700, lid: 107 }, { at: 4200, to: 12, over: 700, lid: 102 }, { at: 5400, to: 0, over: 700, lid: 96 }];
   protected override readonly outlive = SKY_POINTS.outlive;
   protected override readonly lastPoints = SKY_POINTS.last;
   protected override readonly placing = SKY_POINTS.place;
@@ -84,7 +87,7 @@ export class SkyBattle extends LastUp {
     if (this.phase === 'count') return this.mode.size > 1 ? 'Search your island, then build your way to the middle' : 'Search your island, then build your way to the others';
     if (s && !s.up) return 'You are out. Watch the others';
     const half = this.halfAt(), p = s ? this.body(s) : undefined;
-    if (p && this.outside(p.x, p.z) > 0) return 'You are outside the border!';
+    if (p && (this.outside(p.x, p.z) > 0 || this.above(p.y) > 0)) return 'You are outside the border!';
     return half < this.wide ? 'The border is closing in. Last one up wins' : this.mode.size > 1 ? 'Last team up wins' : 'Last one up wins';
   }
   brain(s: Seat): Player { return new RaiderBrain(this, s, this.choice.level, { bridges: true, item: () => concreteOf(s.team) }); }

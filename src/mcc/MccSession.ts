@@ -39,7 +39,7 @@ export class MccSession implements MccPort {
     const server = game.server, me = server.players.get(game.playerId)!;
     this.hub = new MccHub(server, {
       chunks: game.chunks!, party: (id) => [id], outcome: (_id, o) => { store.add(o); },
-      view: (_id, v) => { this.view = v; this.told(v); }, say: (_id, t) => this.words(t), matches: 1, bots: 24, wait: 0,
+      view: (_id, v) => { this.view = v; this.told(v); }, say: (_id, t) => this.words(t), matches: 1, bots: 32, wait: 0,
     });
     if (!me.name) me.name = 'You';
     this.hub.joined(me);

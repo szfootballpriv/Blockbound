@@ -119,8 +119,13 @@ describe('Sky Battle', () => {
     // Something to stand on, high over the middle.
     for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) g.world.setBlock(m.ox + x, 99, m.oz + z, 1);
     centre(a);
-    while (m.halfAt() > 45 && m.played < 3000) { heal(); g.run(20); }
+    // It is a circle, and there is a lid on it that comes down with it: as at MCC it closes in from the sides and from above.
+    expect(m.outside(m.ox + 0.5 + 60, m.oz + 0.5 + 60)).toBeCloseTo(Math.hypot(60, 60) - 75);
+    expect(a.view.match!.ring).toMatchObject({ round: true, from: 75, lid: { from: 130, to: 130 } });
+    while (m.halfAt() > 49 && m.played < 3000) { heal(); g.run(20); }
     expect(m.played).toBeLessThan(2400);
+    expect(a.view.match!.ring).toMatchObject({ round: true, to: 48, lid: { from: 130, to: SKY_TOP + 1 } });
+    expect(m.lidAt()).toBeLessThan(114);
     // b still stands on the island it started on, outside by now or soon.
     const out = () => m.outside(b.p.x, b.p.z);
     while (out() < 2 && m.played < 3400) { heal(); g.run(20); }
@@ -129,6 +134,10 @@ describe('Sky Battle', () => {
     g.run(60);
     expect(b.p.stats.health).toBeLessThan(18);
     expect(a.p.stats.health).toBe(20);
+    // And above the lid one is as much outside as beside it.
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) g.world.setBlock(m.ox + x, 118, m.oz + z, 1);
+    g.server.teleport(a.p, m.ox + 0.5, 119, m.oz + 0.5); heal(); g.run(60);
+    expect(a.p.stats.health).toBeLessThan(18);
   });
 
   it('leaves what somebody carried where they were put out, but not their blocks', () => {

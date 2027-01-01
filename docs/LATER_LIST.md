@@ -3,6 +3,14 @@
 Written down from the user's messages. **Order the user set: first the stage (all seven minigames done and good), then this list.**
 "After all seven minigames are done and well, the all fixes and additions from the list I said will be done."
 
+**The whole order, as the user set it on 1 January** ("After all mcc games are done btw it's the list then all the java features blocks and everything then it's stage 13 report and then stage 14 and 15 I'll send after that"):
+
+1. the seven minigames, all done
+2. this list
+3. everything Java has that is still missing, blocks and features (`docs/PARITY.md`)
+4. the Stage 13 report
+5. Stages 14 and 15, which the user sends after that
+
 ## Now, before the list (part of Stage 13)
 
 - [ ] Parkour Tag maps **much** bigger ("look at real mcc it is massive these maps are tiny") and bots that are good on them

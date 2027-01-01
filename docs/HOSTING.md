@@ -105,7 +105,7 @@ All by environment variable; none is needed on your own computer.
 | `FAR_VIEW` | 13 | So far a player can see at most (one less than this), if they ask for it. What lies beyond `MAX_VIEW` is only to be looked at, and is sent only while the server has time and room for it |
 | `MAX_CHUNKS` | 600 | So many chunks loaded, all players and worlds together, and no more far land is; with a quarter more than that everybody goes back to `MAX_VIEW` |
 | `MCC_MATCHES` | 3 (2 on a small host) | Minigame matches at the same time in one world of minigames |
-| `MCC_BOTS` | 24 (8 on a small host) | Bots in those matches together. When there are fewer than a match wants, its sides are smaller. On Render, and where `MAX_PLAYERS` is 8 or less, the small numbers hold unless these are set |
+| `MCC_BOTS` | 32 (8 on a small host) | Bots in those matches together. When there are fewer than a match wants, its sides are smaller. On Render, and where `MAX_PLAYERS` is 8 or less, the small numbers hold unless these are set |
 | `IDLE_SECONDS` | 60 | How long an empty server stays open |
 | `CONNECTIONS_PER_IP` | 20 | From one address |
 | `SIGNUPS_PER_HOUR` | 6 | New accounts from one address |

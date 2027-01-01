@@ -18,6 +18,7 @@ export const Y = TAG_FLOOR;
 /** So far the land goes to each side. */
 export const WIDE = 80;
 const FACES: Face[] = ['north', 'east', 'south', 'west'];
+const BACK: Record<Face, Face> = { north: 'south', south: 'north', east: 'west', west: 'east' };
 const AWAY: Record<Face, readonly [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
 
 /** What stands along the walls of a room, and on its floor. */
@@ -260,25 +261,40 @@ export class Site extends Plot {
       }
     }
     const taken = [...marks('chest')], keep = [...marks('table'), ...marks('drop')], starts = marks('start'), got = (x: number, h: number, z: number) => been[at(x, h, z)] === 1 && !climb(x, h, z);
-    const found: { x: number; h: number; z: number; face: Face; roofed: boolean; roll: number }[] = [];
+    const along: typeof found = [], found: { x: number; h: number; z: number; face: Face; roofed: boolean; roll: number }[] = [];
     for (const [x, h, z] of q) {
       if (Math.abs(x) > 72 || Math.abs(z) > 72 || id(x, h, z) !== AIR || id(x, h + 1, z) !== AIR || !IS_OPAQUE[id(x, h - 1, z)]) continue;
       const shut = (f: Face) => IS_OPAQUE[id(x + AWAY[f][0], h, z + AWAY[f][1])] === 1, ew = shut('east') ? 'east' : shut('west') ? 'west' : null, ns = shut('north') ? 'north' : shut('south') ? 'south' : null;
-      if (!ew || !ns) continue;
+      const d = dice(x, h, z, salt), one = ew ?? ns;
+      if (!one) continue;
+      if (!ew || !ns) {
+        // (Its back to the one wall, and room on the three other sides.)
+        const [a, b] = AWAY[one], side = [[-a, -b], [b, a], [-b, -a]];
+        if (d < 0.25 && side.every(([i, k]) => got(x + i, h, z + k) && SHAPE_STATE[id(x + i, h - 1, z + k)]?.kind !== 'stairs')) along.push({ x, h, z, face: BACK[one], roofed: false, roll: dice(x, h, z, salt + 1) });
+        continue;
+      }
       const ox = -AWAY[ew][0], oz = -AWAY[ns][1];
       if (!got(x + ox, h, z) || !got(x, h, z + oz) || !got(x + ox, h, z + oz)) continue;
       let steps = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const k of [h - 1, h]) { const o = id(x + a, k, z + b); if (SHAPE_STATE[o]?.kind === 'stairs' || CLIMBABLE[o]) steps = true; }
       if (steps) continue;
       let roofed = false; for (let k = h + 2; k < h + 8 && !roofed; k++) roofed = IS_OPAQUE[id(x, k, z)] === 1;
-      const d = dice(x, h, z, salt);
       found.push({ x, h, z, face: d < 0.5 ? (ox > 0 ? 'east' : 'west') : oz > 0 ? 'south' : 'north', roofed, roll: dice(x, h, z, salt + 1) });
     }
-    found.sort((a, b) => a.roll - b.roll);
+    found.sort((a, b) => a.roll - b.roll); along.sort((a, b) => a.roll - b.roll);
     const far = (c: { x: number; h: number; z: number }, l: readonly (readonly [number, number, number])[], r: number) => l.every(([x, h, z]) => Math.hypot(c.x - x, c.z - z) + Math.abs(c.h - h) * 1.6 >= r);
+    const put = (c: (typeof found)[number]) => { this.loot(c.x, c.h, c.z, dice(c.x, c.h, c.z, salt + 2) < 0.22 ? 1 : 0, c.face); taken.push([c.x, c.h, c.z]); };
+    // First of all as many close to where each side starts: there, along one wall will do as well.
+    const sides = new Map<number, (typeof starts)[number]>();
+    for (const m of this.c.marks.start ?? []) if (!sides.has(m.of ?? 0)) sides.set(m.of ?? 0, [Math.floor(m.x), m.y - Y, Math.floor(m.z)]);
+    for (const [x, h, z] of sides.values()) {
+      const near = (l: typeof found) => l.filter((c) => Math.hypot(c.x - x, c.z - z) < 31), count = () => taken.filter((c) => Math.hypot(c[0] - x, c[2] - z) < 31).length;
+      for (const r of [9, 6]) for (const l of [near(found), near(along)]) for (const c of l) if (count() < 8 && far(c, taken, r) && far(c, keep, 4) && far(c, starts, 5)) put(c);
+      void h;
+    }
     let inside = Math.round((most - taken.length) * 0.7);
     for (const r of [13, 10, 8]) for (const only of [true, false]) for (const c of found) {
       if (taken.length >= most || (only && (!c.roofed || inside <= 0)) || !far(c, taken, r) || !far(c, keep, 4) || !far(c, starts, 9)) continue;
-      this.loot(c.x, c.h, c.z, dice(c.x, c.h, c.z, salt + 2) < 0.22 ? 1 : 0, c.face); taken.push([c.x, c.h, c.z]); if (only) inside--;
+      put(c); if (only) inside--;
     }
   }
   /** Last of all: no hole between trunks and rocks, one block wide, that one does not get out of. */

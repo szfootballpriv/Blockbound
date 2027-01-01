@@ -20,6 +20,7 @@ import { heading, shoveOf, type Moving } from '../world/moving';
 import { CutPushes, shoveBody, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
+import { Airdrops } from '../engine/Airdrops';
 import { WaypointBeams } from '../engine/WaypointBeams';
 import { CurseFace, FangsRenderer } from '../engine/mobs/eldritch';
 import type { Waypoint } from './waypoints';
@@ -251,6 +252,8 @@ export class Game {
   private shafts = new GateShafts();
   private edge = new WorldBorder();
   private beams = new WaypointBeams();
+  /** Survival Games: what comes down from the sky. */
+  readonly airdrops: Airdrops;
   private fangs!: FangsRenderer;
   private curse = new CurseFace();
   private cavern = 0;
@@ -316,6 +319,8 @@ export class Game {
     renderer.scene.add(this.clouds.group, this.shafts.group);
     renderer.scene.add(this.edge.group);
     renderer.scene.add(this.beams.group);
+    this.airdrops = new Airdrops(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.airdrops.group);
     this.physics = createPhysicsState(0, 100, 0);
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
@@ -974,14 +979,14 @@ export class Game {
   /** The minigames: the border round a match (see `Ring`), when the server's tick `at` was here; people one walks through; and an hour that stays. */
   /** Where the picture is taken from instead of one's own eyes, since when. */
   stage: { x: number; y: number; z: number; yaw: number; pitch: number; since: number } | null = null;
-  ring: { x: number; z: number; from: number; to: number; start: number; end: number; tick: number; at: number } | null = null;
+  ring: { x: number; z: number; from: number; to: number; start: number; end: number; tick: number; at: number; round?: true; lid?: { from: number; to: number } } | null = null;
   ghosts = false;
   hour: number | null = null;
-  private ringNow(): { x: number; z: number; half: number; closing: boolean } | null {
+  private ringNow(): { x: number; z: number; half: number; closing: boolean; round: boolean; lid: number } | null {
     const r = this.ring;
     if (!r) return null;
     const t = r.tick + (performance.now() - r.at) / 50, f = Math.max(0, Math.min(1, (t - r.start) / Math.max(1, r.end - r.start)));
-    return { x: r.x, z: r.z, half: r.from + (r.to - r.from) * f, closing: f > 0 && f < 1 };
+    return { x: r.x, z: r.z, half: r.from + (r.to - r.from) * f, closing: f > 0 && f < 1, round: !!r.round, lid: r.lid ? r.lid.from + (r.lid.to - r.lid.from) * f : Infinity };
   }
   setBorder(limit: number | undefined): void { this.border = this.world.border = limit ?? Infinity; }
 
@@ -1623,9 +1628,11 @@ export class Game {
     this.renderer.setEnvironment(env);
     const s = this.settings();
     const ring = this.ringNow();
-    if (ring) this.edge.update(eye.x, eye.y, eye.z, this.time, ring.half, ring.x, ring.z, ring.closing); else this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
+    if (ring?.round) this.edge.circle(eye.x, eye.y, eye.z, this.time, ring.half, ring.lid, ring.x, ring.z, ring.closing);
+    else if (ring) this.edge.update(eye.x, eye.y, eye.z, this.time, ring.half, ring.x, ring.z, ring.closing); else this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
     this.beams.group.visible = s.waypoints === 'beams';
     if (this.beams.group.visible) this.beams.update(eye.x, eye.z, this.time);
+    this.airdrops.update(eye.x, eye.z, this.time);
     this.clouds.group.visible = s.clouds && !env.enclosed && submerged === 'none' && env.blindness === 0;
     if (this.clouds.group.visible) {
       // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
@@ -2161,6 +2168,8 @@ export class Game {
     this.edge.dispose();
     this.renderer.scene.remove(this.beams.group);
     this.beams.dispose();
+    this.renderer.scene.remove(this.airdrops.group);
+    this.airdrops.dispose();
     this.maps.dispose();
     this.renderer.scene.remove(this.fangs.group, this.curse.group);
     this.fangs.dispose();
