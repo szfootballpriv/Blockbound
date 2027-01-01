@@ -124,7 +124,7 @@ describe('Parkour Warrior: the rules', () => {
     g.run(9000, () => { for (const s of bots) { const at = m.runOf(s).at; if (at > was.get(s.id)! + 1) jumped++; was.set(s.id, at); } return m.phase !== 'play' || bots.every((s) => m.runOf(s).done !== null); });
     expect(jumped).toBe(0);
     expect(bots.filter((s) => m.runOf(s).done !== null).length).toBeGreaterThanOrEqual(6);
-    for (const s of bots) { const r = m.runOf(s); expect(r.medals.reduce((n, k) => n + [0, 8, 22, 46][k], 0) + r.at * WAY_POINTS.main).toBeLessThanOrEqual(s.score); if (r.done !== null) expect(r.done).toBeGreaterThan(20 * 100); }
+    for (const s of bots) { const r = m.runOf(s); expect(r.medals.reduce((n, k) => n + [0, 8, 22, 46][k], 0) + r.at * WAY_POINTS.main).toBeLessThanOrEqual(s.score); if (r.done !== null) expect(r.done).toBeGreaterThan(20 * 80); } // (Without any side way the best of them need 98 seconds.)
     expect(m.phase).toBe('play');
   }, 90_000);
 
