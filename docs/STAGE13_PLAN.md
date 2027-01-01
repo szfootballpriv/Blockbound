@@ -255,3 +255,26 @@ The user: "Make it so u can talk to your teammate even bots", "Also they can ord
 - Buttons for the usual orders over the line, with Yes and No first when something has been asked.
 - The same with the mates in Bot PvP (`src/pvp/mateTalk.ts`).
 
+## Hole in the Wall (Update 13.4, 1 Jan)
+
+From the [event rules](https://mcchampionship.com/pages/hole-in-the-wall/), the [rules on the island](https://mcchampionship.com/pages/mcci-hitw/), the [wiki](https://mcchampionship.wiki.gg/wiki/Hole_in_the_Wall), the [other wiki](https://mcchampionship.fandom.com/wiki/Hole_in_the_Wall) and the [island's](https://mccisland.wiki/Hole_in_the_Wall):
+
+| | Theirs | Ours |
+|---|---|---|
+| Form | three rounds of three minutes, all on one platform, teams of four | the same, eight teams (also of two or alone), up to 32 |
+| The end of a round | one team is left, or time is up | the same |
+| Points | 2 for each wall one is still there after, 2 each time somebody else falls, 100, 70 and 30 by place, shared by those who tie | the same |
+| Faster | walls speed up and the platform shrinks, by time or by how many have fallen, whichever is further | the same, five speeds (at 30, 65, 100 and 140 seconds) |
+| Sorts of walls | three from the start (Standard, Sike and one by chance), a fourth and a fifth later | the same |
+| Standard, Sike | straight across; stops just before the platform | the same |
+| Ender, Returning, Rush, Sprint, Waltz, Frozen, Morph, Sideswipe, Sandwich | turns up on the other side; comes back; races up; now slow, now fast; in steps; stops on its way; changes its holes; swings round a corner; two at once from both sides | the same nine, one rule each. Names of theirs that nobody describes (Trick, Warp, Ghost, Dance and others) are left out rather than made up |
+| Holes that begin a block up | not said anywhere | ours: one has to jump, seldom at first |
+| Falling | into slime, out for the round, then one looks on | the same |
+
+Six maps of our own (`holeA.ts`, `holeB.ts`): Arcade, Magma Heart, Coral Lagoon, Moon Temple, Sugar Rush and Orbit; each with colours of walls of its own, and a platform that goes in its own order.
+
+- **The server decides.** A wall is its whole way, fixed the moment it sets out (`src/world/gliding.ts`); everybody works out the same place for the same tick from it, so nothing of it has to be sent again. Each wave is thought out while the last is on its way: several ideas, and the fairest that is hard enough for the speed is sent. Fair is measured: from how many of a hundred places on the floor can one still get through, at a walk. Two walls never come at each other from across unless that is what they are for.
+- **From afar** the walls stand where they were in the moment one sees everybody else in. Each says with every step which moment that was; the server works out the same push from there (`moveGuard.ts`). Whoever says walls went through them is not believed, and whoever's game stands still is taken along by the server itself.
+- **Bots** see where walls are and how they have moved for the last half second, no more: what a wall is going to do they do not know. They take time to notice, misjudge holes, are late in a jump, by level. A round of 32 lasts between 110 and 180 seconds with them.
+- Measured with 32: 1 to 2 ms of a tick.
+
