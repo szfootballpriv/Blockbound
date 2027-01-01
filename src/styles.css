@@ -1298,6 +1298,8 @@ body:has(.screen:not(.hidden)) .titles, body:has(.inventory-screen:not(.hidden))
 .mcc-hud .m-side { position: relative; min-width: calc(40 * var(--px)); transition: filter .3s; }
 .mcc-hud .m-side.mine { box-shadow: 0 0 0 calc(.7 * var(--px)) #fff; } .mcc-hud .m-side.mine span::after { content: none; }
 .mcc-hud .m-side i { height: calc(6 * var(--px)); margin-top: calc(1.2 * var(--px)); gap: calc(1 * var(--px)); } .mcc-hud .m-side i:empty { display: none; } .mcc-hud .m-side i .mi { height: 100%; }
+/* (Many sides: a dot for everybody, dark for those who are out.) */
+.mcc-hud .m-side i u { align-self: center; background: var(--team); box-shadow: 0 0 0 calc(.4 * var(--px)) #0008; } .mcc-hud .m-side i u.x { background: #0009; }
 .mcc-hud .m-side.gone { filter: saturate(.35) brightness(.7); }
 .mcc-hud .m-side.up b { animation: mcc-bump .5s cubic-bezier(.2, 1.7, .4, 1); color: #ffe98a; }
 @keyframes mcc-bump { 0% { transform: scale(1); } 30% { transform: scale(1.7); } 100% { transform: none; } }
@@ -1383,3 +1385,10 @@ body:has(.screen:not(.hidden)) .titles, body:has(.inventory-screen:not(.hidden))
 .mcc-hud .m-results tr { animation: mcc-row .35s both; animation-delay: calc(var(--i) * 90ms + .5s); } @keyframes mcc-row { from { transform: translateX(30%); opacity: 0; } }
 @media (max-height: 500px) { .mcc-hud .m-rows { min-width: calc(70 * var(--px)); } .mcc-hud .call { top: 26%; } .mcc-hud .call.title .pic { display: none; } .mcc-hud .call.title .big { font-size: calc(21 * var(--px)); } .mcc-hud .call .vs { display: none; } .mcc-hud .m-rows { top: max(54px, calc(30 * var(--px))); } .mcc-hud .kill .nm { font-size: calc(11 * var(--px)); } .mcc-hud .m-results { max-height: 78vh; font-size: calc(5.5 * var(--px)); } }
 @media (prefers-reduced-motion: reduce) { .mcc-hud .m-wipe, .mcc-hud .m-coins, .mcc-hud .confetti { display: none; } .mcc-hud .call .big, .mcc-hud .call .big s, .mcc-hud .call .ring, .mcc-hud .kill, .mcc-hud .gain { animation-name: mcc-fade; animation-duration: .2s; } }
+/* Many sides: the kill messages below their boxes, and results with a row for each team. */
+.mcc-hud.many .m-feed { top: calc(34 * var(--px)); }
+.mcc-table.by td { padding: calc(1.2 * var(--px)) calc(4 * var(--px)); vertical-align: middle; } .mcc-table.by b, .mcc-hud table.by b { display: block; font-weight: normal; line-height: 1.1; }
+.mcc-table.by em, .mcc-hud table.by em { display: block; font-style: normal; font-size: .78em; color: #c9cdd6; line-height: 1.2; } .mcc-table.by em span { margin-right: calc(2 * var(--px)); } .mcc-table.by em u { text-decoration: none; color: #ffe273; } .mcc-table.by em .you { color: #fff; text-decoration: underline; }
+.mcc-own { font-size: calc(6.5 * var(--px)); text-align: center; margin-bottom: calc(2 * var(--px)); text-shadow: calc(.7 * var(--px)) calc(.7 * var(--px)) 0 #2a2a2a; }
+.mcc-hud table.by em { max-width: calc(78 * var(--px)); overflow: hidden; text-overflow: ellipsis; }
+.mcc-hud table.by .who b { min-width: calc(25 * var(--px)); } .mcc-hud table.by .who em { text-align: left; margin-right: auto; }

@@ -1,13 +1,22 @@
 import type { SoundName } from '../audio/names';
-import { GAMES, TEAMS } from '../mcc/games';
+import { GAMES, TEAMS, type TeamId } from '../mcc/games';
 import { clock } from '../mcc/stats';
-import type { How, MatchViewM, News, Who } from '../mcc/view';
+import type { How, MatchViewM, News, ResultRow, Who } from '../mcc/view';
 import { itemIcon } from './icons';
 import { mccIcon, mccImg, type MccIcon } from './mccIcons';
 import { esc } from './Menus';
 
 /** `[BOT] Ash`: the tag small and grey, so that names line up. */
 export const nameOf = (s: string): string => { const m = /^\[BOT\] (.*)$/.exec(s); return m ? `<small>BOT</small>${esc(m[1])}` : esc(s); };
+/** Results too long for a list of everybody: one row for each team, or nothing when everybody fits. */
+export const MANY = 12;
+export function byTeam(r: readonly ResultRow[]): { team: TeamId; place: number; score: number; kills: number; all: ResultRow[] }[] | null {
+  const teams = new Map<TeamId, ResultRow[]>();
+  for (const o of r) teams.set(o.team, [...(teams.get(o.team) ?? []), o]);
+  if (r.length <= MANY || teams.size === r.length) return null;
+  const sum = (a: ResultRow[], k: 'score' | 'kills') => a.reduce((n, o) => n + o[k], 0);
+  return [...teams].map(([team, all]) => ({ team, place: Math.min(...all.map((o) => o.place)), score: sum(all, 'score'), kills: sum(all, 'kills'), all })).sort((a, b) => a.place - b.place || b.score - a.score);
+}
 const inColour = (w: Who): string => `<b style="color:${TEAMS[w.team].css}">${nameOf(w.name)}</b>`;
 export const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 

@@ -5,7 +5,7 @@ import { itemIcon } from './icons';
 import { clock } from '../mcc/stats';
 import type { MatchViewM, MccView, Row } from '../mcc/view';
 import { esc } from './Menus';
-import { MccShow, nameOf, nth } from './MccShow';
+import { MANY, MccShow, byTeam, nameOf, nth } from './MccShow';
 import { mccImg } from './mccIcons';
 
 /**
@@ -59,6 +59,7 @@ export class MccHud {
     this.root.classList.toggle('playing', on);
     this.root.dataset.game = m?.game ?? '';
     this.root.dataset.phase = m?.phase ?? '';
+    this.root.classList.toggle('many', (m?.teams?.length ?? 0) > 4);
     this.html(p.lobby, on ? '' : this.lobby(v));
     if (!m || !on) { for (const k of ['time', 'round', 'task', 'rows', 'square', 'run', 'kits', 'hunt', 'results', 'watch'] as const) this.html(p[k], ''); this.sides(null, now); if (!m || m.round === 0 && m.phase === 'waiting') this.show.clear(); return; }
     // The clock: the round's own while it is played.
@@ -131,7 +132,7 @@ export class MccHud {
     for (const r of t) {
       const d = this.boxes.get(r.id)!, css = TEAMS[r.id].css, n = this.roll(`${m!.key}${r.id}`, r.score, now), few = t.length > 4;
       this.html(d.querySelector('b')!, String(n));
-      this.html(d.querySelector('i')!, few ? '' : mccImg('person', css).repeat(r.up) + mccImg('skull').repeat(Math.max(0, r.of - r.up)));
+      this.html(d.querySelector('i')!, few ? (r.of > 1 && GAMES[m!.game].counts !== 'time' ? '<u></u>'.repeat(r.up) + '<u class="x"></u>'.repeat(Math.max(0, r.of - r.up)) : '') : mccImg('person', css).repeat(r.up) + mccImg('skull').repeat(Math.max(0, r.of - r.up)));
       d.classList.toggle('up', this.rising(`${m!.key}${r.id}`, now));
       d.classList.toggle('gone', r.up === 0);
     }
@@ -141,7 +142,8 @@ export class MccHud {
   private panel(m: MatchViewM, now: number): string {
     const low = innerHeight < 500, me = m.rows.find((r) => r.id === this.me), my = m.you?.team, row = (n: number, css: string, name: string, pts: number, cls: string, key: string, note = '') => `<div class="r ${cls} ${this.rising(key, now) ? 'up' : ''}"><u>${n}.</u><span style="color:${css}">${name}</span><s></s>${note ? `<i>${esc(note)}</i>` : ''}<b>${this.roll(key, pts, now)}</b>${mccImg('coin')}</div>`;
     const rounds = m.rounds > 1 ? `<p>Rounds <u>${Array.from({ length: m.rounds }, (_, i) => { const w = m.won[i]; return w === undefined ? `<em>${i === m.round - 1 ? '-' : '/'}</em>` : w === '' ? '<em class="d">D</em>' : my ? (w === my ? '<em class="w">W</em>' : '<em class="l">L</em>') : `<em style="color:${TEAMS[w].css}">${TEAMS[w].name[0]}</em>`; }).join('')}</u></p>` : '';
-    const head = `<h4>${esc(GAMES[m.game].name)}</h4>${low ? '' : `<p>Map <u>${esc(GAMES[m.game].maps.find((o) => o.id === m.map)?.name ?? '')}</u></p>`}${rounds}`;
+    const up = m.rows.filter((r) => r.up), left = m.game === 'survival_games' || m.game === 'sky_battle' ? `<p data-testid="mcc-left">Left <u>${m.teams ? `${new Set(up.map((r) => r.team)).size} teams, ` : ''}${up.length} ${up.length === 1 ? 'player' : 'players'}</u></p>` : '';
+    const head = `<h4>${esc(GAMES[m.game].name)}</h4>${low ? '' : `<p>Map <u>${esc(GAMES[m.game].maps.find((o) => o.id === m.map)?.name ?? '')}</u></p>`}${rounds}${left}`;
     let body: string;
     if (m.teams) body = [...m.teams].sort((a, b) => b.points - a.points).map((t, i) => row(i + 1, TEAMS[t.id].css, `${mccImg('shield', TEAMS[t.id].css)}${TEAMS[t.id].name}`, t.points, t.id === my ? 'me' : '', `p${m.key}${t.id}`)).join('');
     else {
@@ -172,7 +174,8 @@ export class MccHud {
 
   private results(m: MatchViewM): string {
     // (The rounds are on top already where they decide it: there it says who got how many of the others.)
-    const medal = (n: number) => `<td class="place p${n}">${n}</td>`, kills = GAMES[m.game].counts === 'kills';
-    return `<h3>${esc(GAMES[m.game].name)}</h3><table>${m.results!.slice(0, 12).map((r, i) => `<tr style="--i:${i}" class="${r.id === this.me ? 'me' : ''}">${medal(r.place)}<td class="who"><i style="background:${TEAMS[r.team].css}"></i>${nameOf(r.name)}</td><td class="note">${esc(r.note ?? (r.kills && !kills ? `${r.kills} out` : ''))}</td><td class="pts">${kills ? `${r.kills} <small>${r.kills === 1 ? 'kill' : 'kills'}</small>` : r.score}</td></tr>`).join('')}</table>`;
+    const medal = (n: number) => `<td class="place p${n}">${n}</td>`, kills = GAMES[m.game].counts === 'kills', teams = byTeam(m.results!);
+    if (teams) return `<h3>${esc(GAMES[m.game].name)}</h3><table class="by">${teams.map((t, i) => `<tr style="--i:${i}" class="${t.all.some((r) => r.id === this.me) ? 'me' : ''}">${medal(t.place)}<td class="who"><b style="color:${TEAMS[t.team].css}">${TEAMS[t.team].name}</b><em>${t.all.map((r) => r.name.replace('[BOT] ', '')).map(esc).join(', ')}</em></td><td class="note">${t.kills ? `${t.kills} out` : ''}</td><td class="pts">${t.score}</td></tr>`).join('')}</table>`;
+    return `<h3>${esc(GAMES[m.game].name)}</h3><table>${m.results!.slice(0, MANY).map((r, i) => `<tr style="--i:${i}" class="${r.id === this.me ? 'me' : ''}">${medal(r.place)}<td class="who"><i style="background:${TEAMS[r.team].css}"></i>${nameOf(r.name)}</td><td class="note">${esc(r.note ?? (r.kills && !kills ? `${r.kills} out` : ''))}</td><td class="pts">${kills ? `${r.kills} <small>${r.kills === 1 ? 'kill' : 'kills'}</small>` : r.score}</td></tr>`).join('')}</table>`;
   }
 }

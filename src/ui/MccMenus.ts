@@ -5,6 +5,7 @@ import { playable } from '../mcc/games/index';
 import type { Ask, MatchCard, MatchViewM, StatsAnswer } from '../mcc/view';
 import { BOT_LEVELS } from '../pvp/kit';
 import { LEVEL_NAMES } from '../pvp/PvpSession';
+import { byTeam } from './MccShow';
 import { itemIcon } from './icons';
 import { esc, type Menus } from './Menus';
 
@@ -100,7 +101,7 @@ export class MccMenus {
     const opts = el.querySelector<HTMLElement>('.mcc-opts')!, about = el.querySelector<HTMLElement>('[data-about]')!;
     const next = <T>(list: readonly T[], now: T, by: number): T => list[(list.indexOf(now) + by + list.length) % list.length];
     const rows: { key: string; label: string; text(): string; step(by: number): void; when?(): boolean }[] = [
-      { key: 'mode', label: 'Players', text: () => { const m = g.modes.find((x) => x.id === c.mode)!; return `${m.name}${m.size === 1 && m.teams > 2 ? ` (${seatsOf(m)})` : ''}`; }, step: (by) => { c = { ...c, mode: next(g.modes.map((m) => m.id), c.mode, by) }; }, when: () => g.modes.length > 1 },
+      { key: 'mode', label: 'Players', text: () => { const m = g.modes.find((x) => x.id === c.mode)!; return `${m.name}${m.teams > 2 ? ` (${seatsOf(m)})` : ''}`; }, step: (by) => { c = { ...c, mode: next(g.modes.map((m) => m.id), c.mode, by) }; }, when: () => g.modes.length > 1 },
       { key: 'map', label: 'Map', text: () => g.maps.find((m) => m.id === c.map)?.name ?? 'Random', step: (by) => { c = { ...c, map: next(['random', ...g.maps.map((m) => m.id)], c.map, by) }; }, when: () => g.maps.length > 1 },
       { key: 'rounds', label: 'Rounds', text: () => `${c.rounds}`, step: (by) => { c = { ...c, rounds: next(g.roundChoices, c.rounds, by) }; }, when: () => g.roundChoices.length > 1 },
       { key: 'level', label: 'Bots', text: () => (c.bots ? LEVEL_NAMES[c.level] : 'No bots'), step: (by) => { const all = [...BOT_LEVELS, ...(online ? ['none' as const] : [])], n = next(all, c.bots ? c.level : 'none', by); c = n === 'none' ? { ...c, bots: false } : { ...c, bots: true, level: n }; } },
@@ -131,11 +132,11 @@ export class MccMenus {
 
   /** After a match: how it went, and once more. */
   result(m: MatchViewM, me: string): void {
-    const g = GAMES[m.game], r = m.results ?? [], own = r.find((x) => x.id === me), won = !!own && own.place === 1, kills = g.counts === 'kills', time = g.counts === 'time';
+    const g = GAMES[m.game], r = m.results ?? [], own = r.find((x) => x.id === me), won = !!own && own.place === 1, kills = g.counts === 'kills', time = g.counts === 'time', teams = time ? null : byTeam(r);
     const el = this.menus.show(`
       <h1 class="pvp-result ${won ? 'won' : 'lost'}" data-testid="mcc-result">${!own ? 'Match Over' : won ? 'Victory!' : `Number ${own.place}`}</h1>
       <div class="pvp-against mc-text">${esc(g.name)}, ${esc(g.maps.find((x) => x.id === m.map)?.name ?? '')}</div>
-      <table class="mcc-table"><tr><th></th><th>Player</th>${kills || time ? '' : `<th>${m.game === 'parkour_tag' ? 'Tags' : 'Kills'}</th>`}<th>${time ? 'Time' : ''}</th><th>${kills ? 'Kills' : 'Points'}</th></tr>${r.map((x) => `<tr class="${x.id === me ? 'me' : ''}"><td class="place p${x.place}">${x.place}</td><td class="who"><i style="background:${TEAMS[x.team].css}"></i>${nameOf(x.name)}</td>${kills || time ? '' : `<td>${x.kills}</td>`}<td>${esc(x.note ?? '')}</td><td>${kills ? x.kills : x.score}</td></tr>`).join('')}</table>
+      ${teams ? `<table class="mcc-table by"><tr><th></th><th>Team</th><th>Kills</th><th>Points</th></tr>${teams.map((t) => `<tr class="${t.all.some((x) => x.id === me) ? 'me' : ''}"><td class="place p${t.place}">${t.place}</td><td class="who"><b style="color:${TEAMS[t.team].css}">${TEAMS[t.team].name}</b><em>${t.all.map((x) => `<span class="${x.id === me ? 'you' : ''}">${esc(x.name.replace('[BOT] ', ''))}${x.kills ? ` <u>${x.kills}</u>` : ''}</span>`).join(' ')}</em></td><td>${t.kills}</td><td>${t.score}</td></tr>`).join('')}</table>${own ? `<div class="mcc-own">You: ${own.kills} ${own.kills === 1 ? 'kill' : 'kills'}, ${own.score} points</div>` : ''}` : `<table class="mcc-table"><tr><th></th><th>Player</th>${kills || time ? '' : `<th>${m.game === 'parkour_tag' ? 'Tags' : 'Kills'}</th>`}<th>${time ? 'Time' : ''}</th><th>${kills ? 'Kills' : 'Points'}</th></tr>${r.map((x) => `<tr class="${x.id === me ? 'me' : ''}"><td class="place p${x.place}">${x.place}</td><td class="who"><i style="background:${TEAMS[x.team].css}"></i>${nameOf(x.name)}</td>${kills || time ? '' : `<td>${x.kills}</td>`}<td>${esc(x.note ?? '')}</td><td>${kills ? x.kills : x.score}</td></tr>`).join('')}</table>`}
       <div class="btn-row mcc-row"><button class="btn go" data-action="again">Play Again</button><button class="btn" data-action="other">Other Games</button><button class="btn" data-action="lobby">To the Lobby</button></div>`, { dim: true, id: 'mcc-result' });
     el.querySelector('[data-action=again]')!.addEventListener('click', () => void this.ask({ do: 'play', choice: this.choiceOf(m.game) }).then((ok) => ok && this.actions.play()));
     el.querySelector('[data-action=other]')!.addEventListener('click', () => this.home());

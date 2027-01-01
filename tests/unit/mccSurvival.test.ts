@@ -42,7 +42,8 @@ describe('Survival Games', () => {
     expect(m.chests.length).toBeGreaterThanOrEqual(80);
     expect(m.chests.filter((c) => c.tier === 2).length).toBeGreaterThanOrEqual(1);
     expect(m.marks('drop').length).toBeGreaterThanOrEqual(5);
-    // (Marked is where one stands to use it.)
+    // (Marked is where one stands to use it. Each has books enough for the best enchantments close by.)
+    expect(m.marks('table').length).toBe(2);
     for (const t of m.marks('table')) expect([0, 1, 2, 3, 4].flatMap((i) => [0, 1, 2, 3, 4].map((k) => g.world.getBlock(Math.floor(t.x) + i - 2, Math.floor(t.y), Math.floor(t.z) + k - 2))), at(t)).toContain(ENCHANTING_TABLE);
     // Fair: every side has as good as the same number of chests close by.
     const near = [...Array(8).keys()].map((k) => { const s = m.marks('start').find((q) => q.of === k)!; return m.chests.filter((c) => Math.hypot(c.x - s.x, c.z - s.z) < 32).length; });

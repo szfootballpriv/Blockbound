@@ -260,7 +260,9 @@ export class Site extends Plot {
         else if (clear(a, h, b)) for (let k = 1; k <= 3; k++) if (solid(a, h - k, b)) break; else if (stand(a, h - k, b)) { go(a, h - k, b); break; }
       }
     }
-    const taken = [...marks('chest')], keep = [...marks('table'), ...marks('drop')], starts = marks('start'), got = (x: number, h: number, z: number) => been[at(x, h, z)] === 1 && !climb(x, h, z);
+    const got = (x: number, h: number, z: number) => been[at(x, h, z)] === 1 && !climb(x, h, z);
+    this.study(q, got);
+    const taken = [...marks('chest')], keep = [...marks('table'), ...marks('drop')], starts = marks('start');
     const along: typeof found = [], found: { x: number; h: number; z: number; face: Face; roofed: boolean; roll: number }[] = [];
     for (const [x, h, z] of q) {
       if (Math.abs(x) > 72 || Math.abs(z) > 72 || id(x, h, z) !== AIR || id(x, h + 1, z) !== AIR || !IS_OPAQUE[id(x, h - 1, z)]) continue;
@@ -296,6 +298,31 @@ export class Site extends Plot {
       if (taken.length >= most || (only && (!c.roofed || inside <= 0)) || !far(c, taken, r) || !far(c, keep, 4) || !far(c, starts, 9)) continue;
       put(c); if (only) inside--;
     }
+  }
+  /** A second enchanting table, in the corner of a room as far as may be from the first: books along both walls, and the table before them. */
+  private study(floor: readonly (readonly [number, number, number])[], got: (x: number, h: number, z: number) => boolean): void {
+    const have = this.c.marks.table ?? [];
+    if (have.length > 1) return;
+    const shut = (x: number, h: number, z: number) => IS_OPAQUE[this.there(x, h, z)] === 1, empty = (x: number, h: number, z: number) => this.there(x, h, z) === AIR;
+    let best: { x: number; h: number; z: number; a: number; b: number; wide: number } | null = null, most = 0;
+    for (const [x, h, z] of floor) for (const a of [1, -1]) for (const b of [1, -1]) {
+      if (!shut(x - a, h, z) || !shut(x, h, z - b) || !shut(x - a, h + 1, z) || !shut(x, h + 1, z - b)) continue;
+      let wide = 0;
+      for (const n of [5, 4]) {
+        let ok = true;
+        for (let i = 0; i < n && ok; i++) for (let k = 0; k < n && ok; k++) ok = !!got(x + i * a, h, z + k * b) && empty(x + i * a, h, z + k * b) && empty(x + i * a, h + 1, z + k * b) && shut(x + i * a, h - 1, z + k * b) && (!!(i && k) || (i ? shut(x + i * a, h, z - b) : shut(x - a, h, z + k * b)));
+        if (ok) { wide = n; break; }
+      }
+      if (!wide) continue;
+      let roof = false; for (let k = h + 2; k < h + 8 && !roof; k++) roof = shut(x + a, k, z + b);
+      const away = Math.min(70, ...have.map((m) => Math.hypot(m.x - x, m.z - z))), v = away + wide * 4 - Math.max(0, Math.hypot(x, z) - 45) * 1.5;
+      if (roof && v > most) { most = v; best = { x, h, z, a, b, wide }; }
+    }
+    if (!best) return;
+    const { x, h, z, a, b, wide } = best;
+    for (let i = 0; i < wide; i++) { this.box(x + i * a, h, z, x + i * a, h + 1, z, 'bookshelf'); this.box(x, h, z + i * b, x, h + 1, z + i * b, 'bookshelf'); }
+    this.set(x + 2 * a, h, z + 2 * b, 'enchanting_table');
+    this.c.mark('table', x + 3 * a, Y + h, z + 2 * b);
   }
   /** Last of all: no hole between trunks and rocks, one block wide, that one does not get out of. */
   mend(): void {
