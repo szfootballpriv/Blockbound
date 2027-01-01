@@ -10,7 +10,7 @@ const KINDS: Partial<Record<MatchChoice['game'], new (host: MatchHost, key: stri
   sky_battle: SkyBattle,
 };
 /** Still being tried out: not to be chosen yet. (The tests take them off.) */
-export const soon = new Set<MatchChoice['game']>(['sky_battle']);
+export const soon = new Set<MatchChoice['game']>();
 /** Is it built already? */
 export const playable = (g: MatchChoice['game']): boolean => !!KINDS[g] && !soon.has(g);
 export function newMatch(host: MatchHost, key: string, slot: number, choice: MatchChoice): MccMatch {

@@ -33,6 +33,8 @@ describe('Sky Battle', () => {
       const mine = flood(land, at, 40, 3), own = m.chests.filter((c) => c.of === s.of);
       for (const c of own) if (!mine.spots.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${s.of}: chest ${rel(c.x, c.z)} cannot be walked to from ${rel(s.x, s.z)}`);
       if (mine.size < 40) bad.push(`isle ${s.of}: only ${mine.size} places from ${rel(s.x, s.z)}`);
+      // And back again from wherever one got to: no pit to be caught in.
+      for (const c of own) for (const o of mine.spots) if (o.kind === 'floor' && Math.hypot(o.x - c.x, o.z - c.z) < 1.1 && Math.abs(o.h - c.y) < 0.6 && !flood(land, o, 90, 3).has(at)) bad.push(`isle ${s.of}: no way back from the chest ${rel(c.x, c.z)} at ${c.y}`);
     }
     // On the others: from where a bridge arrives, to every chest there.
     for (const q of m.marks('isle').filter((o) => (o.of ?? 0) >= 10)) {
@@ -41,6 +43,7 @@ describe('Sky Battle', () => {
       const mine = flood(land, beside, 160, 3), rim = mine.spots.filter((spot) => land.ways(spot).open.length).length;
       if (!rim) bad.push(`isle ${q.of} from ${rel(q.x, q.z)} has no edge to build from`);
       for (const c of m.chests.filter((o) => o.of === q.of)) if (!mine.spots.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 2.1 && Math.abs(o.h - c.y) < 1.7)) bad.push(`isle ${q.of}: chest ${rel(c.x, c.z)} at ${c.y} cannot be walked to from ${rel(q.x, q.z)}`);
+      for (const c of m.chests.filter((o) => o.of === q.of)) for (const o of mine.spots) if (o.kind === 'floor' && Math.hypot(o.x - c.x, o.z - c.z) < 1.1 && Math.abs(o.h - c.y) < 0.6 && !flood(land, o, 160, 3).has(beside)) bad.push(`isle ${q.of}: no way back from the chest ${rel(c.x, c.z)} at ${c.y}`);
     }
     if (OUT) writeFileSync(`${OUT}-${map}.txt`, [...new Set(bad)].join('\n'));
     expect([...new Set(bad)]).toEqual([]);

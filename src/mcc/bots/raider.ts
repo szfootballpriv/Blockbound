@@ -76,7 +76,8 @@ export class RaiderBrain implements Player {
     const j = this.job;
     if (!j) { if (foe) this.look(me, foe.r.x, foe.r.y + 1.2, foe.r.z); return; }
     if (me.ticks - this.since > 900) { if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); this.job = null; return; }
-    if (j.kind === 'chest' && this.reach(me, j.chest) < 3.6 && canTouch(me, j.chest)) {
+    // (Not from a ladder: with the hands at the chest one slides down it again.)
+    if (j.kind === 'chest' && me.physics.onGround && this.reach(me, j.chest) < 3.6 && canTouch(me, j.chest)) {
       const c = j.chest;
       this.look(me, c.x + 0.5, c.y + 0.5, c.z + 0.5);
       me.input.press('use');
@@ -86,13 +87,20 @@ export class RaiderBrain implements Player {
     const to = j.kind === 'chest' ? { x: j.at.x + 0.5, y: j.at.h, z: j.at.z + 0.5 } : j.at, r = this.legs.go(me, to, this.ways(), j.kind === 'chest' ? 0.5 : 1.2);
     this.brink(me);
     if (r === 'there' && j.kind === 'go') { this.job = null; this.thought = -99; }
-    if (r === 'stuck') { this.fails++; if (this.fails > 12) { this.fails = 0; if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); this.job = null; this.span = null; } } else this.fails = 0;
+    // No way on, several times from the same place: something else, and not that again for a while.
+    if (r === 'stuck') {
+      const p = me.physics;
+      if (Math.hypot(p.x - this.failAt.x, p.z - this.failAt.z) > 1) { this.fails = 0; this.failAt = { x: p.x, z: p.z }; }
+      if (++this.fails > 7) { this.fails = 0; if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); else this.shun = { x: j.at.x, z: j.at.z, till: me.ticks + 200 }; this.job = null; this.span = null; }
+    }
   }
   private fails = 0;
+  private failAt = { x: 0, z: 0 };
+  private shun = { x: 0, z: 0, till: 0 };
 
   private ways(): WayOptions {
     const s = this.span, edge = this.match.halfAt(60) + 1;
-    return { drop: 3, most: 900, ...(s ? { build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z }) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
+    return { drop: 3, most: 2000, ...(s ? { toll: 1.1, build: (x, y, z) => s.has(`${x},${y},${z}`), blocks: 60 } : {}), avoid: edge < 60 ? ({ x, z }) => this.match.outside(x + 0.5, z + 0.5, edge) > 0 && this.match.outside(x + 0.5, z + 0.5, edge) > this.outNow + 0.5 : undefined };
   }
   private outNow = 0;
   private look(me: BotClient, x: number, y: number, z: number): void { const p = me.physics; me.yaw = Math.atan2(-(x - p.x), -(z - p.z)); me.pitch = Math.atan2(y - me.eyeY, Math.max(0.05, Math.hypot(x - p.x, z - p.z))); }
@@ -134,6 +142,9 @@ export class RaiderBrain implements Player {
   /** Walking somewhere: no step into nothing, whatever the way says. */
   private brink(me: BotClient): void {
     const p = me.physics, i = me.input;
+    // (On to a ladder that leads down it does go over the edge, and down to ground that is right there.)
+    const n = this.legs.ahead;
+    if (n?.how === 'climb' || (n?.how === 'drop' && Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z) < 1.3)) { this.held = 0; return; }
     if (!p.onGround || i.sneak || i.jump || (!i.forward && !i.strafe) || !this.edge(me)) { if (p.onGround) this.held = 0; return; }
     if (this.lands(me, i.forward, i.strafe, false)) { this.held = 0; return; }
     i.sneak = true; i.sprint = false;
@@ -297,7 +308,8 @@ export class RaiderBrain implements Player {
     if (m.outside(p.x, p.z, soon - 1.5) > 0) { this.flee(me, here, soon); return; }
     if (this.job) return;
     this.span = null;
-    const mine = flood(this.ground, here, 60, 3), others = m.inIt.filter((s) => s !== this.seat && s.team === this.seat.team).map((s) => m.goingFor.get(s));
+    // (By the ways it will take: none of them outside the border.)
+    const avoid = this.ways().avoid, mine = flood(this.ground, here, 60, 3, avoid ? (s) => !avoid(s) : undefined), others = m.inIt.filter((s) => s !== this.seat && s.team === this.seat.team).map((s) => m.goingFor.get(s));
     // What can be walked to, the best of what is near first.
     let best: { c: LootChest; at: Spot } | null = null, least = Infinity;
     const fresh = m.chests.filter((c) => !this.seen.has(keyOf(c)) && !others.includes(keyOf(c)) && m.outside(c.x + 0.5, c.z + 0.5, later - 1) === 0);
@@ -307,7 +319,7 @@ export class RaiderBrain implements Player {
     }
     if (best) { this.take({ kind: 'chest', chest: best.c, at: best.at }, me); return; }
     // Somebody within reach, once it has something to fight with.
-    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5).sort((a, b) => a.d - b.d);
+    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
     for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = mine.of(s); if (k < Infinity && (armed || k < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return; } }
     if (this.o.bridges) {
       const goals: { v: number; at: { x: number; y: number; z: number }; job: () => NonNullable<RaiderBrain['job']> | null }[] = [];
@@ -333,7 +345,7 @@ export class RaiderBrain implements Player {
 
   /** Into the border: to where one can walk, else over a bridge. */
   private flee(me: BotClient, here: Spot, half: number): void {
-    const m = this.match, p = me.physics, mine = flood(this.ground, here, 90, 4);
+    const m = this.match, p = me.physics, avoid = this.ways().avoid, mine = flood(this.ground, here, 90, 3, avoid ? (s) => !avoid(s) : undefined);
     if (this.job?.kind === 'go' && this.job.why === 'safe' && m.outside(this.job.at.x, this.job.at.z, half - 1) === 0 && me.ticks - this.since < 300) return;
     let best: Spot | null = null, least = Infinity;
     for (const spot of mine.spots) if (spot.kind === 'floor') { const far = mine.of(spot), v = m.outside(spot.x + 0.5, spot.z + 0.5, half - 2.5) * 6 + far * 0.4 + Math.random() * 2; if (v < least) { least = v; best = spot; } }
@@ -349,7 +361,8 @@ export class RaiderBrain implements Player {
   /** A bridge from the ground it is on to the ground around `to`: where it is shortest, straight or with one corner. True: there is one. */
   private plan(mine: Far, to: Spot): boolean {
     if (mine.has(to)) { this.span = null; return true; }
-    const theirs = flood(this.ground, to, 34, 4), g = this.ground;
+    // (From there to here without falling further than one can climb again: for it is the other way round that it is walked.)
+    const theirs = flood(this.ground, to, 34, 1.2), g = this.ground, dead: Far[] = [];
     const rim = (l: Far) => l.spots.filter((o) => o.kind === 'floor' && Math.abs(o.h - Math.round(o.h)) < 0.01 && g.ways(o).open.length).map((spot) => ({ spot, far: l.of(spot) }));
     const a = rim(mine), b = rim(theirs), pairs: { a: Spot; b: Spot; v: number }[] = [];
     // The shortest few, kept in order.
@@ -364,9 +377,14 @@ export class RaiderBrain implements Player {
       pairs.splice(i, 0, { a: p.spot, b: q.spot, v });
       if (pairs.length > 30) { pairs.pop(); last = pairs[29].v; }
     }
-    for (const { a: p, b: q } of pairs) for (const first of Math.random() < 0.5 ? ['x', 'z'] : ['z', 'x']) {
+    for (const { a: p, b: q } of pairs) {
+      if (dead.some((l) => l.has(q))) continue;
+      const on = flood(g, q, 60, 4);
+      if (!on.has(to)) { dead.push(on); continue; }
+      for (const first of Math.random() < 0.5 ? ['x', 'z'] : ['z', 'x']) {
       const cells = this.cells(p, q, first as 'x' | 'z');
       if (cells) { this.span = new Set(cells); this.legs.reset(); this.bridges++; return true; }
+      }
     }
     return false;
   }

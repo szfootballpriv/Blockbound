@@ -111,7 +111,8 @@ export class Ground {
       const at = bin[i], d = this.slate[at.n];
       if (Math.floor(d) !== b) continue;
       for (const e of this.steady(at).edges) {
-        const far = d + e.cost, k = e.to.n;
+        // (Rounded as it is kept: or else it may lie in one bin and count as of the next, and its ways on are never looked at.)
+        const far = Math.fround(d + e.cost), k = e.to.n;
         if (far > most || k >= this.slate.length) continue;
         if (this.wiped[k] !== t) this.wiped[k] = t; else if (this.slate[k] <= far) continue;
         this.slate[k] = far; (bins[Math.floor(far)] ??= []).push(e.to);
@@ -277,6 +278,8 @@ export interface WayOptions {
   /** May a block be put there (for bridges)? With how many at hand. */
   build?: (x: number, y: number, z: number) => boolean;
   blocks?: number;
+  /** What a block of a bridge counts for, next to a step on foot (for one that is settled already: hardly more). */
+  toll?: number;
   /** Ways that did not work, by "from>to". */
   banned?: ReadonlySet<string>;
   /** Places not to go. */
@@ -328,7 +331,7 @@ export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: nu
     for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
     if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
       const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
-      if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap', n: -1 }, 'bridge', 4.5);
+      if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap', n: -1 }, 'bridge', o.toll ?? 4.5);
     }
   }
   const steps: Step[] = [];
@@ -365,7 +368,8 @@ export function flood(g: Ground, from: Spot, most: number, drop = 99, may?: (s: 
     const s = bin[i], at = out.of(s);
     if (Math.floor(at) !== b) continue;
     for (const e of g.ways(s).edges) {
-      const far = at + e.cost;
+      // (Rounded as it is kept: see `around`.)
+      const far = Math.fround(at + e.cost);
       if (far > most || e.to.h - s.h < -drop || out.of(e.to) <= far || (may && !may(e.to, far))) continue;
       out.put(e.to, far); (bins[Math.floor(far)] ??= []).push(e.to);
     }

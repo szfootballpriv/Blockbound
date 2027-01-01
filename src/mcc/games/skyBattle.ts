@@ -23,8 +23,8 @@ export const SKY_TOP = 112;
  */
 export class SkyBattle extends LastUp {
   get roundTicks(): number { return 5 * 60 * 20 + 600; }
-  protected readonly wide = 68;
-  protected override readonly floor = [66, SKY_TOP + 2] as const;
+  protected readonly wide = 75;
+  protected override readonly floor = [58, SKY_TOP + 2] as const;
   protected readonly closing_: readonly Closing[] = [{ at: 1400, to: 44, over: 900 }, { at: 2900, to: 26, over: 700 }, { at: 4200, to: 11, over: 700 }, { at: 5400, to: 0, over: 700 }];
   protected override readonly outlive = SKY_POINTS.outlive;
   protected override readonly lastPoints = SKY_POINTS.last;

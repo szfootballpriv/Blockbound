@@ -8,7 +8,8 @@ import { drawLanternStreet } from './tagStreet';
 import { drawCanopy } from './tagJungle';
 import { drawObelisks } from './tagDesert';
 import { drawRooftops } from './tagTown';
-import { drawBlossom, drawCastaway, drawCopperworks, drawFrostfall, drawGlowcap, drawKingdom } from './skyBattle';
+import { drawBlossom, drawCopperworks, drawFrostfall } from './skyA';
+import { drawCastaway, drawGlowcap, drawKingdom } from './skyB';
 import { drawIcecap, drawSakura, drawSunken } from './boxLow';
 
 /** A map as it is known before it is drawn. */
@@ -39,12 +40,12 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'obelisks', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawObelisks },
   { id: 'harbour', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawHarbour },
   { id: 'lantern_street', game: 'parkour_tag', kill: 52, chunks: 5, hour: 13000, draw: drawLanternStreet },
-  { id: 'blossom', game: 'sky_battle', kill: 44, chunks: 5, draw: drawBlossom },
-  { id: 'copperworks', game: 'sky_battle', kill: 44, chunks: 5, hour: 11200, draw: drawCopperworks },
-  { id: 'frostfall', game: 'sky_battle', kill: 44, chunks: 5, draw: drawFrostfall },
-  { id: 'castaway', game: 'sky_battle', kill: 44, chunks: 5, draw: drawCastaway },
-  { id: 'kingdom', game: 'sky_battle', kill: 44, chunks: 5, hour: 3000, draw: drawKingdom },
-  { id: 'glowcap', game: 'sky_battle', kill: 44, chunks: 5, hour: 14200, draw: drawGlowcap },
+  { id: 'blossom', game: 'sky_battle', kill: 40, chunks: 5, draw: drawBlossom },
+  { id: 'copperworks', game: 'sky_battle', kill: 40, chunks: 5, hour: 11200, draw: drawCopperworks },
+  { id: 'frostfall', game: 'sky_battle', kill: 40, chunks: 5, draw: drawFrostfall },
+  { id: 'castaway', game: 'sky_battle', kill: 40, chunks: 5, draw: drawCastaway },
+  { id: 'kingdom', game: 'sky_battle', kill: 40, chunks: 5, hour: 3000, draw: drawKingdom },
+  { id: 'glowcap', game: 'sky_battle', kill: 40, chunks: 5, hour: 14200, draw: drawGlowcap },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

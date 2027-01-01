@@ -37,6 +37,8 @@ export class Legs {
   private pause = 0;
   private hold = 0;
   private wasAt = { x: 0, y: 0, z: 0, tick: 0 };
+  private asked = -99;
+  private tight = 0;
   /** Is a block to be put down next? */
   get building(): boolean { return this.path[this.at]?.how === 'bridge'; }
   /** Builds without sneaking all the way: only over the edge. */
@@ -53,6 +55,8 @@ export class Legs {
   /** Where its way leads next, for whoever wants to know. */
   get next(): Spot | undefined { return this.path[this.at]; }
   get reachable(): boolean { return this.whole; }
+  /** What comes next. */
+  get ahead(): Step | undefined { return this.path[this.at]; }
 
   /** Press what it takes to get to a place. `near`: how close is close enough. */
   go(me: BotClient, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): Going {
@@ -64,6 +68,9 @@ export class Legs {
   private move(me: BotClient, to: { x: number; y: number; z: number }, o: WayOptions, near: number): Going {
     const p = me.physics, i = me.input, now = me.ticks, w = this.ground.world;
     i.forward = i.strafe = 0; i.jump = i.sneak = i.sprint = false; i.use = false;
+    // (Time it spent on something else, at a chest or in a fight, is not time it got nowhere.)
+    if (now - this.asked > 3) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
+    this.asked = now;
     if (now - this.banAt > 300 && this.banned.size) { this.banned.clear(); this.tried.clear(); this.banAt = now; }
     if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing)) { this.flight = null; return 'there'; }
     if (!p.onGround && !p.climbing) {
@@ -110,6 +117,8 @@ export class Legs {
     }
     this.at = Math.min(k + 1, this.path.length - 1);
     if (this.pause > 0) { this.pause--; this.halt(me); return 'going'; }
+    // Something has been built there in the meantime: another way, at once.
+    if (p.horizontalCollision && this.path[this.at].kind === 'floor' && !this.ground.free(this.path[this.at].x + 0.5, this.path[this.at].h, this.path[this.at].z + 0.5)) { this.path = []; return 'going'; }
     const n = this.path[this.at], key = wayKey(this.path[Math.max(0, this.at - 1)], n);
     if (key !== this.tryFor) { this.tryFor = key; this.tries = this.tried.get(key) ?? 0; this.run = null; }
     switch (n.how) {
@@ -126,7 +135,8 @@ export class Legs {
         if (p.onGround && (p.horizontalCollision || (d < 2.4 && this.lands(me, t, 0.6)))) { i.jump = true; this.flight = t; }
         break;
       }
-      default: this.walk(me);
+      // (Slid into a hole with a ladder in it: up first.)
+      default: this.walk(me); if (p.climbing && n.h > p.y + 0.02) i.jump = true;
     }
     return 'going';
   }
@@ -135,6 +145,8 @@ export class Legs {
   private find(here: Spot): number {
     const same = (s: Spot) => s.x === here.x && s.z === here.z && Math.abs(s.h - here.h) < 0.3;
     for (let k = Math.min(this.path.length - 1, this.at + 11); k >= Math.max(0, this.at - 2); k--) if (same(this.path[k])) return k;
+    // On the ladder already that the way goes down by, a rung above where it gets on.
+    if (here.kind === 'ladder') for (let k = Math.min(this.path.length - 1, this.at + 2); k >= Math.max(1, this.at - 1); k--) { const s = this.path[k]; if (s.kind === 'ladder' && s.x === here.x && s.z === here.z && here.h > s.h && here.h < s.h + 1.4) return k - 1; }
     // At the foot of the ladder that comes next, or between two rungs.
     for (let k = Math.min(this.path.length - 1, this.at + 2); k >= Math.max(1, this.at - 1); k--) { const s = this.path[k]; if (s.kind === 'ladder' && s.x === here.x && s.z === here.z && here.h <= s.h + 0.3 && here.h > s.h - 1.4) return k - 1; }
     // A step beside the way, as when cutting a corner.
@@ -346,8 +358,9 @@ export class Legs {
     const p = me.physics, i = me.input;
     if (n.kind === 'ladder') {
       // Clear of the ladder itself, which is as thick as a hand: on top of it one would stand.
-      const f = this.ground.faces(n), x = n.x + 0.5 + f[0] * 0.12, z = n.z + 0.5 + f[1] * 0.12, d = Math.hypot(x - p.x, z - p.z);
-      if (d > 0.1) this.steer(me, x, z, false);
+      // (Down through a hole just wide enough: in the middle of it, or one is left hanging on its rim.)
+      const f = this.ground.faces(n), down = n.h < p.y - 0.05, off = down ? 0.09 : 0.12, x = n.x + 0.5 + f[0] * off, z = n.z + 0.5 + f[1] * off, d = Math.hypot(x - p.x, z - p.z);
+      if (d > (down ? 0.07 : 0.1)) this.steer(me, x, z, false);
       const higher = this.path.slice(this.at).find((s) => s.kind === 'floor' || s.h !== n.h), up = n.h > p.y + 0.05 || (higher && higher.h > p.y + 0.05);
       // Up only with nothing over the head, and with a jump only to one that begins higher up.
       if (p.climbing) i.jump = !!up && (d < 0.25 || this.ground.free(p.x, p.y + 0.4, p.z)); else if (d < 1.2 && n.h > p.y + 0.3 && !this.ground.spots(n.x, n.z).some((q) => q.kind === 'ladder' && Math.abs(q.h - p.y) < 0.6)) i.jump = true;
@@ -369,7 +382,9 @@ export class Legs {
     const ex = from.x + 0.5 + dx * 0.5, ez = from.z + 0.5 + dz * 0.5, over = (p.x - ex) * dx + (p.z - ez) * dz, side = dx ? p.z - ez : p.x - ex;
     const back = Math.atan2(dx, dz); // facing away from where it goes
     i.sneak = !this.quick || over > -0.35 || Math.abs(side) > 0.3;
-    if (Math.abs(side) > 0.3 && over < -0.05) { this.steer(me, from.x + 0.5, from.z + 0.5, false); i.sneak = true; return; }
+    // (Something stands beside the bridge: along the middle of it, then.)
+    if (p.horizontalCollision) this.tight = me.ticks + 30;
+    if (Math.abs(side) > (me.ticks < this.tight ? 0.1 : 0.3) && over < -0.05) { this.steer(me, from.x + 0.5, from.z + 0.5, false); i.sneak = true; return; }
     this.turn(me, back, 1.2);
     let off = (back - me.yaw) % (Math.PI * 2); if (off > Math.PI) off -= Math.PI * 2; if (off < -Math.PI) off += Math.PI * 2;
     if (Math.abs(off) > 0.3) return;
