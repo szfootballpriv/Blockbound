@@ -1,7 +1,7 @@
 import type { Player } from '../../bot/BotClient';
 import type { Inventory, ItemStack } from '../../inventory/Inventory';
 import type { ServerPlayer } from '../../server/GameServer';
-import { AIR, AIRDROP_CRATE, AIR as NOTHING, getBlock } from '../../world/blocks';
+import { AIR, AIRDROP_CRATE, getBlock } from '../../world/blocks';
 import { ScoutBrain } from '../bots/scout';
 import type { Ground } from '../bots/legs';
 import { TEAMS, type TeamId } from '../games';
@@ -33,7 +33,10 @@ export class SurvivalGames extends LastUp {
   drops: Drop[] = [];
   private spots: { x: number; y: number; z: number }[] = [];
 
-  override get land(): Ground { const g = this.groundOf(this.floor[0], this.floor[1], 4, false); g.pace = 900; return g; }
+  private known = false;
+  override get land(): Ground { const g = this.groundOf(this.floor[0], this.floor[1], 8, false); g.swims = true; g.harm = 6; g.pace = 900; return g; }
+  /** The land stays as it is: the bots know it by heart from the first moment of play, when it is there to the last block. */
+  private study(): void { if (this.known || !this.inIt.some((s) => s.bot)) return; this.known = true; const g = this.land; g.clear(); g.learn(this.ox - 80, this.oz - 80, this.ox + 79, this.oz + 79); }
   /** Nobody can be hurt by another yet. */
   get calm(): boolean { return this.phase === 'play' && this.played < GRACE; }
   override allied(a: string, b: string): boolean { return super.allied(a, b) || (this.calm && !!this.seat(a) && !!this.seat(b)); }
@@ -54,6 +57,7 @@ export class SurvivalGames extends LastUp {
   protected override onTick(): void {
     super.onTick();
     const t = this.played;
+    if (t === 1) this.study();
     if (t === 1) this.big('Grace period', 'Nobody can be hurt for 25 seconds');
     if (t === GRACE) this.big('Grace period over', 'You can be hurt now');
     if (t % CRATE_EVERY === 0 && t / CRATE_EVERY <= CRATES) this.send();
@@ -123,7 +127,7 @@ export class SurvivalGames extends LastUp {
   override clicked(s: Seat, x: number, y: number, z: number): boolean {
     const id = this.server.world.getBlockOr(x, y, z, AIR), b = getBlock(id), name = b.name.slice(11);
     void s;
-    return id !== NOTHING && (b.survive === 'bed' || !!b.menu) && !KEPT_OPEN.test(name);
+    return id !== AIR && (b.survive === 'bed' || !!b.menu) && !KEPT_OPEN.test(name);
   }
 
   protected override killPoints(): number { return SG_POINTS.kill; }

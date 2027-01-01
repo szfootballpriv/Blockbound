@@ -1,5 +1,5 @@
 import { CLIMBABLE, PLAYER_HEIGHT, collectCollisions } from '../../player/physics';
-import { AIR, BAMBOO_STATE, BEDROCK, CACTUS, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_OPAQUE, MAGMA_BLOCK, POWDER_SNOW, SHAPE_STATE, ST_STATE } from '../../world/blocks';
+import { AIR, BAMBOO_STATE, BEDROCK, CACTUS, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, MAGMA_BLOCK, POWDER_SNOW, SHAPE_STATE, ST_STATE } from '../../world/blocks';
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import type { World } from '../../world/World';
 
@@ -10,12 +10,14 @@ import type { World } from '../../world/World';
  * every tick, before anybody has to run.
  */
 
-/** A place to stand: a column and the height of the feet. `kind`: on a ladder, or on a block still to be placed. `n`: its number on this ground. */
-export interface Spot { x: number; z: number; h: number; kind: 'floor' | 'ladder' | 'gap'; n: number; ways?: Ways | null; near?: Ways | null }
-export type How = 'walk' | 'hop' | 'drop' | 'jump' | 'climb' | 'bridge';
+/** A place to stand: a column and the height of the feet. `kind`: on a ladder, on a block still to be placed, or afloat in water too deep to stand in. `n`: its number on this ground. */
+export interface Spot { x: number; z: number; h: number; kind: 'floor' | 'ladder' | 'gap' | 'water'; n: number; ways?: Ways | null; near?: Ways | null }
+export type How = 'walk' | 'hop' | 'drop' | 'jump' | 'climb' | 'bridge' | 'swim';
 export interface Step extends Spot { how: How }
 
 const HALF = 0.3;
+/** How high the feet are above the bottom of the block in which one floats. */
+const AFLOAT = 0.4375;
 const nasty = (id: number) => id === CACTUS || id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || FLUID_KIND[id] === FLUID_LAVA;
 /** What a block is to a body, by its number: 1 nothing, 2 a whole cube, 3 something else. */
 const SORT = new Uint8Array(65536);
@@ -55,6 +57,10 @@ export class Ground {
   /** `chart`: what all matches on the same map share, and where the middle of this one is. */
   constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6, readonly leaps = true, private chart: { of: Chart; x: number; z: number } | null = null) {}
 
+  /** Does anybody here swim? (Where nobody ever gets into deep water it is not looked for.) */
+  swims = false;
+  /** What half a heart lost in a fall counts for, in steps (falls deeper than three blocks hurt). */
+  harm = 0;
   /** So much looking for ways in one tick, for all bots together; the rest have their turn in the next. */
   private asked = -1; private spent = 0;
   /** How many places may be looked at in one tick. */
@@ -144,6 +150,15 @@ export class Ground {
       for (const t of this.spots(s.x + dx, s.z + dz)) {
         const dh = t.h - h;
         if (own && (codeOf(t) === codeOf(s) || (s.kind !== 'ladder' && t.kind === 'floor'))) continue;
+        if (t.kind === 'water' || s.kind === 'water') {
+          // Into the water from any height, along in it, and out of it where the bank is no higher than the block one floats in.
+          const y = Math.max(h, t.h), out = s.kind === 'water' && t.kind !== 'water';
+          if (own || dh > 0.6 || dh < (t.kind === 'water' ? -12 : -this.drop)) continue;
+          if (!this.free(cx + dx * 0.5, y, cz + dz * 0.5, 1.8, 0.28) || (out && !this.free(cx, h, cz, 1.8 + 0.6)) || (diag && (!this.free(cx + dx, y, cz, 1.8) || !this.free(cx, y, cz + dz, 1.8)))) continue;
+          if (dh < -1 && !this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8)) continue;
+          reach(t, dh < -1 ? 'drop' : 'swim', d * (out ? 1.6 : 2.4) + (out ? 1 : 0.3));
+          continue;
+        }
         if (t.kind === 'ladder' || s.kind === 'ladder') {
           if (diag || own && Math.abs(dh) > 1.2) continue;
           // On to a ladder at any height within reach, and off it at the top or the side.
@@ -163,7 +178,7 @@ export class Ground {
         if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
         else if (dh > 0) { floor = true; if (this.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 1.2); }
         // (Where there is a ladder nobody falls past it: one climbs down.)
-        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8) && !this.spots(t.x, t.z).some((q) => q.kind === 'ladder' && q.h > t.h - 0.5 && q.h < h + 0.5)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12));
+        else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8) && !this.spots(t.x, t.z).some((q) => q.kind === 'ladder' && q.h > t.h - 0.5 && q.h < h + 0.5)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12) + Math.max(0, Math.ceil(-dh - 3)) * this.harm);
       }
       if (!floor && !own && !diag) open.push([dx, dz]);
     }
@@ -172,7 +187,7 @@ export class Ground {
   /** And the jumps as well. */
   private all(s: Spot): Ways {
     const { edges: steps, open } = this.steady(s), edges = steps.slice(), h = s.h, cx = s.x + 0.5, cz = s.z + 0.5, reach = (to: Spot, how: How, cost: number) => { edges.push({ to, how, cost }); };
-    if (!this.leaps || s.kind === 'ladder' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
+    if (!this.leaps || s.kind === 'ladder' || s.kind === 'water' || !this.free(cx, h, cz, 1.8 + 0.6)) return { edges, open };
     this.around(s, 7.5);
     for (const [dx, dz, d] of LEAPS) for (const t of this.spots(s.x + dx, s.z + dz)) {
       const dh = t.h - h;
@@ -257,12 +272,17 @@ export class Ground {
       if (there) for (let y = this.low; y <= this.high; y++) {
         const id = this.block(x, y, z);
         if (id === AIR) continue;
+        if (this.swims && FLUID_KIND[id] === FLUID_WATER) {
+          // (Only on top of water that is two blocks deep or more; in less than that one walks.)
+          if (FLUID_KIND[this.block(x, y + 1, z)] !== FLUID_WATER && FLUID_KIND[this.block(x, y - 1, z)] === FLUID_WATER && this.free(x + 0.5, y + AFLOAT, z + 0.5)) l.push(this.spot(x, z, y + AFLOAT, 'water'));
+          if (sortOf(id) === 1) continue;
+        }
         if (CLIMBABLE[id]) { l.push(this.spot(x, z, y, 'ladder')); continue; }
         const sort = sortOf(id);
         // (Under another whole block nobody stands.)
         if (sort === 1 || nasty(id) || (IS_OPAQUE[id] && IS_OPAQUE[this.block(x, y + 1, z)])) continue;
         const tops = sort === 2 ? [y + 1] : new Set(this.grid ? this.boxes(((z - this.grid.z) * this.grid.w + x - this.grid.x) * this.grid.h + y - this.grid.y, x, y, z).filter((b) => b[0] < x + 0.6 && b[3] > x + 0.4 && b[2] < z + 0.6 && b[5] > z + 0.4 && b[1] < y + 0.99 && b[4] > y + 0.01).map((b) => b[4]) : collectCollisions(w, { minX: x + 0.4, maxX: x + 0.6, minZ: z + 0.4, maxZ: z + 0.6, minY: y + 0.01, maxY: y + 0.99 }).filter((b) => b.minY >= y - 1e-6).map((b) => b.maxY));
-        for (const h of tops) if (this.free(x + 0.5, h, z + 0.5) && !nasty(this.block(x, Math.floor(h + 0.01), z))) l.push(this.spot(x, z, h, 'floor'));
+        for (const h of tops) if (!(this.swims && FLUID_KIND[this.block(x, Math.floor(h + 1.2), z)] === FLUID_WATER) && this.free(x + 0.5, h, z + 0.5) && !nasty(this.block(x, Math.floor(h + 0.01), z))) l.push(this.spot(x, z, h, 'floor'));
       }
       if (!there) return l;
       if (c) c.of.columns.set(ck, l.map((s) => ({ h: s.h, kind: s.kind })));
@@ -279,6 +299,7 @@ export class Ground {
     let best: Spot | null = null, near = Infinity;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const s of this.spots(Math.floor(x) + dx, Math.floor(z) + dz)) {
       const off = Math.max(0, Math.abs(s.x + 0.5 - x) - 0.5, Math.abs(s.z + 0.5 - z) - 0.5);
+      if (s.kind === 'water') { if (off > 0.01 || y > s.h + 0.9 || y < s.h - 8 || FLUID_KIND[this.block(s.x, Math.floor(y), s.z)] !== FLUID_WATER) continue; const d = 0.5 + Math.max(0, y - s.h) * 0.2; if (d < near) { near = d; best = s; } continue; }
       if (off > HALF + 0.01 || (s.kind === 'floor' ? Math.abs(s.h - y) > 0.6 : off > 0.01 || y < s.h - 0.5 || y > s.h + 1)) continue;
       const d = off + Math.abs(s.h - y) + (s.kind === 'ladder' ? 0.3 : 0);
       if (d < near) { near = d; best = s; }

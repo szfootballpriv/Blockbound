@@ -26,7 +26,7 @@ export interface HubHost {
   wait: number;
 }
 
-const BOT_NAMES = ['Ash', 'Birch', 'Cobalt', 'Dune', 'Ember', 'Flint', 'Grove', 'Hazel', 'Iris', 'Juniper', 'Kelp', 'Linden', 'Maple', 'Nimbus', 'Onyx', 'Pebble', 'Quill', 'Rowan', 'Sage', 'Thistle', 'Umber', 'Vesper', 'Willow', 'Zephyr'];
+const BOT_NAMES = ['Ash', 'Birch', 'Cobalt', 'Dune', 'Ember', 'Flint', 'Grove', 'Hazel', 'Iris', 'Juniper', 'Kelp', 'Linden', 'Maple', 'Nimbus', 'Onyx', 'Pebble', 'Quill', 'Rowan', 'Sage', 'Thistle', 'Umber', 'Vesper', 'Willow', 'Zephyr', 'Aspen', 'Basil', 'Clover', 'Drift', 'Echo', 'Fern', 'Glacier', 'Heath', 'Indigo', 'Jasper', 'Lark', 'Moss', 'Nettle', 'Opal', 'Pike', 'Reed', 'Slate', 'Teal', 'Wren', 'Yarrow'];
 const BOT_SHIRTS: Partial<Record<TeamId, Shirt>> = { grey: 'grey', cyan: 'teal', sky: 'blue' };
 const TELL_TICKS = 5;
 

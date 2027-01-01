@@ -71,13 +71,13 @@ export class RaiderBrain implements Player {
     me.input.releaseAll();
     if (this.sort(me, foe)) return;
     if (this.eat(me, foe)) return;
-    const here = p.onGround ? this.ground.under(p.x, p.y, p.z) : null;
+    const here = p.onGround || p.inWater ? this.ground.under(p.x, p.y, p.z) : null;
     if (here && me.ticks - this.thought >= (this.job ? w.think * 3 : w.think) && m.mayThink()) { this.thought = me.ticks; this.think(me, here); }
     const j = this.job;
     if (!j) { if (foe) this.look(me, foe.r.x, foe.r.y + 1.2, foe.r.z); return; }
     if (me.ticks - this.since > 900) { if (j.kind === 'chest') this.seen.add(keyOf(j.chest)); this.job = null; return; }
     // (Not from a ladder: with the hands at the chest one slides down it again.)
-    if (j.kind === 'chest' && me.physics.onGround && this.reach(me, j.chest) < 3.6 && canTouch(me, j.chest)) {
+    if (j.kind === 'chest' && (me.physics.onGround || me.physics.inWater) && this.reach(me, j.chest) < 3.6 && canTouch(me, j.chest)) {
       const c = j.chest;
       this.look(me, c.x + 0.5, c.y + 0.5, c.z + 0.5);
       me.input.press('use');

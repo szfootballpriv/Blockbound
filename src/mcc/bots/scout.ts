@@ -8,6 +8,7 @@ import type { LootChest } from '../games/lastUp';
 import type { Seat } from '../match';
 import type { Drop } from '../view';
 import type { Spot, WayOptions } from './legs';
+import { canSeeBox } from '../../server/pvp';
 import { RaiderBrain, WITS, armorOf, bare, bladeOf, keyOf } from './raider';
 
 /** What can be made better at a table. */
@@ -42,7 +43,7 @@ export class ScoutBrain extends RaiderBrain {
 
   protected override ways(): WayOptions {
     const m = this.match, edge = m.halfAt(80) + 1;
-    return { drop: 3, most: 14000, avoid: m.halfAt(400) < 74 ? ({ x, z }) => { const out = m.outside(x + 0.5, z + 0.5, edge); return out > 0 && out > this.outNow + 0.5; } : undefined };
+    return { drop: 8, most: 14000, avoid: m.halfAt(400) < 74 ? ({ x, z }) => { const out = m.outside(x + 0.5, z + 0.5, edge); return out > 0 && out > this.outNow + 0.5; } : undefined };
   }
 
   // --- A crate ---------------------------------------------------------------------------------
@@ -88,6 +89,19 @@ export class ScoutBrain extends RaiderBrain {
     if (!have || ++b.step > 6) { say({ t: 'inventoryClick', slot: MENU_SLOT_BASE, button: 0, shift: true }); done(); return true; }
     say({ t: 'menuButton', index: Math.min(3, have) - 1 - (b.step > 1 ? Math.min(b.step - 1, Math.min(3, have) - 1) : 0) });
     return true;
+  }
+
+  /** Where one can stand to open a chest: on whichever side of it that looks at it, and not behind the wall. */
+  protected override beside(mine: null, c: LootChest): { spot: Spot; far: number } | null {
+    void mine;
+    const w = this.match.server.world;
+    let best: { spot: Spot; far: number } | null = null;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const s of dx || dz ? this.ground.spots(c.x + dx, c.z + dz) : []) {
+      const far = Math.hypot(dx, dz) + Math.abs(s.h - c.y) * 0.6 + (s.kind === 'floor' ? 0 : 3);
+      if (s.kind === 'ladder' || s.h > c.y + 2 || s.h < c.y - 2.1 || (best && best.far <= far)) continue;
+      if (canSeeBox(w, s.x + 0.5, s.h + 1.62, s.z + 0.5, c.x + 0.5, c.y + 0.9, c.z + 0.5, 0.3, 0.3)) best = { spot: s, far };
+    }
+    return best;
   }
 
   // --- Where to ------------------------------------------------------------------------------------

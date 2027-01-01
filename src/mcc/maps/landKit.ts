@@ -1,4 +1,4 @@
-import { AIR, IS_OPAQUE, IS_SOLID, SHAPE_STATE } from '../../world/blocks';
+import { AIR, IS_OPAQUE, IS_SOLID, SHAPE_STATE, getBlock } from '../../world/blocks';
 import { CLIMBABLE } from '../../player/physics';
 import { Court, TAG_FLOOR, type House } from './arena';
 import { Canvas, dice, hills, type Face, type Paint } from './Canvas';
@@ -41,7 +41,14 @@ export class Plot extends Court {
   put(what: Canvas, x: number, h: number, z: number, quarters = 0, paint?: (name: string) => string): void { stamp(this.c, what, x, h, z, quarters, paint ? { paint } : {}); }
   free(x: number, h: number, z: number): boolean { return this.there(x, h, z) === AIR; }
 
-  override ladder(x: number, z: number, face: Face, h0: number, h1: number): void { for (let h = h0; h <= h1; h++) this.c.set(x, Y + h, z, face === 'south' ? 'ladder' : `ladder_${face}`); }
+  /** No leaves here: room to stand on a deck in a tree. */
+  prune(x: number, h: number, z: number, r: number, high: number): void { for (let k = h; k < h + high; k++) this.disc(x, k, z, r, (a, q, b) => (/leaves$/.test(getBlock(this.there(a, q, b)).name) ? 'air' : null)); }
+  /** A ladder: where the ground is lower than it begins, down to there, with something for it to hang on. */
+  override ladder(x: number, z: number, face: Face, h0: number, h1: number): void {
+    const bx = x - AWAY[face][0], bz = z - AWAY[face][1], back = (h: number) => this.there(bx, h, bz);
+    for (let n = 0; n < 16 && h0 > -14 && this.free(x, h0 - 1, z); n++) { h0--; if (back(h0) === AIR && back(h0 + 1) !== AIR) this.c.put(bx, Y + h0, bz, back(h0 + 1)); }
+    for (let h = h0; h <= h1; h++) this.c.set(x, Y + h, z, face === 'south' ? 'ladder' : `ladder_${face}`);
+  }
   /** A chest with its back to a wall. */
   loot(x: number, h: number, z: number, tier = 0, face: Face = 'south'): void {
     this.c.set(x, Y + h, z, face === 'south' ? 'chest' : `chest_single_${face}`);
@@ -189,6 +196,7 @@ export class Site extends Plot {
       for (const [i, [h, d]] of was) { H[i] += (h - H[i]) * ease(1 - (d - r.w) / 4); if (d <= r.w + 0.3) { paved.set(i, r); this.taken[i] = 1; } }
     }
     for (let i = 0; i < H.length; i++) H[i] = Math.round(H[i]);
+    this.open();
     const rel = (p: Paint) => (x: number, y: number, z: number) => (typeof p === 'string' ? p : p(x, y - Y, z))!, soil = rel(lay.soil), rock = rel(lay.rock), cliff = rel(lay.cliff ?? lay.rock), bed = rel(lay.bed ?? lay.soil);
     for (let z = -WIDE; z <= WIDE; z++) for (let x = -WIDE; x <= WIDE; x++) {
       const i = k(x, z), h = H[i], wet = h < this.sea, road = paved.get(i);
@@ -202,6 +210,39 @@ export class Site extends Plot {
     // Steps where a road climbs, and its lamps.
     for (const [i, r] of paved) if (r.steps) { const x = i % N - WIDE, z = Math.floor(i / N) - WIDE, up = FACES.filter((f) => paved.get(k(x + AWAY[f][0], z + AWAY[f][1])) && this.ground(x + AWAY[f][0], z + AWAY[f][1]) === H[i] + 1); if (up.length === 1 && this.ground(x - AWAY[up[0]][0], z - AWAY[up[0]][1]) <= H[i]) this.stair(x, H[i] + 1, z, r.steps, up[0]); else if (up.length) this.slab(x, H[i] + 1, z, r.steps); }
     for (const r of lay.roads ?? []) if (r.lamps) { let left = r.lamps[0] / 2, side = 1; for (let s = 0; s + 1 < r.at.length; s++) { const [ax, az] = r.at[s], [bx, bz] = r.at[s + 1], len = Math.hypot(bx - ax, bz - az); for (let t = 0; t < len; t++) if (--left <= 0) { left = r.lamps[0]; side = -side; const x = Math.round(ax + (bx - ax) * t / len - (bz - az) / len * (r.w + 1.4) * side), z = Math.round(az + (bz - az) * t / len + (bx - ax) / len * (r.w + 1.4) * side); if (Math.abs(x) < 74 && Math.abs(z) < 74 && !paved.has(k(x, z)) && !core[k(x, z)] && this.ground(x, z) >= this.sea) { this.lamp(x, this.ground(x, z) + 1, z, r.lamps[1], r.lamps[2]); this.taken[k(x, z)] = 1; } } } }
+  }
+  /** No hollow one falls into and does not get out of again: a way is cut up through the lowest part of its side. */
+  private open(): void {
+    const H = this.high, sea = this.sea, steps = [1, -1, N, -N], edge = (i: number) => i % N < 2 || i % N > N - 3 || i < N * 2 || i >= N * (N - 2);
+    const may = (a: number, b: number): boolean => H[b] <= (H[a] < sea ? sea : H[a] + 1);
+    for (let i = N; i < H.length - N; i++) if (H[i] >= sea) { const rim = Math.min(...steps.map((d) => H[i + d])); if (rim > H[i] + 1) H[i] = rim - 1; }
+    for (let round = 0; round < 60; round++) {
+      // Everything one can get to the middle from, as seen from there.
+      const home = new Uint8Array(N * N), q = [WIDE * N + WIDE]; home[q[0]] = 1;
+      while (q.length) { const b = q.pop()!; for (const d of steps) { const a = b - d; if (a >= 0 && a < H.length && !home[a] && !edge(a) && may(a, b)) { home[a] = 1; q.push(a); } } }
+      let most: number[] = [];
+      const seen = new Uint8Array(N * N);
+      for (let i = 0; i < H.length; i++) { if (home[i] || seen[i] || edge(i)) continue; const g = [i]; seen[i] = 1; for (let n = 0; n < g.length; n++) for (const d of steps) { const b = g[n] + d; if (b >= 0 && b < H.length && !home[b] && !seen[b] && !edge(b)) { seen[b] = 1; g.push(b); } } if (g.length > most.length) most = g; }
+      if (!most.length) return;
+      // Out of its lowest part by the way that needs the least cut away.
+      const low = most.reduce((a, b) => (H[b] < H[a] ? b : a)), cost = new Map([[low, 0]]), from = new Map<number, number>(), at = new Map([[low, Math.max(H[low], sea)]]), open = [low], done = new Set<number>();
+      let out = -1;
+      while (open.length) {
+        let k = 0; for (let n = 1; n < open.length; n++) if (cost.get(open[n])! < cost.get(open[k])!) k = n;
+        const a = open.splice(k, 1)[0]; if (done.has(a)) continue; done.add(a);
+        if (home[a] && at.get(a) === Math.max(H[a], sea)) { out = a; break; }
+        for (const d of steps) { const b = a + d; if (b < 0 || b >= H.length || edge(b) || done.has(b)) continue; const top = at.get(a)! + (H[a] < sea ? 0 : 1), h = Math.min(Math.max(H[b], sea), top), c = cost.get(a)! + (Math.max(H[b], sea) - h) * 2 + 0.2; if (!cost.has(b) || c < cost.get(b)!) { cost.set(b, c); at.set(b, h); from.set(b, a); open.push(b); } }
+      }
+      if (out < 0) return;
+      for (let a = out; a !== low; a = from.get(a)!) if (H[a] > at.get(a)!) { H[a] = at.get(a)!; for (const d of steps) { const b = a + d; if (b !== from.get(a) && !edge(b) && H[b] > H[a] + 2) H[b] = H[a] + 2; } }
+    }
+  }
+  /** Last of all: no hole between trunks and rocks, one block wide, that one does not get out of. */
+  mend(): void {
+    for (let n = 0; n < 2; n++) for (let z = -76; z <= 76; z++) for (let x = -76; x <= 76; x++) {
+      const h = this.ground(x, z) + 1, solid = (a: number, k: number, b: number) => IS_SOLID[this.there(a, k, b)] === 1, shut = (a: number, b: number) => solid(a, h + 1, b) || (solid(a, h, b) && solid(a, h + 2, b));
+      if (!solid(x, h, z) && !solid(x, h + 1, z) && h > this.sea && IS_OPAQUE[this.there(x, h - 1, z)] && shut(x + 1, z) && shut(x - 1, z) && shut(x, z + 1) && shut(x, z - 1)) this.c.put(x, Y + h, z, this.there(x, h - 1, z));
+    }
   }
   /** The height of the topmost block of the land. */
   ground(x: number, z: number): number { return Math.abs(x) > WIDE || Math.abs(z) > WIDE ? 99 : this.high[(z + WIDE) * N + x + WIDE]; }
@@ -257,7 +298,7 @@ export class Site extends Plot {
     const inside = [...cells.values()].filter((q) => q.d <= r + 0.4);
     for (const q of inside) { if (q.h + high <= this.ground(q.x, q.z)) this.set(q.x, q.h + high, q.z, o.wall); this.box(q.x, q.h, q.z, q.x, q.h + high - 1, q.z, 'air'); }
     for (const q of inside) if (this.free(q.x, q.h - 1, q.z) || IS_SOLID[this.there(q.x, q.h - 1, q.z)]) this.set(q.x, q.h - 1, q.z, o.floor);
-    for (const q of inside) { const up = FACES.find((f) => { const n = cells.get(key(q.x + AWAY[f][0], q.z + AWAY[f][1])); return n && n.d <= r + 0.4 && n.h === q.h + 1; }); if (up) this.stair(q.x, q.h, q.z, o.steps, up); }
+    for (const q of inside) { const up = FACES.find((f) => { const n = cells.get(key(q.x + AWAY[f][0], q.z + AWAY[f][1])); return n && n.d <= r + 0.4 && n.h === q.h + 1; }); if (!up) continue; this.stair(q.x, q.h, q.z, o.steps, up); if (!this.free(q.x, q.h + high, q.z)) this.set(q.x, q.h + high, q.z, 'air'); if (q.h + high + 1 <= this.ground(q.x, q.z)) this.set(q.x, q.h + high + 1, q.z, o.wall); }
     if (o.light) for (const [x, h, z] of lights) if (this.free(x, h + high - 1, z) && !this.free(x, h + high, z)) this.set(x, h + high - 1, z, `${o.light}_hanging`);
   }
   /** A room under the ground: walls, floor and lid, and nothing in it. Heights of the feet and of the room. */

@@ -80,7 +80,7 @@ export class Legs {
     this.asked = now;
     if (now - this.banAt > 300 && this.banned.size) { this.banned.clear(); this.tried.clear(); this.banAt = now; }
     if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing)) { this.flight = null; return 'there'; }
-    if (!p.onGround && !p.climbing) {
+    if (!p.onGround && !p.climbing && !(this.ground.swims && p.inWater)) {
       const t = this.flight ?? this.nextInAir(p), rung = this.path[this.at];
       if (!this.flight && rung?.kind === 'ladder') this.climb(me, rung);
       else if (t) this.air(me, t); else this.steer(me, to.x, to.z, false);
@@ -97,18 +97,19 @@ export class Legs {
     if (Math.hypot(p.x - this.wasAt.x, p.z - this.wasAt.z) + Math.abs(p.y - this.wasAt.y) > 0.8) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
     else if (now - this.wasAt.tick > (this.bounds ? 32 : 70)) { this.ban(); this.wasAt.tick = now; this.path = []; }
     // Off the edge a moment ago, for the longest of jumps: now.
+    if (this.ground.swims && p.inWater) { this.flight = null; this.run = null; }
     if (this.dare === now - 1 && p.onGround && this.path[this.at]?.how === 'jump') { this.leap(me, this.path[this.at - 1], this.path[this.at]); return 'going'; }
     const here = this.ground.under(p.x, p.y, p.z);
     if (!here) { // on the very rim of something: towards the middle of whatever is next
       const n = this.path[this.at] ?? { x: Math.floor(p.x), z: Math.floor(p.z) };
       this.steer(me, n.x + 0.5, n.z + 0.5, false);
-      if (p.horizontalCollision) i.jump = true;
+      if (p.horizontalCollision || p.inWater) i.jump = true;
       return 'going';
     }
     // One foot on it already, at the top of a ladder or beside a block: the rest of the way.
     if (here.kind === 'floor' && here.x === Math.floor(to.x) && here.z === Math.floor(to.z) && Math.abs(here.h - to.y) < 0.3) {
       this.steer(me, to.x, to.z, false);
-      if (p.climbing || p.horizontalCollision) i.jump = to.y > p.y + 0.02;
+      if (p.climbing || p.horizontalCollision || p.inWater) i.jump = to.y > p.y + 0.02;
       return 'going';
     }
     const moved = Math.hypot(to.x - this.goal.x, to.z - this.goal.z) + Math.abs(to.y - this.goal.y);
@@ -136,7 +137,10 @@ export class Legs {
     if (p.horizontalCollision && this.path[this.at].kind === 'floor' && !this.ground.free(this.path[this.at].x + 0.5, this.path[this.at].h, this.path[this.at].z + 0.5)) { this.path = []; return 'going'; }
     const n = this.path[this.at], key = wayKey(this.path[Math.max(0, this.at - 1)], n);
     if (key !== this.tryFor) { this.tryFor = key; this.tries = this.tried.get(key) ?? 0; this.run = null; }
+    // In the water: towards it, and up, until there is ground that high.
+    if (this.ground.swims && p.inWater && n.how !== 'climb') { this.steer(me, n.x + 0.5, n.z + 0.5, false); i.jump = n.kind === 'water' || n.h > p.y + 0.02 || this.path.slice(this.at, this.at + 3).some((s) => s.kind === 'water'); return 'going'; }
     switch (n.how) {
+      case 'swim': this.steer(me, n.x + 0.5, n.z + 0.5, false); break;
       case 'jump': this.leap(me, this.path[this.at - 1], n); break;
       case 'climb': this.climb(me, n); break;
       case 'bridge': if (n.kind === 'gap' && w.getBlock(n.x, Math.round(n.h) - 1, n.z) === AIR) this.bridge(me, this.path[this.at - 1], n); else this.walk(me); break;

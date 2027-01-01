@@ -71,7 +71,7 @@ export function drawDowntown(c: Canvas): void {
 
   // --- The park ------------------------------------------------------------------------------------------------
   s.box(-10, 2, -10, 10, 2, 10, 'grass_block'); for (let z = -10; z <= 10; z++) for (let x = -10; x <= 10; x++) { const d = Math.hypot(x, z); if (Math.abs(x) < 2 || Math.abs(z) < 2 || (d > 6.5 && d < 8.2)) s.set(x, 2, z, 'dirt_path'); }
-  s.disc(0, 2, 0, 5.4, 'stone_bricks'); s.disc(0, 3, 0, 5.4, 'stone_brick_slab', 4.4); s.disc(0, 2, 0, 4.2, 'water'); s.disc(0, 1, 0, 4.2, 'prismarine_bricks'); s.box(0, 2, 0, 0, 6, 0, 'quartz_pillar'); s.disc(0, 5, 0, 1.5, 'smooth_quartz_slab'); s.box(-1, 3, -1, 1, 3, 1, 'smooth_quartz'); s.set(0, 7, 0, 'sea_lantern'); s.loot(1, 4, 0, 2, 'east'); s.loot(-1, 4, 0, 2, 'west');
+  s.disc(0, 2, 0, 5.4, 'stone_bricks'); s.disc(0, 3, 0, 5.4, (x, _k, z) => (Math.abs(x) < 2 || Math.abs(z) < 2 ? null : 'stone_brick_slab'), 4.4); s.disc(0, 2, 0, 4.2, 'water'); s.disc(0, 1, 0, 4.2, 'prismarine_bricks'); s.box(0, 2, 0, 0, 6, 0, 'quartz_pillar'); s.disc(0, 6, 0, 1.5, 'smooth_quartz_slab'); s.box(-1, 3, -1, 1, 3, 1, 'smooth_quartz'); s.set(0, 7, 0, 'sea_lantern'); s.loot(1, 4, 0, 2, 'east'); s.loot(-1, 4, 0, 2, 'west');
   for (const [x, z] of [[-8, -8], [8, -8], [-8, 8]]) s.tree(x, 3, z, 'cherry', 5, 3); for (const [x, z] of [[4, 9], [-9, 4], [9, -4], [-4, -9]]) s.lamp(x, 3, z, 'iron_bars', 'lantern', 3); for (const [x, z, f] of [[6, 3, 'west'], [-6, -3, 'east']] as const) s.stair(x, 3, z, 'spruce', f);
 
   // --- The building site, with its crane --------------------------------------------------------------------------
@@ -79,7 +79,7 @@ export function drawDowntown(c: Canvas): void {
   for (let f = 0; f < 5; f++) { const k = 2 + f * 5; for (const x of [25, 30, 35]) for (const z of [25, 30, 35]) if (f < 4 || x < 35) s.box(x, k + 1, z, x, k + 5, z, f > 2 ? 'iron_bars' : 'light_gray_concrete'); if (f) s.box(24, k, 24, 36, k, 36, (x, q, z) => (f === 4 && x + z > 62 ? null : f === 3 && dice(x, q, z, 2) < 0.12 ? null : 'light_gray_concrete')); }
   for (let f = 0; f < 4; f++) s.flight(f % 2 ? 33 : 27, 2 + f * 5, f % 2 ? 26 : 34, f % 2 ? 'south' : 'north', 5, 'cobblestone', { wide: 2, room: 4 }); s.loot(35, 8, 24, 0); s.loot(24, 18, 24, 1, 'east'); s.loot(26, 3, 31, 0, 'east'); s.heap(38, 3, 24, ['bricks', 'stone_bricks', 'light_gray_concrete_powder'], 7, 2); s.heap(38, 3, 38, ['oak_log', 'oak_planks', 'gravel'], 7, 3);
   for (const [a, b] of [[39, 30], [41, 30], [39, 32], [41, 32]]) s.box(a, 3, b, a, 34, b, 'yellow_concrete'); for (let k = 3; k < 35; k += 3) s.walls(39, k, 30, 41, k, 32, 'yellow_concrete'); s.box(40, 3, 31, 40, 34, 31, 'iron_block'); s.box(39, 3, 31, 39, 34, 31, 'air'); s.ladder(39, 31, 'west', 3, 35); s.box(38, 35, 29, 42, 35, 33, (x, _k, z) => (x === 39 && z === 31 ? 'ladder_west' : 'yellow_concrete'));
-  for (let x = 6; x <= 50; x++) { s.box(x, 36, 31, x, 36, 31, 'yellow_concrete'); if (x % 3 === 0) s.set(x, 37, 31, 'yellow_concrete'); else s.set(x, 37, 31, 'iron_bars'); } s.box(47, 33, 30, 50, 35, 32, 'gray_concrete'); s.box(20, 24, 31, 20, 35, 31, 'iron_chain'); s.box(18, 21, 30, 22, 21, 32, 'spruce_planks'); s.box(18, 22, 30, 22, 23, 32, (x, k, z) => (dice(x, k, z) < 0.6 ? 'bricks' : null)); s.loot(41, 36, 32, 1, 'north');
+  for (let x = 6; x <= 50; x++) { s.box(x, 40, 31, x, 40, 31, 'yellow_concrete'); if (x % 3 === 0) s.set(x, 41, 31, 'yellow_concrete'); else s.set(x, 41, 31, 'iron_bars'); } for (const x of [38, 42]) for (const z of [29, 33]) s.box(x, 36, z, x, 39, z, 'yellow_concrete'); s.box(38, 40, 29, 42, 40, 33, 'yellow_concrete'); s.box(47, 37, 30, 50, 39, 32, 'gray_concrete'); s.box(20, 24, 31, 20, 39, 31, 'iron_chain'); s.box(18, 21, 30, 22, 21, 32, 'spruce_planks'); s.box(18, 22, 30, 22, 23, 32, (x, k, z) => (dice(x, k, z) < 0.6 ? 'bricks' : null)); s.loot(41, 36, 32, 1, 'north');
 
   // --- A car park, a filling station ---------------------------------------------------------------------------------
   s.box(24, 2, -9, 42, 2, 9, 'light_gray_concrete'); for (const f of [0, 1, 2]) { const k = 2 + f * 5; if (f) s.box(24, k, -9, 42, k, 9, 'light_gray_concrete'); for (const x of [24, 30, 36, 42]) for (const z of [-9, 0, 9]) if (f < 2) s.box(x, k + 1, z, x, k + 4, z, 'yellow_concrete'); s.walls(24, k + 1, -9, 42, k + 1, 9, (x, _q, z) => (f === 0 && (Math.abs(z) < 3 && x === 24 || x > 30 && x < 36) ? null : f ? 'white_concrete' : 'light_gray_concrete')); }
@@ -92,7 +92,7 @@ export function drawDowntown(c: Canvas): void {
   // --- The railway under the streets --------------------------------------------------------------------------------------
   const tile = mix('white_concrete', 5, 'light_gray_concrete', 1), hall = (x0: number, z0: number, x1: number, z1: number) => s.vault(x0, z0, x1, z1, -6, 5, tile, 'polished_andesite', 'light_gray_concrete');
   s.tunnel([[16, -7, -66], [16, -7, 66]], 2, { floor: 'gravel', wall: mix('stone_bricks', 3, 'gray_concrete', 1), steps: 'stone_brick', high: 4, light: 'lantern', every: 12 }); s.tunnel([[-66, -7, 16], [66, -7, 16]], 2, { floor: 'gravel', wall: mix('stone_bricks', 3, 'gray_concrete', 1), steps: 'stone_brick', high: 4, light: 'lantern', every: 12 });
-  hall(8, 6, 24, 26); s.box(14, -7, 6, 18, -7, 26, 'air'); s.box(14, -8, 6, 18, -8, 26, 'gravel'); s.box(8, -7, 14, 24, -7, 18, 'air'); s.box(8, -8, 14, 24, -8, 18, 'gravel'); for (const [x, z] of [[11, 9], [11, 23], [21, 9], [21, 23]]) { s.box(x, -6, z, x, -2, z, 'polished_andesite'); s.set(x, -3, z, 'sea_lantern'); }
+  hall(8, 6, 24, 26); s.box(14, -7, 5, 18, -4, 27, 'air'); s.box(14, -8, 5, 18, -8, 27, 'gravel'); s.box(7, -7, 14, 25, -4, 18, 'air'); s.box(7, -8, 14, 25, -8, 18, 'gravel'); for (const [x, z] of [[11, 9], [11, 23], [21, 9], [21, 23]]) { s.box(x, -6, z, x, -2, z, 'polished_andesite'); s.set(x, -3, z, 'sea_lantern'); }
   for (const [x, z] of [[9, 7], [23, 25]]) s.loot(x, -6, z, 1, z < 16 ? 'south' : 'north'); for (const z of [-66, 66]) s.box(13, -7, z, 19, -3, z, 'black_concrete'); for (const x of [-66, 66]) s.box(x, -7, 13, x, -3, 19, 'black_concrete');
   for (let v = -65; v <= 65; v++) { if (Math.abs(v - 16) > 3) { s.set(16, -7, v, 'rail'); s.set(v, -7, 16, 'rail_east_west'); } }
   // A train that will not leave any more, with things in it.
@@ -111,5 +111,6 @@ export function drawDowntown(c: Canvas): void {
   }
   s.grove(-77, -77, 77, 77, 6, 60, (x, k, z, r) => { if (Math.max(Math.abs(x), Math.abs(z)) < 62 && r > 0.3) return; if (r < 0.12) s.shrub(x, k, z, 'persistent_azalea_leaves', 1); else s.tree(x, k, z, r < 0.6 ? 'oak' : 'birch', 4 + Math.floor(r * 4), 2.5); }, 1);
   s.strew(0.2, 61, (_x, _k, _z, r) => (r < 0.6 ? 'short_grass' : r < 0.7 ? 'dandelion' : r < 0.78 ? 'poppy' : null));
+  s.mend();
 }
 void ease;
