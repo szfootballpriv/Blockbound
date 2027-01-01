@@ -234,6 +234,11 @@ export function among<T>(boxes: Box[], fn: () => T): T {
   bodies = boxes;
   try { return fn(); } finally { bodies = before; }
 }
+/** Nothing but blocks to run into in this world just now: no backs, no border, nothing on the move. */
+export const onlyBlocks = (world: BlockSource): boolean => !bodies.length && !world.moving?.size && (world.border === undefined || world.border === Infinity);
+/** Blocks with nothing in them one could run into, by id. */
+export const HOLLOW = new Uint8Array(BLOCK_COUNT);
+for (let id = 0; id < BLOCK_COUNT; id++) HOLLOW[id] = !IS_SHAPED[id] && id !== POWDER_SNOW && Number.isNaN(COLLISION[id * 6]) ? 1 : 0;
 /** The back of a mob for a player above it (vanilla HappyGhast.canBeCollidedWith): a thin floor. */
 export const backOf = (x: number, top: number, z: number, halfWidth: number): Box => ({ minX: x - halfWidth, maxX: x + halfWidth, minZ: z - halfWidth, maxZ: z + halfWidth, minY: top - 0.25, maxY: top });
 

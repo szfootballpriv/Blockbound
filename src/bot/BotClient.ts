@@ -115,7 +115,8 @@ export class BotClient {
   closeBag(): void { this.server.handle(this.player.id, { t: 'closeInventory' }); }
 
   /** The other side, as far as this client knows of it. */
-  foes(): Rival[] { return [...this.rivals.values()].filter((r) => !this.mates.has(r.playerId)); }
+  foes(): Rival[] { if (this.foesAt !== this.ticks || this.foesOf !== this.rivals.size) { this.foesAt = this.ticks; this.foesOf = this.rivals.size; this.foes_ = [...this.rivals.values()].filter((r) => !this.mates.has(r.playerId)); } return this.foes_; }
+  private foes_: Rival[] = []; private foesAt = -1; private foesOf = -1;
   isFoe(id: number): boolean { const r = this.rivals.get(id); return !!r && !this.mates.has(r.playerId); }
   /** Is one of its own side within `r` of a place? */
   mateNear(x: number, z: number, r: number): boolean {

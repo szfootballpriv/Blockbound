@@ -237,11 +237,60 @@ export class Site extends Plot {
       for (let a = out; a !== low; a = from.get(a)!) if (H[a] > at.get(a)!) { H[a] = at.get(a)!; for (const d of steps) { const b = a + d; if (b !== from.get(a) && !edge(b) && H[b] > H[a] + 2) H[b] = H[a] + 2; } }
     }
   }
+  /**
+   * Chests in the corners nobody has thought of yet, up to so many in all:
+   * in rooms, cellars and nooks of the rock one gets to on foot, well apart
+   * from one another, and never where anybody has to pass.
+   */
+  hide(most: number, salt = 1): void {
+    const LOW = -14, HIGH = 46, W = WIDE * 2 + 1, T = HIGH - LOW, been = new Uint8Array(W * W * T), at = (x: number, h: number, z: number) => ((z + WIDE) * W + x + WIDE) * T + h - LOW;
+    const id = (x: number, h: number, z: number) => this.there(x, h, z), solid = (x: number, h: number, z: number) => IS_SOLID[id(x, h, z)] === 1, clear = (x: number, h: number, z: number) => !solid(x, h, z) && !solid(x, h + 1, z);
+    const floor = (b: number) => IS_OPAQUE[b] === 1 || /(slab|stairs|slab_top|planks|ice|glass|path|farmland)/.test(getBlock(b).name), stand = (x: number, h: number, z: number) => h > LOW && h < HIGH - 3 && Math.abs(x) < 77 && Math.abs(z) < 77 && clear(x, h, z) && floor(id(x, h - 1, z)), climb = (x: number, h: number, z: number) => !!CLIMBABLE[id(x, h, z)];
+    const q: [number, number, number][] = [], go = (x: number, h: number, z: number) => { const i = at(x, h, z); if (!been[i]) { been[i] = 1; q.push([x, h, z]); } };
+    const marks = (kind: string) => (this.c.marks[kind] ?? []).map((m) => [Math.floor(m.x), m.y - Y, Math.floor(m.z)] as const);
+    for (const [x, h, z] of marks('start')) if (stand(x, h, z)) go(x, h, z);
+    for (let n = 0; n < q.length; n++) {
+      const [x, h, z] = q[n], on = climb(x, h, z);
+      if (on) { if (climb(x, h + 1, z)) go(x, h + 1, z); if (climb(x, h - 1, z) || stand(x, h - 1, z)) go(x, h - 1, z); }
+      for (const f of FACES) {
+        const a = x + AWAY[f][0], b = z + AWAY[f][1];
+        if (stand(a, h, b) || climb(a, h, b)) go(a, h, b);
+        else if (!solid(x, h + 2, z) && stand(a, h + 1, b)) go(a, h + 1, b);
+        else if (clear(a, h, b)) for (let k = 1; k <= 3; k++) if (solid(a, h - k, b)) break; else if (stand(a, h - k, b)) { go(a, h - k, b); break; }
+      }
+    }
+    const taken = [...marks('chest')], keep = [...marks('table'), ...marks('drop')], starts = marks('start'), got = (x: number, h: number, z: number) => been[at(x, h, z)] === 1 && !climb(x, h, z);
+    const found: { x: number; h: number; z: number; face: Face; roofed: boolean; roll: number }[] = [];
+    for (const [x, h, z] of q) {
+      if (Math.abs(x) > 72 || Math.abs(z) > 72 || id(x, h, z) !== AIR || id(x, h + 1, z) !== AIR || !IS_OPAQUE[id(x, h - 1, z)]) continue;
+      const shut = (f: Face) => IS_OPAQUE[id(x + AWAY[f][0], h, z + AWAY[f][1])] === 1, ew = shut('east') ? 'east' : shut('west') ? 'west' : null, ns = shut('north') ? 'north' : shut('south') ? 'south' : null;
+      if (!ew || !ns) continue;
+      const ox = -AWAY[ew][0], oz = -AWAY[ns][1];
+      if (!got(x + ox, h, z) || !got(x, h, z + oz) || !got(x + ox, h, z + oz)) continue;
+      let steps = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const k of [h - 1, h]) { const o = id(x + a, k, z + b); if (SHAPE_STATE[o]?.kind === 'stairs' || CLIMBABLE[o]) steps = true; }
+      if (steps) continue;
+      let roofed = false; for (let k = h + 2; k < h + 8 && !roofed; k++) roofed = IS_OPAQUE[id(x, k, z)] === 1;
+      const d = dice(x, h, z, salt);
+      found.push({ x, h, z, face: d < 0.5 ? (ox > 0 ? 'east' : 'west') : oz > 0 ? 'south' : 'north', roofed, roll: dice(x, h, z, salt + 1) });
+    }
+    found.sort((a, b) => a.roll - b.roll);
+    const far = (c: { x: number; h: number; z: number }, l: readonly (readonly [number, number, number])[], r: number) => l.every(([x, h, z]) => Math.hypot(c.x - x, c.z - z) + Math.abs(c.h - h) * 1.6 >= r);
+    let inside = Math.round((most - taken.length) * 0.7);
+    for (const r of [13, 10, 8]) for (const only of [true, false]) for (const c of found) {
+      if (taken.length >= most || (only && (!c.roofed || inside <= 0)) || !far(c, taken, r) || !far(c, keep, 4) || !far(c, starts, 9)) continue;
+      this.loot(c.x, c.h, c.z, dice(c.x, c.h, c.z, salt + 2) < 0.22 ? 1 : 0, c.face); taken.push([c.x, c.h, c.z]); if (only) inside--;
+    }
+  }
   /** Last of all: no hole between trunks and rocks, one block wide, that one does not get out of. */
   mend(): void {
     for (let n = 0; n < 2; n++) for (let z = -76; z <= 76; z++) for (let x = -76; x <= 76; x++) {
-      const h = this.ground(x, z) + 1, solid = (a: number, k: number, b: number) => IS_SOLID[this.there(a, k, b)] === 1, shut = (a: number, b: number) => solid(a, h + 1, b) || (solid(a, h, b) && solid(a, h + 2, b));
-      if (!solid(x, h, z) && !solid(x, h + 1, z) && h > this.sea && IS_OPAQUE[this.there(x, h - 1, z)] && shut(x + 1, z) && shut(x - 1, z) && shut(x, z + 1) && shut(x, z - 1)) this.c.put(x, Y + h, z, this.there(x, h - 1, z));
+      const g = this.ground(x, z) + 1, solid = (a: number, k: number, b: number) => IS_SOLID[this.there(a, k, b)] === 1;
+      for (let h = g, under = solid(x, h - 1, z), here = solid(x, h, z), over; h < g + 26; h++, under = here, here = over) {
+        over = solid(x, h + 1, z);
+        if (here || over || !under || h <= this.sea) continue;
+        const shut = (a: number, b: number) => solid(a, h + 1, b) || (solid(a, h, b) && (solid(a, h + 2, b) || solid(x, h + 2, z)));
+        if (shut(x + 1, z) && shut(x - 1, z) && shut(x, z + 1) && shut(x, z - 1)) { this.c.put(x, Y + h, z, this.there(x, h - 1, z)); here = true; }
+      }
     }
   }
   /** The height of the topmost block of the land. */

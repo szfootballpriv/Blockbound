@@ -4,8 +4,8 @@ import { tipOf, type EffectId } from '../inventory/items';
 import { POTIONS, arrowItem, type PotionId } from '../inventory/potions';
 import { EFFECT_COLOURS, EFFECT_IDS, potionColour } from '../mobs/effects';
 import type { World } from '../world/World';
-import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
-import { collectCollisions, type Box } from '../player/physics';
+import { BEDROCK, FLUID_KIND, FLUID_WATER } from '../world/blocks';
+import { HOLLOW, collectCollisions, onlyBlocks, type Box } from '../player/physics';
 import { rayBox } from '../interaction/raycast';
 import type { EntityState } from '../game/protocol';
 
@@ -199,7 +199,15 @@ export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx:
   let tz = uz !== 0 ? (uz > 0 ? z + 1 - z0 : z0 - z) * tdz : Infinity;
   const boxes: Box[] = [];
   const cell: Box = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+  // (Most of what lies between two places is air: that needs no closer look.)
+  const quick = onlyBlocks(world);
   for (let guard = 0; guard < 64; guard++) {
+    if (quick && HOLLOW[world.getBlockOr(x, y, z, BEDROCK)]) {
+      const next = Math.min(tx, ty, tz);
+      if (next > len) return null;
+      if (tx === next) { x += sx; tx += tdx; } else if (ty === next) { y += sy; ty += tdy; } else { z += sz; tz += tdz; }
+      continue;
+    }
     cell.minX = x; cell.minY = y; cell.minZ = z; cell.maxX = x + 1; cell.maxY = y + 1; cell.maxZ = z + 1;
     collectCollisions(world, cell, boxes);
     let best = Infinity;

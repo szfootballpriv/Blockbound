@@ -41,7 +41,7 @@ export function drawHarvest(c: Canvas): void {
   let b = 5, t = 0;
   s.box(-13, 5, -14, 17, 5, 15, (x, k, z) => (Math.hypot(x - 2, z + 2) < 6.5 ? (Math.hypot(x - 2, z + 2) > 5.4 ? 'polished_andesite' : 'stone_bricks') : dice(x, k, z, 2) < 0.5 ? 'cobblestone' : dice(x, k, z, 2) < 0.75 ? 'gravel' : 'andesite'));
   // (The well in the middle is the way down into the old cellars.)
-  s.disc(6, 5, 7, 2, 'stone_bricks'); s.disc(6, 6, 7, 2, 'cobblestone_wall', 1); s.box(6, -6, 7, 6, 6, 7, 'air'); for (const x of [4, 8]) s.box(x, 6, 7, x, 8, 7, 'dark_oak_fence'); s.box(4, 9, 6, 8, 9, 8, 'dark_oak_slab'); s.box(5, -6, 6, 7, 5, 8, (x, _k, z) => (x === 6 && z === 7 ? 'air' : 'stone_bricks')); s.ladder(6, 7, 'south', -6, 6);
+  s.disc(6, 5, 7, 2, 'stone_bricks'); s.disc(6, 6, 7, 2, 'cobblestone_wall', 1); s.box(5, 6, 9, 7, 6, 9, 'air'); s.box(6, -6, 7, 6, 6, 7, 'air'); for (const x of [4, 8]) s.box(x, 6, 7, x, 8, 7, 'dark_oak_fence'); s.box(4, 9, 6, 8, 9, 8, 'dark_oak_slab'); s.box(5, -6, 6, 7, 5, 8, (x, _k, z) => (x === 6 && z === 7 ? 'air' : 'stone_bricks')); s.ladder(6, 7, 'south', -6, 6);
   const plaster = (timber: string, fill: string) => (x: number, k: number, z: number) => ((k - 5) % 4 === 0 || (x + z) % 4 === 0 ? timber : fill);
   const cot = (at: [number, number, number, number], base: number, floors: number, axis: 'x' | 'z', o: { wall: (x: number, k: number, z: number) => string; roof: string; doors: [Face, number, number?][]; up?: [number, number, Face][]; post?: string; rooms: string[]; salt: number; open?: number }) => {
     const top = s.home({ at, base, floors, wall: o.wall, post: o.post ?? 'dark_oak_log', floor: 'spruce_planks', glass: 'yellow_stained_glass', open: o.open ?? 3, kind: 'spruce', doors: o.doors, lid: null, ...(o.up ? { up: o.up } : {}) });
@@ -125,5 +125,6 @@ export function drawHarvest(c: Canvas): void {
   s.grove(-76, -76, 76, 76, 9, 76, (x, k, z, r) => { const edge = Math.max(Math.abs(x), Math.abs(z)) > 56, wood = Math.hypot(x + 20, z + 50) < 18 || Math.hypot(x - 62, z - 54) < 16; if (!edge && !wood && r > 0.42) return; const q = Math.floor(dice(x, 8, z) * 4); if (r < 0.06) s.rock(x, k, z, 1.7, 'andesite'); else if (r < 0.1) s.heap(x, k, z, ['hay_block'], 3, 5); else s.tree(x, k, z, q === 3 ? 'oak' : 'poplar', 5 + Math.floor(dice(x, 9, z) * 4), 2.6 + dice(x, 10, z), autumn[q], q === 3 ? 0.75 : 1.15); }, 1);
   s.strew(0.34, 77, (_x, _k, _z, r) => (r < 0.42 ? 'short_grass' : r < 0.56 ? 'short_dry_grass' : r < 0.62 ? 'poppy' : r < 0.67 ? 'dandelion' : r < 0.7 ? 'sunflower' : r < 0.78 ? 'tall_grass' : r < 0.81 ? 'cornflower' : null));
   for (let z = -60; z <= 74; z += 1) { const x = Math.round(river(z)) + (dice(1, 2, z) < 0.5 ? -6 : 6), k = s.ground(x, z); if (dice(2, 3, z) < 0.3 && k >= 1 && k <= 2 && s.free(x, k + 1, z) && s.isFree(x, z)) s.box(x, k + 1, z, x, k + 2 + Math.floor(dice(3, 4, z) * 2), z, 'sugar_cane'); }
+  s.hide(84, 11);
   s.mend();
 }

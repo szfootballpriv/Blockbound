@@ -141,5 +141,6 @@ export function drawCrossroads(c: Canvas): void {
   s.grove(-76, -60, -22, 60, 7, 34, (x, k, z, r) => { if (kind(x, z) !== 'swamp') return; if (r < 0.35) s.tree(x, k, z, 'mangrove', 5, 3.1); else if (r < 0.6) s.dead(x, k, z, 5, 'dark_oak_log'); else if (r < 0.75) { const n = 5 + Math.floor(r * 3); s.box(x, k, z, x, k + n, z, 'mushroom_stem'); s.disc(x, k + n + 1, z, 3, 'red_mushroom_block'); s.disc(x, k + n, z, 3.4, 'red_mushroom_block', 2.5); } else if (r < 0.9) s.shrub(x, k, z, 'persistent_mangrove_leaves', 1); }, 1);
   for (let z = -60; z <= 60; z++) for (let x = -76; x < -20; x++) if (s.ground(x, z) < -1 && s.free(x, 0, z) && dice(x, 9, z) < 0.07) s.set(x, 0, z, 'lily_pad');
   s.strew(0.3, 41, (x, k, z, r) => { switch (kind(x, z)) { case 'snow': return r < 0.5 ? 'snow' : null; case 'desert': return r < 0.16 ? 'dead_bush' : r < 0.26 ? 'short_dry_grass' : null; case 'forest': return r < 0.6 ? 'short_grass' : r < 0.72 ? 'fern' : r < 0.77 ? 'poppy' : r < 0.82 ? 'dandelion' : r < 0.86 ? 'large_fern' : r < 0.9 ? 'oxeye_daisy' : null; default: return k < 0 ? null : r < 0.5 ? 'short_grass' : r < 0.58 ? 'blue_orchid' : r < 0.64 ? 'brown_mushroom' : r < 0.7 ? 'red_mushroom' : null; } });
+  s.hide(84, 1);
   s.mend();
 }

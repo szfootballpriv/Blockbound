@@ -62,6 +62,8 @@ export class Legs {
   short = false;
   /** What comes next. */
   get ahead(): Step | undefined { return this.path[this.at]; }
+  /** As near as one gets, where there is no way all the way. */
+  get nearest(): boolean { return !this.whole && this.path.length > 0 && this.at >= this.path.length - 1; }
 
   /** In the air, thrown by something else than its own legs: towards where that comes down. */
   fly(me: BotClient, to: { x: number; y: number; z: number }): void { this.flight = null; this.path = []; this.air(me, to); }
@@ -79,7 +81,7 @@ export class Legs {
     if (now - this.asked > 3) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
     this.asked = now;
     if (now - this.banAt > 300 && this.banned.size) { this.banned.clear(); this.tried.clear(); this.banAt = now; }
-    if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing)) { this.flight = null; return 'there'; }
+    if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing || (this.ground.swims && p.inWater))) { this.flight = null; return 'there'; }
     if (!p.onGround && !p.climbing && !(this.ground.swims && p.inWater)) {
       const t = this.flight ?? this.nextInAir(p), rung = this.path[this.at];
       if (!this.flight && rung?.kind === 'ladder') this.climb(me, rung);
@@ -119,7 +121,7 @@ export class Legs {
     // Past the place to jump from without having jumped, as there is ground beyond it too: back for a run at it, or that is no jump for it.
     else if (this.bounds && k >= 0 && moved <= 1.5 && this.at > 1 && k === this.at - 2 && this.path[this.at]?.how === 'jump') { k = this.at - 1; if (!this.again(me, this.path[k], this.path[this.at])) return 'going'; }
     // All but there: the last step is none of the way any more.
-    if (this.path.length === 1 && this.whole && k === 0 && moved <= 1.5) { this.steer(me, to.x, to.z, false); return 'going'; }
+    if (this.path.length === 1 && this.whole && k === 0 && moved <= 1.5) { this.steer(me, to.x, to.z, false); if (this.ground.swims && p.inWater && to.y > p.y + 0.02) i.jump = true; return 'going'; }
     if (!this.path.length || k < 0 || moved > 1.5 || (k >= this.path.length - 1 && now - this.planned > 8)) {
       if (now - this.planned < 4 && this.planned >= 0) { i.forward = 0; return 'going'; }
       const left = this.ground.left(me.server.tickCount), s = this.search;

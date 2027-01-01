@@ -212,10 +212,19 @@ export class Ground {
   private grid: { x: number; y: number; z: number; w: number; h: number; d: number; a: Uint8Array; id: Uint16Array } | null = null;
   /** Learn a part of the world by heart. */
   learn(x0: number, z0: number, x1: number, z1: number): void {
-    const y = this.low - 2, h = this.high + 5 - y, w = x1 - x0 + 1, d = z1 - z0 + 1, a = new Uint8Array(w * h * d), id = new Uint16Array(w * h * d);
-    this.grid = null; this.odds.clear();
-    for (let z = z0, i = 0; z <= z1; z++) for (let x = x0; x <= x1; x++) for (let k = 0; k < h; k++) a[i] = sortOf(id[i++] = this.world.getBlockOr(x, y + k, z, BEDROCK));
-    this.grid = { x: x0, y, z: z0, w, h, d, a, id };
+    this.grid = this.draft = null;
+    while (!this.learnSome(x0, z0, x1, z1, 999)) { /* all of it at once */ }
+  }
+  private draft: NonNullable<Ground['grid']> | null = null; private drawn = 0;
+  /** The same, so many rows at a time, for a large land that is there already. True: that was all of it. */
+  learnSome(x0: number, z0: number, x1: number, z1: number, rows: number): boolean {
+    const y = this.low - 2, h = this.high + 5 - y, w = x1 - x0 + 1, d = z1 - z0 + 1;
+    if (!this.draft) { this.draft = { x: x0, y, z: z0, w, h, d, a: new Uint8Array(w * h * d), id: new Uint16Array(w * h * d) }; this.drawn = 0; }
+    const { a, id } = this.draft, to = Math.min(d, this.drawn + rows);
+    for (let z = this.drawn, i = z * w * h; z < to; z++) for (let x = 0; x < w; x++) for (let k = 0; k < h; k++) a[i] = sortOf(id[i++] = this.world.getBlockOr(x0 + x, y + k, z0 + z, BEDROCK));
+    if ((this.drawn = to) < d) return false;
+    this.grid = this.draft; this.draft = null; this.odds.clear(); this.clear();
+    return true;
   }
   private sortAt(x: number, y: number, z: number): number {
     const g = this.grid;
@@ -345,14 +354,15 @@ export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: nu
   s.run(Infinity);
   return s.found();
 }
-interface Node { s: Step; g: number; up: Node | null; built: number; done?: boolean }
+/** `at`: the place itself, which remembers the ways on from it. */
+interface Node { s: Step; at: Spot; g: number; up: Node | null; built: number; done?: boolean }
 /** The same, a part of it at a time. */
 export class Search {
   private open = new Heap<Node>();
   private seen = new Map<number, Node>();
   private best: Node; private bestLeft: number; private count = 0;
   constructor(private g: Ground, readonly from: Spot, readonly to: { x: number; y: number; z: number }, private o: WayOptions, private near = 0.75) {
-    const start: Node = { s: { ...from, how: 'walk' }, g: 0, up: null, built: 0 };
+    const start: Node = { s: { ...from, how: 'walk' }, at: from, g: 0, up: null, built: 0 };
     this.seen.set(codeOf(from), start); this.best = start; this.bestLeft = this.guess(from);
     this.open.push(this.bestLeft, start);
   }
@@ -372,11 +382,11 @@ export class Search {
         if (o.avoid?.(t) || (banned && banned.has(wayKey(s, t)))) return;
         const k = codeOf(t), was = seen.get(k), c = n.g + cost;
         if (was && was.g <= c) return;
-        const m: Node = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, n: t.n, how }, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
+        const m: Node = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, n: t.n, how }, at: t, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
         if (was) was.done = true;
         seen.set(k, m); open.push(c + this.guess(t) * 1.15, m);
       };
-      const w = g.ways(s);
+      const w = g.ways(n.at);
       // (No jumps off the end of a bridge that is not there yet: there is no room for a run.)
       for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
       if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {

@@ -55,7 +55,7 @@ export interface Ring {
 }
 
 /** A crate that comes down from the sky, has landed, or has been opened. `since`, `lands`: ticks of the server. */
-export interface Drop { n: number; x: number; y: number; z: number; state: 'falling' | 'landed' | 'broken'; since: number; lands: number; high: number }
+export interface Drop { n: number; x: number; y: number; z: number; state: 'falling' | 'landed' | 'broken'; since: number; lands: number; high: number; by?: string }
 
 /** A wall on its way: see walls.ts for what the numbers mean. */
 export interface WallView { id: number; shape: number; side: 0 | 1 | 2 | 3; start: number; speed: number; colour: number }

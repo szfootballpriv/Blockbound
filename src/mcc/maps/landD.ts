@@ -90,6 +90,7 @@ export function drawFrostpeak(c: Canvas): void {
   // --- Woods ---------------------------------------------------------------------------------------------------------------
   s.grove(-77, -77, 77, 77, 6, 130, (x, k, z, r) => { const q = Math.hypot(x, z); if (q < 22 || (q < 44 && r > 0.5) || r > 0.86) return; if (r < 0.07) s.rock(x, k, z, 1.8, mix('stone', 2, 'snow_block', 1)); else s.pine(x, k, z, 5 + Math.floor(dice(x, 8, z) * 6), 'persistent_spruce_leaves', 'spruce_log', true); }, 1);
   s.strew(0.14, 131, (_x, _k, _z, r) => (r < 0.8 ? 'snow' : null));
+  s.hide(84, 31);
   s.mend();
 }
 
@@ -177,6 +178,7 @@ export function drawBonefield(c: Canvas): void {
   // --- The jungle ---------------------------------------------------------------------------------------------------------------------------------------
   s.grove(-77, -77, 77, 77, 6, 160, (x, q, z, r) => { if (cone(x, z) < 24) { if (r < 0.14) s.dead(x, q, z, 4, 'dark_oak_log'); else if (r < 0.3) s.rock(x, q, z, 1.7, 'blackstone'); return; } const d = Math.hypot(x, z + 4); if (d < 24 && r > 0.3) return; if (r < 0.34) s.tree(x, q, z, 'jungle', 6 + Math.floor(r * 15), 3); else if (r < 0.5) s.palm(x, q, z, 6 + Math.floor((r - 0.34) * 20), dice(x, 4, z) < 0.5 ? 1 : -1); else if (r < 0.74) s.shrub(x, q, z, 'persistent_jungle_leaves', 1); else if (r < 0.8) { const n = 9 + Math.floor(dice(x, 7, z) * 5); s.box(x, q, z, x + 1, q + n, z + 1, 'jungle_wood'); s.ball(x, q + n + 1, z, 5.2, (a, b, e) => (dice(a, b, e, 5) < 0.9 ? 'persistent_jungle_leaves' : null), 0.55); } else if (r < 0.88) s.rock(x, q, z, 1.9, 'mossy_cobblestone'); }, 1);
   s.strew(0.42, 161, (x, _q, z, r) => (cone(x, z) < 25 ? null : r < 0.5 ? 'short_grass' : r < 0.66 ? 'fern' : r < 0.78 ? 'large_fern' : r < 0.84 ? 'tall_grass' : r < 0.87 ? 'melon' : r < 0.9 ? 'blue_orchid' : null));
+  s.hide(84, 32);
   s.mend();
 }
 /** The sign over the door of the visitors' house: a skull in a ring. */

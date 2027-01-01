@@ -111,6 +111,7 @@ export function drawDowntown(c: Canvas): void {
   }
   s.grove(-77, -77, 77, 77, 6, 60, (x, k, z, r) => { if (Math.max(Math.abs(x), Math.abs(z)) < 62 && r > 0.3) return; if (r < 0.12) s.shrub(x, k, z, 'persistent_azalea_leaves', 1); else s.tree(x, k, z, r < 0.6 ? 'oak' : 'birch', 4 + Math.floor(r * 4), 2.5); }, 1);
   s.strew(0.2, 61, (_x, _k, _z, r) => (r < 0.6 ? 'short_grass' : r < 0.7 ? 'dandelion' : r < 0.78 ? 'poppy' : null));
+  s.hide(84, 21);
   s.mend();
 }
 void ease;

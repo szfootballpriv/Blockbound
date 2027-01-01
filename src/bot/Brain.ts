@@ -277,12 +277,13 @@ export class Brain implements Player {
 
   /** Eyes and ears on everyone of the other side, then: whom to fight. */
   private look(me: BotClient): void {
-    const now = me.ticks, foes = me.foes();
+    // (Where there are many others it gives its mind to those who are not far off.)
+    const now = me.ticks, all = me.foes(), q = me.physics, foes = all.length > 6 ? all.filter((r) => r.id === me.fighting || Math.hypot(r.x - q.x, r.z - q.z) < 52) : all;
     for (const r of foes) if (!this.minds.has(r.id)) this.minds.set(r.id, this.minds.size ? this.eyes() : this.senses);
     for (const { id, event } of this.pending) if (me.isFoe(id)) this.minds.get(id)?.noticed(now, event);
     this.pending = [];
     // (Making something of each look also counts how long shields and bows have been up.)
-    for (const r of foes) { const m = this.minds.get(r.id)!; m.look(me, r); if (foes.length > 1) m.belief(now); }
+    for (const r of foes) { const m = this.minds.get(r.id)!; m.look(me, r, foes.length > 3 && r.id !== me.fighting && Math.hypot(r.x - q.x, r.z - q.z) > 8 ? 4 : 1); if (foes.length > 1) m.belief(now); }
     if (!foes.length) this.senses.look(me, undefined);
     const r = foes.length > 1 ? this.choose(me, foes) : foes[0];
     if (!r) return;

@@ -82,7 +82,7 @@ export class Senses {
   noticed(tick: number, event: PlayerEvent): void { this.events.push({ tick, event }); }
 
   /** Is this rival in view from here? */
-  sees(me: BotClient, r: Rival): boolean {
+  sees(me: BotClient, r: Rival, every = 1): boolean {
     const ex = me.physics.x, ey = me.eyeY, ez = me.physics.z, h = poseHeight((r.flags & PLAYER_SNEAKING) !== 0);
     const dx = r.x - ex, dy = r.y + h / 2 - ey, dz = r.z - ez, d = Math.hypot(dx, dy, dz);
     if (d > 1.2) {
@@ -91,15 +91,20 @@ export class Senses {
     }
     // Someone invisible is given away only by what they wear and hold.
     if (r.look.invisible && d > 2 + 4 * r.look.armor.filter(Boolean).length + (r.look.main || r.look.off ? 3 : 0)) return false;
-    return canSeeBox(this.world, ex, ey, ez, r.x, r.y, r.z, PLAYER_WIDTH / 2, h);
+    // (Somebody it has nothing to do with just now: what is between them is looked at only now and then.)
+    if (every > 1 && me.ticks - this.clearAt < every) return this.clear;
+    this.clearAt = me.ticks;
+    return this.clear = canSeeBox(this.world, ex, ey, ez, r.x, r.y, r.z, PLAYER_WIDTH / 2, h, every > 1 && d > 16);
   }
 
+  private clear = false; private clearAt = -99;
+
   /** Take in this tick. */
-  look(me: BotClient, r: Rival | undefined): void {
+  look(me: BotClient, r: Rival | undefined, every = 1): void {
     const now = me.ticks;
     this.fresh.length = 0;
     if (r && !(r.flags & PLAYER_DEAD)) {
-      if (this.sees(me, r)) {
+      if (this.sees(me, r, every)) {
         this.looks++;
         this.seen.push({ tick: now, x: r.x, y: r.y, z: r.z, yaw: r.yaw, pitch: r.pitch, flags: r.flags, look: r.look, heard: false });
       } else {

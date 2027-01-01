@@ -35,8 +35,9 @@ export class SurvivalGames extends LastUp {
 
   private known = false;
   override get land(): Ground { const g = this.groundOf(this.floor[0], this.floor[1], 8, false); g.swims = true; g.harm = 6; g.pace = 900; return g; }
-  /** The land stays as it is: the bots know it by heart from the first moment of play, when it is there to the last block. */
-  private study(): void { if (this.known || !this.inIt.some((s) => s.bot)) return; this.known = true; const g = this.land; g.clear(); g.learn(this.ox - 80, this.oz - 80, this.ox + 79, this.oz + 79); }
+  /** The land stays as it is, and the bots know it by heart: they learn it bit by bit while the count is on. */
+  private study(rows: number): void { if (this.known || !this.inIt.some((s) => s.bot)) return; this.known = this.land.learnSome(this.ox - 80, this.oz - 80, this.ox + 79, this.oz + 79, rows); }
+  protected override onCount(): void { super.onCount(); this.study(2); }
   /** Nobody can be hurt by another yet. */
   get calm(): boolean { return this.phase === 'play' && this.played < GRACE; }
   override allied(a: string, b: string): boolean { return super.allied(a, b) || (this.calm && !!this.seat(a) && !!this.seat(b)); }
@@ -57,7 +58,7 @@ export class SurvivalGames extends LastUp {
   protected override onTick(): void {
     super.onTick();
     const t = this.played;
-    if (t === 1) this.study();
+    if (!this.known) this.study(999);
     if (t === 1) this.big('Grace period', 'Nobody can be hurt for 25 seconds');
     if (t === GRACE) this.big('Grace period over', 'You can be hurt now');
     if (t % CRATE_EVERY === 0 && t / CRATE_EVERY <= CRATES) this.send();
@@ -113,7 +114,7 @@ export class SurvivalGames extends LastUp {
   override broke(s: Seat, x: number, y: number, z: number): void {
     const d = this.crateAt(x, y, z);
     if (!d) return;
-    d.state = 'broken'; d.since = this.tick;
+    d.state = 'broken'; d.since = this.tick; d.by = s.id;
     this.split(this.inIt.filter((o) => o.team === s.team), SG_POINTS.crate, 'Airdrop');
     this.server.fxAt('levelUp', x + 0.5, y + 0.5, z + 0.5, 30);
     this.big(`${this.mode.size > 1 ? TEAMS[s.team].name : s.name} opened the airdrop`, `+${SG_POINTS.crate}`, s.team);

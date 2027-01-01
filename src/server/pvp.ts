@@ -90,13 +90,15 @@ export function shieldFaces(p: ServerPlayer, from: { x: number; z: number }): bo
   return -Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz >= -1e-9;
 }
 
+const MIDST = [[0, 0]] as const;
 /**
  * Can a point see any part of a box? Rays to its corners, edges and middle,
  * a little inside it, stopped by whatever has a collision box. The client
  * aims at one point of what it sees; this only has to refuse hits through walls.
+ * `slim`: only down its middle, for bots and what is far from them.
  */
-export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: number, y: number, z: number, half: number, height: number): boolean {
-  for (const fy of [0.75, 0.5, 0.97, 0.25, 0.03]) for (const [fx, fz] of [[0, 0], [-0.94, -0.94], [0.94, -0.94], [-0.94, 0.94], [0.94, 0.94]]) {
+export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: number, y: number, z: number, half: number, height: number, slim = false): boolean {
+  for (const fy of [0.75, 0.5, 0.97, 0.25, 0.03]) for (const [fx, fz] of slim ? MIDST : [[0, 0], [-0.94, -0.94], [0.94, -0.94], [-0.94, 0.94], [0.94, 0.94]]) {
     if (!clipBlocks(world, ex, ey, ez, x + fx * half - ex, y + fy * height - ey, z + fz * half - ez)) return true;
   }
   return false;

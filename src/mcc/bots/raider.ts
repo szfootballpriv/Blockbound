@@ -38,7 +38,7 @@ export class RaiderBrain implements Player {
   protected readonly ground: Ground;
   protected readonly seen = new Set<string>();
   protected thought = -99;
-  protected job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' | 'crate' | 'table' } | null = null;
+  protected job: { kind: 'chest'; chest: LootChest; at: Spot } | { kind: 'go'; at: { x: number; y: number; z: number }; why: 'hunt' | 'safe' | 'roam' | 'crate' | 'table' | 'away' } | null = null;
   protected since = 0;
   /** Cells it may build in on its way, for the bridge it has in mind. */
   protected span: Set<string> | null = null;
@@ -84,8 +84,10 @@ export class RaiderBrain implements Player {
       if (me.player.menu?.kind === 'chest' || me.ticks - this.since > 0) { this.open = { chest: c, next: me.ticks + 6, since: me.ticks }; this.job = null; }
       return;
     }
-    const to = j.kind === 'chest' ? { x: j.at.x + 0.5, y: j.at.h, z: j.at.z + 0.5 } : j.at, r = this.legs.go(me, to, this.ways(), j.kind === 'chest' ? 0.5 : 1.2);
+    const to = j.kind === 'chest' ? { x: j.at.x + 0.5, y: j.at.h, z: j.at.z + 0.5 } : j.at, r = this.legs.go(me, to, this.ways(), j.kind === 'chest' ? (this.waits > 4 ? 0.15 : 0.5) : 1.2);
     this.brink(me);
+    // (There, and the chest still not to be got at: right into the middle of the place, and then it is not for it.)
+    if (r === 'there' && j.kind === 'chest') { if (++this.waits > 30) { this.seen.add(keyOf(j.chest)); this.job = null; this.waits = 0; } } else if (j.kind !== 'chest') this.waits = 0;
     if (r === 'there' && j.kind === 'go') { this.job = null; this.thought = -99; this.arrived(me, j.why); }
     // No way on, several times from the same place: something else, and not that again for a while.
     if (r === 'stuck') {
@@ -96,7 +98,7 @@ export class RaiderBrain implements Player {
   }
   /** It has got to where it wanted to go. */
   protected arrived(_me: BotClient, _why: string): void { /* that was all */ }
-  protected fails = 0;
+  protected fails = 0; private waits = 0;
   protected failAt = { x: 0, z: 0 };
   protected shun = { x: 0, z: 0, till: 0 };
 
@@ -115,14 +117,14 @@ export class RaiderBrain implements Player {
     const p = me.physics, w = WITS[this.level];
     if (me.ticks < this.lookAgain && this.last) { const r = me.rivals.get(this.last.r.id); return r && me.isFoe(r.id) ? { r, d: Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z), sees: this.last.sees } : null; }
     this.lookAgain = me.ticks + 4;
-    let best: { r: Rival; d: number; sees: boolean } | null = null;
-    for (const r of me.foes()) {
-      const d = Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z);
-      if (d > w.sees || (best && best.d < d)) continue;
-      const sees = canSeeBox(this.match.server.world, p.x, me.eyeY, p.z, r.x, r.y, r.z, 0.3, 1.8);
-      if (sees || d < 7) best = { r, d, sees };
+    const l: { r: Rival; d: number }[] = [];
+    for (const r of me.foes()) { const d = Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z); if (d <= w.sees) l.push({ r, d }); }
+    if (l.length > 1) l.sort((a, b) => a.d - b.d);
+    for (const { r, d } of l) {
+      const sees = canSeeBox(this.match.server.world, p.x, me.eyeY, p.z, r.x, r.y, r.z, 0.3, 1.8, d > 14);
+      if (sees || d < 7) return this.last = { r, d, sees };
     }
-    return this.last = best;
+    return this.last = null;
   }
   protected last: { r: Rival; d: number; sees: boolean } | null = null;
   protected lookAgain = 0;
