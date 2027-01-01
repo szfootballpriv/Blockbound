@@ -148,8 +148,9 @@ describe('bots do what their side asks', () => {
     calm(60);
     const b = mates()[0];
     g.hub.heard('Mia', `${b.player.name.slice(6)} wait for me`);
-    calm(30, () => b.physics.onGround);
-    calm(10);
+    // (One that is just falling off comes back to the last checkpoint first, and one on ice slides on for a bit.)
+    calm(70);
+    calm(40, () => b.physics.onGround);
     const at = { x: b.player.x, z: b.player.z };
     calm(60);
     expect(Math.hypot(b.player.x - at.x, b.player.z - at.z)).toBeLessThan(1);

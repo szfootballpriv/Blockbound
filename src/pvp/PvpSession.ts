@@ -9,6 +9,7 @@ import { ARENAS, ARENA_NAMES, STARTS, startOf } from './arena';
 import { DEFAULT_LAYOUT, teamSizes, type BotLevel, type KitLayout, type MatchSetup } from './kit';
 import { Match, type MatchState } from './match';
 import { DRILL_NAMES, Training, drillSetup, type Drill, type DrillScore } from './training';
+import { MateTalk } from './mateTalk';
 import { ShieldDummy } from '../bot/ShieldDummy';
 
 export const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
@@ -49,6 +50,10 @@ export class PvpSession {
   readonly mates: BotClient[];
   readonly foes: BotClient[];
   readonly brains: Brain[] = [];
+  /** Talking with one's own side, where there is one. */
+  readonly talk: MateTalk | null;
+  /** Something a mate says. */
+  onTalk: ((from: string, text: string, asks: boolean) => void) | null = null;
   /** The match moved on (count, start, a round won, the end). */
   onChange: ((s: MatchState) => void) | null = null;
 
@@ -69,6 +74,8 @@ export class PvpSession {
     [this.mates, this.foes].forEach((bots, side) => { for (const b of bots) { b.mates = new Set(sides[side].filter((id) => id !== b.player.id)); b.partners = bots.filter((o) => o !== b); } });
     const layouts = { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) };
     this.match = drill ? new Training(server, setup, layouts, sides, drill.kind) : new Match(server, setup, layouts, sides);
+    const fighting = this.brains.slice(this.foes.length);
+    this.talk = this.mates.length && !drill ? new MateTalk(this.match, () => this.you, this.mates.map((client, i) => ({ client, brain: fighting[i] })), this.foes.map((b) => ({ id: b.player.id, name: b.player.name })), (from, text, asks) => this.onTalk?.(from, text, asks)) : null;
     this.match.watchers = new Set([you]);
     this.match.onChange = (s) => this.onChange?.(s);
     // Whose side somebody is on is written in the colour of their name.
@@ -91,6 +98,7 @@ export class PvpSession {
   private turn = 0;
   private tick(): void {
     this.match.tick();
+    this.talk?.tick();
     // Whoever acts first within a tick has a slight edge: take turns.
     const all = this.bots, n = all.length;
     for (let i = 0; i < n; i++) all[(i + this.turn) % n].tick();

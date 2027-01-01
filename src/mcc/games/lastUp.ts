@@ -92,7 +92,7 @@ export abstract class LastUp extends MccMatch {
     if (next) {
       const high = this.lidAt();
       this.ring = this.border(this.halfAt(), next.to, high, next.lid ?? high, next.over);
-      this.big('The border is closing in', next.to > 0 ? next.lid === undefined ? 'Get to the middle' : 'From the sides and from above' : 'It will not stop');
+      this.big('The border is closing in', next.to > 0 ? next.lid === undefined ? 'Get to the middle' : 'From the sides and from above' : 'It will not stop', undefined, 'alarm');
     }
     if (this.played % 20 === 10) for (const s of this.inIt) {
       const p = this.body(s);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mcc } from './mccRig';
 import { GAMES } from '../../src/mcc/games';
 import { CRATE_EVERY, CRATE_FALL, GRACE, HEART_EVERY, LAST_STAND, SG_POINTS, type SurvivalGames } from '../../src/mcc/games/survivalGames';
@@ -6,8 +6,10 @@ import { SG_LOOT, pull } from '../../src/mcc/loot';
 import { Ground, flood, type Spot } from '../../src/mcc/bots/ground';
 import { soon } from '../../src/mcc/games/index';
 import { canSeeBox } from '../../src/server/pvp';
-import { AIR, AIRDROP_CRATE, BLOCKS, ENCHANTING_TABLE } from '../../src/world/blocks';
+import { AIR, AIRDROP_CRATE, BLOCKS, ENCHANTING_TABLE, IS_OPAQUE } from '../../src/world/blocks';
 import { getItem } from '../../src/inventory/items';
+import { PLANS } from '../../src/mcc/maps';
+import { drawn } from '../../src/mcc/world';
 
 soon.clear();
 const MAPS = GAMES.survival_games.maps.map((m) => m.id);
@@ -230,5 +232,50 @@ describe('Survival Games', () => {
     const ends = a.view.match!.results!;
     expect(ends.length).toBe(8);
     expect(ends[0].score).toBeGreaterThan(ends[7].score);
+  });
+});
+
+describe('where crates come down', () => {
+  it('is open ground under open sky on every map', () => {
+    for (const p of PLANS.filter((q) => q.game === 'survival_games')) {
+      const c = drawn(p), spots = c.marks.drop;
+      expect(spots.length, p.id).toBeGreaterThanOrEqual(9);
+      for (const m of spots) {
+        const x = Math.floor(m.x), z = Math.floor(m.z);
+        expect(IS_OPAQUE[c.at(x, m.y - 1, z)], `${p.id} ${x},${m.y},${z}`).toBe(1);
+        for (let y = m.y; y < m.y + 60; y++) expect(c.at(x, y, z), `${p.id} ${x},${y},${z}`).toBe(AIR);
+      }
+      expect(new Set(spots.map((m) => `${m.x},${m.z}`)).size, p.id).toBe(spots.length);
+    }
+  });
+});
+
+describe('a host that cannot keep up', () => {
+  it('lets bots far from every person take longer steps, and goes back to all of them when it can', { timeout: 60_000 }, () => {
+    let clock = 1000, step = 50;
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const g = mcc({ wait: 0 }), a = g.join('a');
+      a.ask({ do: 'play', choice: g.choice({ game: 'survival_games', mode: 'squads', map: 'crossroads', rounds: 1 } as never) });
+      const run = (n: number) => { for (let i = 0; i < n; i++) { clock += step; g.run(1); } };
+      run(200);
+      expect(g.hub.resting).toBe(0);
+      step = 90;
+      run(200);
+      expect(g.hub.resting).toBe(5);
+      // Those near somebody still act every tick.
+      const m = g.match(), acted = new Map<string, number>(), bots = g.hub.botsOf(m);
+      for (const b of bots) { const was = b.tick.bind(b); b.tick = () => { acted.set(b.player.id, (acted.get(b.player.id) ?? 0) + 1); was(); }; }
+      g.run(120, () => m.phase === 'play');
+      acted.clear();
+      const near = (b: (typeof bots)[number]) => Math.max(Math.abs(b.player.x - a.p.x), Math.abs(b.player.z - a.p.z)), close = bots.filter((b) => near(b) < 30), far = bots.filter((b) => near(b) > 70);
+      run(30);
+      expect(close.length).toBeGreaterThan(0); expect(far.length).toBeGreaterThan(0);
+      for (const b of close) expect(acted.get(b.player.id)).toBe(30);
+      for (const b of far) expect(acted.get(b.player.id) ?? 0).toBeLessThanOrEqual(6);
+      step = 50;
+      run(1200);
+      expect(g.hub.resting).toBe(0);
+    } finally { spy.mockRestore(); }
   });
 });

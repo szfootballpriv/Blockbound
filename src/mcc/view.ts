@@ -38,6 +38,8 @@ export interface News {
   /** So many are left of those the other is up against. */
   left?: number;
   team?: TeamId;
+  /** How a big moment sounds: a warning, or something coming from the sky. */
+  tone?: 'alarm' | 'sky';
   place?: number; ticks?: number;
   /** Better than ever before. */
 }

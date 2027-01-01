@@ -27,7 +27,7 @@ const S = 20;
 /** So long an order holds unless something else is said. */
 const HOLDS: Record<Standing['do'], number> = { follow: 90 * S, stay: 60 * S, help: 25 * S, attack: 30 * S, back: 12 * S, middle: 40 * S, loot: 60 * S, crate: 70 * S, table: 50 * S, wool: 20 * S, left: 12 * S, right: 12 * S, heal: 10 * S, give: 30 * S, split: 40 * S };
 
-const YES: Record<Standing['do'], readonly string[]> = {
+export const YES: Record<Standing['do'], readonly string[]> = {
   follow: ['Right behind you.', 'Okay, I am with you.', 'Coming with you.', 'Lead the way.'],
   stay: ['Okay, I stay here.', 'Holding here.', 'I wait here.'],
   help: ['On my way!', 'Hold on, I am coming!', 'I have got your back.', 'Coming, stay near me.'],
@@ -44,9 +44,9 @@ const YES: Record<Standing['do'], readonly string[]> = {
   split: ['Okay, another way.', 'Splitting up.'],
 };
 const FREE = ['Okay, I do my own thing.', 'Alright, back to what I was doing.', 'Okay.'];
-const LOST = ['I did not get that. Try "follow me", "help", "attack red" or "stay here".', 'Sorry, what do you mean? You can say "what can you do?"', 'I did not understand. Say it in a few words, like "push" or "get back".'];
+export const LOST = ['I did not get that. Try "follow me", "help", "attack red" or "stay here".', 'Sorry, what do you mean? You can say "what can you do?"', 'I did not understand. Say it in a few words, like "push" or "get back".'];
 const OUT = ['I am out this round, sorry.', 'I am out. It is up to you!', 'Cannot, I am out.'];
-const SOCIAL: Record<Extract<TeamOrder, { do: 'social' }>['kind'], readonly string[]> = {
+export const SOCIAL: Record<Extract<TeamOrder, { do: 'social' }>['kind'], readonly string[]> = {
   hello: ['Hi!', 'Hey! Ready?', 'Hello!', 'Hey, let us win this.'], bye: ['Bye!', 'See you!'], thanks: ['Any time.', 'No problem.', 'Of course.'], praise: ['Thanks!', 'You too!', 'We are a good team.'], insult: ['I will do better.', 'Ouch. Okay, watch this.', 'Hey, we are on the same team!'],
   sorry: ['No worries.', 'It happens.', 'All good.'], joke: ['Why did the creeper cross the road? To get to the other ssssside.', 'I would tell you a skeleton joke, but you would not find it humerus.', 'What do you call a chicken in Battle Box? Out.'], laugh: ['Haha.', 'Ha!'], gg: ['GG!', 'Good game!'], love: ['Aw. Best team.', 'You are the best.'],
 };
@@ -241,12 +241,7 @@ export class SideTalk {
 
   // --- Answers --------------------------------------------------------------------------------
 
-  /** Where something is, as the one who asks sees it. */
-  private way(p: Body, q: { x: number; y: number; z: number }): string {
-    const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz), f = (-Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz) / (d || 1), r = (Math.cos(p.yaw) * dx - Math.sin(p.yaw) * dz) / (d || 1), up = q.y - p.y;
-    if (d < 4) return up > 4 ? 'right above you' : up < -4 ? 'right below you' : 'right next to you';
-    return `${Math.round(d)} blocks ${f > 0.75 ? 'in front of you' : f < -0.75 ? 'behind you' : r > 0 ? 'to your right' : 'to your left'}${up > 6 ? ', higher up' : up < -6 ? ', further down' : ''}`;
-  }
+  private way(p: Body, q: { x: number; y: number; z: number }): string { return wayTo(p, q); }
   /** Those of the others one of the bots can see, or hears, right now. */
   private sighted(): { r: Rival; s: Seat; by: Speaker }[] {
     const m = this.m, out = new Map<string, { r: Rival; s: Seat; by: Speaker }>();
@@ -415,6 +410,13 @@ export class SideTalk {
     if (same && m.played > 6 * S && Math.random() < 0.4) return make('apart', same, any(['not the same way as me! We have to split up.', 'split up, or the hunter gets both of us!']), { met: () => near(this.body(same.seat) ?? p, p) > 12, thanks: ['Good, like that.'], no: () => { m.standing.set(same.seat, { do: 'split', with: s.id, until: m.tick + 12 * S, round: m.round }); return 'Then I go.'; } }, 14 * S);
     return false;
   }
+}
+
+/** Where something is, as the one who asks sees it. */
+export function wayTo(p: { x: number; y: number; z: number; yaw: number }, q: { x: number; y: number; z: number }): string {
+  const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz), f = (-Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz) / (d || 1), r = (Math.cos(p.yaw) * dx - Math.sin(p.yaw) * dz) / (d || 1), up = q.y - p.y;
+  if (d < 4) return up > 4 ? 'right above you' : up < -4 ? 'right below you' : 'right next to you';
+  return `${Math.round(d)} blocks ${f > 0.75 ? 'in front of you' : f < -0.75 ? 'behind you' : r > 0 ? 'to your right' : 'to your left'}${up > 6 ? ', higher up' : up < -6 ? ', further down' : ''}`;
 }
 
 /** A splash potion that helps somebody. */

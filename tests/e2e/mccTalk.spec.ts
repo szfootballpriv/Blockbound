@@ -73,3 +73,35 @@ test('talking to one\'s team, bots too', async ({ page, isMobile }) => {
   await expect(page.locator('.chat')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('talking to one\'s mate in Bot PvP', async ({ page, isMobile }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page), press = (s: string) => (isMobile ? page.tap(s) : page.click(s));
+  await page.addInitScript(() => { if (!localStorage.getItem('blockbound.settings')) localStorage.setItem('blockbound.settings', JSON.stringify({ renderScale: 0.5, renderDistance: 3 })); });
+  await page.goto('/');
+  await press('[data-action=pvp]');
+  await page.waitForSelector('[data-screen=pvp-setup]');
+  const teams = page.locator('[data-key=teams] .val');
+  for (let i = 0; i < 12 && !/^2v2/.test((await teams.textContent()) ?? ''); i++) await press('[data-key=teams]');
+  await expect(teams).toHaveText(/^2v2/);
+  await press('[data-action=fight]');
+  await page.waitForFunction(() => window.__blockbound?.session?.match.state.phase === 'fight', undefined, { timeout: 60_000 });
+  // (The others stand still: this is about the talking.)
+  await page.evaluate(() => { for (const b of window.__blockbound!.session!.foes) b.tick = () => undefined; });
+  const log = page.getByTestId('chat-log');
+  if (isMobile) await page.tap('[data-btn=chat]'); else await page.keyboard.press('KeyT');
+  await expect(page.getByTestId('chat-quick')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('talk-pvp.png') });
+  await press('[data-say="Follow me"]');
+  await expect(page.getByTestId('chat-quick')).toBeHidden();
+  await expect(log).toContainText(/\[Team\] <[^>]+> Follow me/);
+  await expect(log).toContainText(/\[Team\] <Teammate> /);
+  await expect.poll(() => page.evaluate(() => { const B = window.__blockbound!, p = B.game!.physics, m = B.session!.mates[0].player; return Math.hypot(m.x - p.x, m.z - p.z); })).toBeLessThan(5);
+  // One's own match over while the chat is open: the results come, and nothing of the chat is left.
+  if (isMobile) await page.tap('[data-btn=chat]'); else await page.keyboard.press('KeyT');
+  await expect(page.locator('.chat-bar')).toBeVisible();
+  await page.evaluate(() => { const s = window.__blockbound!.session!; s.match.state.score[s.match.sides[0][0]] = s.setup.rounds - 1; for (const f of s.foes) window.__blockbound!.game!.server.damage(f.player, 1000, 'generic'); });
+  await page.waitForSelector('[data-screen=pvp-result]');
+  await expect(page.locator('.chat-bar')).toBeHidden();
+  expect(errors).toEqual([]);
+});

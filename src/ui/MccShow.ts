@@ -112,7 +112,7 @@ export class MccShow {
       case 'big': {
         const c = o.team ? TEAMS[o.team].css : '#ffffff';
         this.push(`<b style="color:${c}">${esc(o.text ?? '')}</b>${o.sub ? `<span>${this.coloured(o.sub, m)}</span>` : ''}`, c, now);
-        this.sound('block.note_block.bell', 0.5, 1);
+        if (o.tone === 'alarm') { this.sound('block.bell.use', 0.8, 0.8); this.sound('block.bell.use', 0.6, 0.8, 380); } else if (o.tone === 'sky') { this.sound('block.beacon.activate', 0.7, 1.2); this.sound('block.note_block.chime', 0.6, 1.5, 160); } else this.sound('block.note_block.bell', 0.5, 1);
         return;
       }
     }

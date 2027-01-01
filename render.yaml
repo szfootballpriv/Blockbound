@@ -29,4 +29,4 @@ services:
       - key: MCC_MATCHES
         value: "2"
       - key: MCC_BOTS
-        value: "8"
+        value: "32"

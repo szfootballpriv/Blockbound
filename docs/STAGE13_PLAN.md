@@ -55,7 +55,7 @@ Sources: [Battle Box](https://mcchampionship.com/pages/battle-box/) and its [Are
 | Parkour Tag | nothing found | 2 points every ten seconds, 60 shared for lasting the minute, 6 a tag and one less every ten seconds, 42 for all of them and 7 less every ten seconds, 120 for the first side through |
 | Parkour Warrior | nothing found | see below |
 
-Still different: **the border of Sky Battle** is square here and closes from the sides only; at MCC it is round and comes down from the top as well. It is to be changed together with Survival Games, which needs the same border.
+The border of Sky Battle was square and closed from the sides only; since Update 13.2 it is round and comes down from above as well, as at MCC. (Survival Games has a square one of its own, as theirs has.)
 And everywhere there are fewer players (the small free server), so Parkour Tag and Battle Box are the same two sides all match long instead of a tour against all others.
 
 ## Battle Box: bots that play as a side (27 Dec)
@@ -223,3 +223,35 @@ What one tick costs the server at worst went from 380 ms to about 30 ms: bots lo
 
 Found by the browser test on a phone: with more than one map in a match the next one sometimes never began. A block that had been broken far away on the last map was still to be put right when that land was no longer loaded, and the match waited for it for ever. It could happen in Parkour Warrior with several rounds as well (live since 13.1). Now everything is put right before the land is let go of (`tests/unit/mccRace.test.ts`).
 Tests: 32 unit tests, one over the net with a slow line, browser tests on a computer and a phone, and a computer and a phone in one race online.
+
+## Survival Games (Update 13.3, 1 Jan)
+
+From the [event rules](https://mcchampionship.com/pages/survival-games/), the [wiki](https://mcchampionship.fandom.com/wiki/Survival_Games) and what is written of [MCC 16](https://mcchampionship.wiki.gg/wiki/MC_Championship_16), [18](https://mcchampionship.wiki.gg/wiki/MC_Championship_18) and [25](https://mcchampionship.fandom.com/wiki/MC_Championship_25):
+
+| | Theirs | Ours |
+|---|---|---|
+| Form | one round, ten teams of four, the last team wins | one round, eight teams of four (also of two or alone): "up to 32 bots" was the user's word |
+| Beginning | nobody can be hurt for 25 seconds | the same |
+| Length | 11 minutes, then it is decided | the same |
+| Points | 65 a kill, 3 for each one outlived, 180 a crate for the team, and 650 down to 330 by place, shared by the team | the same, for eight places |
+| Airdrops | one every 90 seconds, five in all, a white beam, green once it has landed, red when it is open; 8 seconds to break | the same |
+| Tables | levels never run out | the same, two tables a map with lapis and books about |
+| Border | square, to the middle | the same |
+| Last stand | half a heart less every 3 seconds, down to one | the same |
+| Loot | no iron chestplates and no iron axes any more | the same |
+
+Five maps of our own, 160 by 160 blocks: Crossroads, Harvest, Downtown, Frostpeak and Bonefield (`landA.ts` to `landD.ts`); each has eighty chests and more, and every side has as good as the same number close by (checked).
+
+**32 bots on a small host.** With a tenth of a processor, 32 bots that all think every tick left 10 to 13 steps a second of the 20. Now the hub watches the clock: when it falls behind, bots far from every person take longer steps (up to five ticks out of six left out) until it keeps up again. Measured the same way: 16.5 in the first 18 seconds, then 19 to 20.
+
+## Talking to one's side (Update 13.3, 1 Jan)
+
+The user: "Make it so u can talk to your teammate even bots", "Also they can order too sometimes", "But not all teammates talking at once".
+
+- T, the speech bubble on a phone, or Right on a controller. In a match with sides what one writes goes to one's own side, and nobody else ever gets it; online it passes the same filter, mutes and limits as all chat.
+- `src/mcc/bots/teamTalk.ts` makes orders and questions of what is written (names, colours, short forms, typing errors); nothing is sent anywhere for it. `sideTalk.ts` answers, sets what each bot has been told (`MccMatch.standing`), and asks for things itself; the brains do it: follow, help, attack (somebody), get back, stay, middle, left, right, fill the wool, take a kit, hunt or not, split up, chests, crate, enchant, give, heal, wait in a race.
+- Bots know nothing more than before: where the others are is told only by a bot that sees them.
+- One of them speaks for all, with at least a second and a half between any two lines; every 16 to 30 seconds at most one of them asks for something, and yes or no is an answer. "Be quiet" stops that.
+- Buttons for the usual orders over the line, with Yes and No first when something has been asked.
+- The same with the mates in Bot PvP (`src/pvp/mateTalk.ts`).
+

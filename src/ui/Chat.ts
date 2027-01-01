@@ -135,7 +135,7 @@ export class Chat {
     const el = document.createElement('div');
     el.className = `line ${l.kind}`;
     const name = `<b class="${l.role ?? ''}" data-from="${esc(l.from ?? '')}">${esc(l.tag ?? '')}</b>`, text = esc(l.text);
-    if (l.kind === 'team') { el.innerHTML = `<i style="color:${l.team ? TEAMS[l.team].css : ''}">[Team]</i> &lt;${name}&gt; ${text}`; if (l.asks) el.classList.add('asks'); return el; }
+    if (l.kind === 'team') { el.innerHTML = `<i style="color:${l.team ? TEAMS[l.team].css : this.side?.css ?? ''}">[Team]</i> &lt;${name}&gt; ${text}`; if (l.asks) el.classList.add('asks'); return el; }
     el.innerHTML = l.kind === 'server' ? `&lt;${name}&gt; ${text}` : l.kind === 'party' ? `<i>[Party]</i> &lt;${name}&gt; ${text}` : l.kind === 'private' ? (l.mine ? `<i>To ${esc(l.to ?? '')}:</i> ${text}` : `<i>From ${name}:</i> ${text}`) : text;
     return el;
   }
@@ -227,7 +227,7 @@ export class Chat {
     this.scopeBtn.style.color = this.scope === 'team' ? this.side!.css : '';
     this.scopeBtn.classList.toggle('hidden', this.alone || this.input.value[0] === '/');
     this.scopeBtn.textContent = this.scope === 'team' ? 'Team' : this.scope === 'server' ? 'All' : this.scope === 'party' ? 'Party' : `To ${this.to}`;
-    this.input.placeholder = this.scope === 'team' ? 'Talk to your team: "follow me", "help", "attack red"...' : this.alone ? (this.actions.company?.() ? 'Talk to your bots, or write / for a command' : 'Write / for a command') : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
+    this.input.placeholder = this.scope === 'team' ? 'Talk to your team: "follow me", "help", "attack"...' : this.alone ? (this.actions.company?.() ? 'Talk to your bots, or write / for a command' : 'Write / for a command') : this.scope === 'server' ? 'Write to everyone here' : this.scope === 'party' ? 'Write to your party' : `Write to ${this.to}`;
   }
 
   /** Who is on (vanilla PlayerTabOverlay), while Tab is held. */

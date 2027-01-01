@@ -33,6 +33,7 @@ import { drawn } from '../mcc/world';
 import { PLANS } from '../mcc/maps';
 import { GAMES, TEAMS, type GameId, type MatchChoice, type TeamId } from '../mcc/games';
 import { QUICK } from '../mcc/quick';
+import { DUEL_QUICK } from '../pvp/mateTalk';
 import type { MccPort } from '../mcc/port';
 import { OnlineMcc, mccTouched } from '../net/mccPort';
 import type { MatchViewM, MccView } from '../mcc/view';
@@ -288,6 +289,7 @@ export class App {
       alone: (text) => { this.chat.addRich([{ s: `<${this.game?.playerName ?? 'Player'}> ${text}` }]); if (this.game?.crew?.names.length) this.game.crew.heard(text); },
       team: (text) => {
         const g = this.game, you = this.mcc?.view?.match?.you;
+        if (g && this.session?.talk) { this.chat.add({ id: 0, kind: 'team', tag: g.playerName, text, at: Date.now(), mine: true }); this.session.talk.heard(text); return; }
         if (!g || !you) return;
         if (g.link) { void this.online.say(text, 'team'); return; }
         this.chat.add({ id: 0, kind: 'team', tag: g.playerName, text, team: you.team, at: Date.now(), mine: true });
@@ -462,6 +464,12 @@ export class App {
       this.session = new PvpSession(game, setup, layout, drill);
       this.session.onChange = (s) => this.onMatch(s);
       this.matchHud.setVisible(true);
+      if (this.session.talk) {
+        this.chat.setVisible(true, true); this.touch.setChat(true);
+        this.chat.setTeam({ css: '#8fdcff', quick: DUEL_QUICK });
+        this.talkHint();
+        this.session.onTalk = (tag, text, asks) => { const line = { id: 0, kind: 'team' as const, tag, text, at: Date.now(), bot: true as const, ...(asks ? { asks: true as const } : {}) }; this.chat.add(line); this.lineSound(line); };
+      }
       this.session.start();
     });
   }
@@ -494,9 +502,17 @@ export class App {
     const alone = !this.game?.link;
     if (alone && !on && this.chat.open) this.chat.close();
     this.chat.setTeam(on ? { css: TEAMS[on].css, quick: QUICK[m!.game] } : null);
+    if (on) this.talkHint();
     if (alone) { this.chat.setVisible(!!on, true); this.touch.setChat(!!on); }
   }
   private talkTeam: TeamId | null = null;
+  /** Told once: how one talks to one's side, and that bots listen. */
+  private talkHint(): void {
+    if (this.hinted) return;
+    this.hinted = true;
+    this.hud.toast(`${this.touchMode ? 'Tap the speech bubble' : this.pad.active ? 'Press Right' : `Press ${keyName(keyOf(this.settings.keys, 'chat'))}`} to talk to your team. Bots listen, too.`, 5000);
+  }
+  private hinted = false;
   private leaveMcc(): void { this.mccTeam(null); this.hud.root.classList.remove('staged'); this.mcc = this.mccMenus.port = null; this.mccSeen = null; this.mccHud.setVisible(false); }
   /** The match whose results are still to be shown. */
   private mccSeen: MatchViewM | null = null;
@@ -534,6 +550,7 @@ export class App {
   private openMcc(show: () => void): void {
     const g = this.game;
     if (!g) return;
+    if (this.chat.open) this.chat.close();
     if (g.state === 'inventory') this.closeInventory();
     g.setState('paused');
     this.kbm.unlock();
@@ -568,7 +585,7 @@ export class App {
   private onMatch(s: MatchState): void {
     const g = this.game;
     // The bags are packed anew for each round.
-    if (s.phase === 'countdown' && g?.state === 'inventory') this.closeInventory();
+    if (s.phase === 'countdown' && g?.state === 'inventory' && this.inventoryScreen.isOpen) this.closeInventory();
     this.resultAt = s.phase === 'done' ? performance.now() + 2200 : 0;
   }
 
@@ -576,6 +593,7 @@ export class App {
     const g = this.game, m = this.session;
     if (!g || !m) return;
     this.resultAt = 0;
+    if (this.chat.open) this.chat.close();
     if (g.state === 'inventory') this.closeInventory();
     // A beaten player goes on lying there; a winner's world stops.
     if (g.state !== 'dead') g.setState('paused');
@@ -726,7 +744,7 @@ export class App {
 
   private openChat(to?: string, text = ''): void {
     const g = this.game;
-    if (!g || this.session || (this.mcc && !g.link && (!this.chat.teamed || text === '/')) || (g.state !== 'playing' && g.state !== 'paused')) return;
+    if (!g || ((this.session || (this.mcc && !g.link)) && (!this.chat.teamed || text === '/')) || (g.state !== 'playing' && g.state !== 'paused')) return;
     g.setState('inventory'); // the player stands still, and the world goes on
     this.kbm.unlock();
     this.touch.reset();
@@ -1104,6 +1122,7 @@ export class App {
     const g = this.game;
     if (!g) return;
     this.menus.loading(g.link ? 'Leaving the server...' : this.session ? 'Leaving the arena...' : this.mcc ? 'Leaving the minigames...' : 'Saving world...', 1);
+    this.chat.setTeam(null);
     this.chat.setVisible(false);
     this.touch.setChat(false);
     this.titles.clear();

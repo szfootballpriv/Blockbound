@@ -60,10 +60,10 @@ export class SurvivalGames extends LastUp {
     const t = this.played;
     if (!this.known) this.study(999);
     if (t === 1) this.big('Grace period', 'Nobody can be hurt for 25 seconds');
-    if (t === GRACE) this.big('Grace period over', 'You can be hurt now');
+    if (t === GRACE) this.big('Grace period over', 'You can be hurt now', undefined, 'alarm');
     if (t % CRATE_EVERY === 0 && t / CRATE_EVERY <= CRATES) this.send();
     for (const d of this.drops) this.fall(d);
-    if (t === LAST_STAND) this.big('Last stand', 'Everybody is losing hearts');
+    if (t === LAST_STAND) this.big('Last stand', 'Everybody is losing hearts', undefined, 'alarm');
     if (t % 20 === 0) for (const s of this.inIt) {
       const p = this.body(s);
       if (!p || !s.up) continue;
@@ -98,7 +98,7 @@ export class SurvivalGames extends LastUp {
     const half = this.halfAt(CRATE_FALL + 45 * 20), i = this.spots.findIndex((q) => this.outside(q.x, q.z, half - 3) === 0), [at] = this.spots.splice(i < 0 ? 0 : i, 1);
     if (!at || i < 0) return;
     this.drops.push({ n: this.drops.length + 1, x: Math.floor(at.x), y: at.y, z: Math.floor(at.z), state: 'falling', since: this.tick, lands: this.tick + CRATE_FALL, high: CRATE_HIGH });
-    this.big('Airdrop incoming', 'Look for the white beam');
+    this.big('Airdrop incoming', 'Look for the white beam', undefined, 'sky');
   }
   private fall(d: Drop): void {
     if (d.state === 'falling' && this.tick >= d.lands) {

@@ -626,7 +626,7 @@ export abstract class MccMatch {
   readonly standing = new Map<Seat, Standing>();
   orderOf(s: Seat): Standing | undefined { const o = this.standing.get(s); if (o && !o.done && (this.tick > o.until || o.round !== this.round)) { this.standing.delete(s); return undefined; } return o?.done ? undefined : o; }
   /** A moment that everybody should notice. */
-  big(text: string, sub = '', team?: TeamId): void { this.news({ what: 'big', text, ...(sub ? { sub } : {}), ...(team ? { team } : {}) }); }
+  big(text: string, sub = '', team?: TeamId, tone?: News['tone']): void { this.news({ what: 'big', text, ...(sub ? { sub } : {}), ...(team ? { team } : {}), ...(tone ? { tone } : {}) }); }
   /** Somebody is through, as the how-manieth. */
   protected through(s: Seat, place: number, ticks: number, pts: number): void { if (pts) this.gain(s, pts); this.news({ what: 'finish', who: this.who(s), place, ticks, ...(pts ? { pts } : {}) }); }
 

@@ -262,6 +262,15 @@ export class Site extends Plot {
     }
     const got = (x: number, h: number, z: number) => been[at(x, h, z)] === 1 && !climb(x, h, z);
     this.study(q, got);
+    // Crates come down where there is open sky over firm ground that one can walk to: a place built over since is moved to the nearest such.
+    const open = ([x, h, z]: readonly [number, number, number]) => { if (!got(x, h, z) || id(x, h, z) !== AIR || !IS_OPAQUE[id(x, h - 1, z)]) return false; for (let k = h + 1; k < 90; k++) if (id(x, k, z) !== AIR) return false; return true; };
+    for (const m of this.c.marks.drop ?? []) {
+      const was = [Math.floor(m.x), m.y - Y, Math.floor(m.z)] as const, off = (c: readonly [number, number, number]) => Math.hypot(c[0] - was[0], c[2] - was[2]) + Math.abs(c[1] - was[1]) * 0.7;
+      if (open(was)) continue;
+      let best: readonly [number, number, number] | null = null;
+      for (const c of q) if (off(c) < (best ? off(best) : 20) && open(c)) best = c;
+      if (best) Object.assign(m, { x: best[0] + 0.5, y: best[1] + Y, z: best[2] + 0.5 });
+    }
     const taken = [...marks('chest')], keep = [...marks('table'), ...marks('drop')], starts = marks('start');
     const along: typeof found = [], found: { x: number; h: number; z: number; face: Face; roofed: boolean; roll: number }[] = [];
     for (const [x, h, z] of q) {
