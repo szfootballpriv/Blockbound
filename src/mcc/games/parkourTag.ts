@@ -155,7 +155,11 @@ export class ParkourTag extends MccMatch {
     for (const s of this.inIt) if (!s.bot) if (this.isHunter(s)) this.sayTo(s, 'info', 'You hunt', `Tag every ${TEAMS[this.other(s.team)].name.toLowerCase()} runner`); else this.sayTo(s, 'info', 'Run!', `${this.against(s)[0]?.name ?? 'Nobody'} comes when the glass breaks`);
     this.host.changed();
   }
-  protected override onPlay(): void { this.openGates(); }
+  protected override onPlay(): void {
+    this.openGates();
+    // Whoever hunts is a little quicker, or nobody would ever be caught in a place this size (a person and a bot alike).
+    for (const s of this.inIt) if (this.isHunter(s)) this.body(s)?.stats.addEffect('speed', this.roundTicks + 20, 0);
+  }
 
   protected override gain(s: Seat, n: number): void { super.gain(s, n); this.gained.set(s.team, (this.gained.get(s.team) ?? 0) + n); }
   protected override killPoints(): number { return Math.max(1, TAG_POINTS.tag - Math.floor(this.played / TEN)); }

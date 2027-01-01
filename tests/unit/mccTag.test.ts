@@ -25,10 +25,12 @@ describe('Parkour Tag', () => {
       // Every runner stands where the hunter gets to, and nobody needs longer than a third of the round.
       for (const r of m.marks('run').filter((q) => q.of === of)) { const s = m.arena.under(r.x, r.y, r.z); expect(s, `${r.x},${r.z}`).toBeTruthy(); expect(far.has(s!)).toBe(true); }
       for (const o of far.spots) expect(m.arena.ways(o).edges.length, `${o.x - c.x},${o.h},${o.z - c.z}`).toBeGreaterThan(0);
-      expect(Math.max(...far.spots.map((o) => far.of(o)))).toBeLessThan(80);
+      // (Three ticks a step for a hunter, who is quicker.)
+      expect(Math.max(...far.spots.map((o) => far.of(o))) * 3.2).toBeLessThan(400);
       return places;
     });
-    expect(all[0].length).toBeGreaterThan(700);
+    // (The user, 27 Dec: "these maps are tiny". The first ones had 700 to 1100 places to stand.)
+    expect(all[0].length).toBeGreaterThan(4500);
     expect(all[0]).toEqual(all[1]);
   }, 60_000);
 
@@ -75,7 +77,8 @@ describe('Parkour Tag', () => {
         const p = m.body(s); if (!p || !s.up || !s.bot || m.isHunter(s)) continue;
         const [c] = m.marks('centre').filter((q) => q.of === m.arenaOf(s)), l = at.get(s);
         if (!l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 1.5) at.set(s, { x: p.x, y: p.y, z: p.z, since: m.played }); else { worst = Math.max(worst, m.played - l.since); if (m.played - l.since > 30) still++; }
-        ticks++; if (Math.abs(p.x - c.x) > 9 && Math.abs(p.z - c.z) > 9) corner++;
+        // (The outer third, both ways: of thirteen that was nine, of thirty it is twenty-one.)
+        ticks++; if (Math.abs(p.x - c.x) > 21 && Math.abs(p.z - c.z) > 21) corner++;
       }
       return m.closing || m.phase === 'done';
     });
@@ -119,6 +122,11 @@ describe('Parkour Tag', () => {
     g.run(200, () => m.phase === 'play');
     expect(g.world.getBlock(gate.x0, gate.y0, gate.z0)).toBe(0);
     expect(m.huntsLeft(seat)).toBe(1);
+    // Whoever hunts is a little quicker, for this round only; runners are not.
+    expect(a.p.stats.effects.get('speed')?.amplifier).toBe(0);
+    for (const r of m.inIt) if (!m.isHunter(r)) expect(m.body(r)!.stats.effects.has('speed')).toBe(false);
+    g.run(3000, () => m.round === 2);
+    expect(m.round).toBe(2); expect(m.inIt.every((r) => !m.body(r)!.stats.effects.has('speed'))).toBe(true);
   });
 
   it('one touch and a runner is out: points for it, for lasting, for having them all, and for being first', () => {

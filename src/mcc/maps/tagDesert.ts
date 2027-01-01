@@ -38,7 +38,7 @@ export function drawObelisks(c: Canvas): void {
     const way = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2]]; // round and round, one higher each time
     for (let i = 0; i < 11; i++) { const [a, b] = way[(i + (s > 0 ? 0 : 4)) % 8]; o.set(x + a, 2 + i, z + b * s, 'cut_sandstone'); }
     o.disc(x, 13, z, 3.3, (bx, _h, bz) => (Math.max(Math.abs(bx - x), Math.abs(bz - z)) < 2 ? null : 'smooth_sandstone'));
-    o.box(x + 2, 13, z - 2, x + 2, 13, z + 2, 'smooth_sandstone'); for (let i = 8; i < 11; i++) { const [a, b] = way[(i + (s > 0 ? 0 : 4)) % 8], [e, f] = i < 10 ? way[(i + 1 + (s > 0 ? 0 : 4)) % 8] : [a, b]; o.box(x + Math.min(a, e), 13, z + Math.min(b * s, f * s), x + Math.max(a, e), 15, z + Math.max(b * s, f * s), 'air'); }
+    o.box(x + 2, 13, z - 2, x + 2, 13, z + 2, 'smooth_sandstone'); for (let i = 7; i < 11; i++) { const [a, b] = way[(i + (s > 0 ? 0 : 4)) % 8], [e, f] = i < 10 ? way[(i + 1 + (s > 0 ? 0 : 4)) % 8] : [a, b]; o.box(x + Math.min(a, e), 13, z + Math.min(b * s, f * s), x + Math.max(a, e), 15, z + Math.max(b * s, f * s), 'air'); }
   }
   // --- The pyramid in the west, up its steps or right through it ------------------------------------------------
   const px = -22, pz = -1; void pz;

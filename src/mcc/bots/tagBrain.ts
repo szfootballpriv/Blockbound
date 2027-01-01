@@ -9,11 +9,11 @@ import { FEET } from './skill';
 
 /** How good a bot is at this: ticks behind what goes on, how often it thinks again, how far it reaches out, how well it chooses, how far off (in steps of the hunter) it takes to its heels, how often it goes along in jumps, and how far ahead of a runner it aims. */
 const WITS: Record<BotLevel, { late: number; think: number; reach: number; blunder: number; clicks: number; wary: number; bounds: number; lead: number }> = {
-  easy: { late: 9, think: 24, reach: 2.3, blunder: 7, clicks: 14, wary: 9, bounds: 0.25, lead: 0 }, normal: { late: 6, think: 15, reach: 2.6, blunder: 4, clicks: 10, wary: 13, bounds: 0.8, lead: 0.4 },
+  easy: { late: 9, think: 24, reach: 2.4, blunder: 8, clicks: 14, wary: 7, bounds: 0.25, lead: 0.4 }, normal: { late: 5, think: 12, reach: 2.7, blunder: 4.5, clicks: 10, wary: 11, bounds: 0.8, lead: 0.8 },
   hard: { late: 4, think: 10, reach: 2.8, blunder: 1.5, clicks: 8, wary: 15, bounds: 1, lead: 0.8 }, expert: { late: 2, think: 7, reach: 2.95, blunder: 0, clicks: 6, wary: 17, bounds: 1, lead: 1 },
 };
-/** One hears somebody run this close, seen or not. */
-const EARSHOT = 6;
+/** One hears somebody run this close, seen or not (Java's steps carry sixteen blocks). */
+const EARSHOT = 10;
 interface Known { x: number; y: number; z: number; tick: number }
 
 /**
@@ -119,8 +119,17 @@ export class TagBrain implements Player {
       const l = this.trail.get(this.target!), at = l?.length ? l[0] : k, end = l?.length ? l[l.length - 1] : k, run = end.tick - at.tick;
       let s = this.spotOf(at);
       const d = this.far?.of(s) ?? 0;
-      // Still some way off: to where they will be by then, if one gets there.
-      if (s && run > 1 && d > 5 && d < 60 && w.lead) { const t = Math.min(26, d * 1.6) * w.lead / run, ahead = this.spotOf({ x: at.x + (end.x - at.x) * t, y: at.y + 1.1, z: at.z + (end.z - at.z) * t }); if (ahead && this.far!.of(ahead) < d + 3) s = ahead; }
+      // Still some way off: to the first place on their way where one is before them.
+      if (s && run > 1 && d > 4 && d < 90) {
+        const vx = (end.x - at.x) / run, vz = (end.z - at.z) / run, was = me.ticks - k.tick;
+        if (Math.hypot(vx, vz) > 0.1) for (let t = 6; t <= 50 * w.lead; t += 4) {
+          const ahead = this.spotOf({ x: at.x + vx * t, y: at.y + 1.1, z: at.z + vz * t });
+          if (!ahead) continue;
+          const mine = this.far!.of(ahead); if (mine === Infinity) continue;
+          if (mine * 3.7 + was <= t || mine < d - 6) { s = ahead; break; }
+          if (mine < d) s = ahead;
+        }
+      }
       this.legs.go(me, s ? { x: s.x + 0.5, y: s.h, z: s.z + 0.5 } : k, this.o, 0.35);
     } else if (this.goal) this.legs.go(me, { x: this.goal.x + 0.5, y: this.goal.h, z: this.goal.z + 0.5 }, this.o, 1);
     // Whoever is within arm's reach is tagged, whoever that is.

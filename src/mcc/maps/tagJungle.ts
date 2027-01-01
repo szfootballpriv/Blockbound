@@ -84,7 +84,7 @@ export function drawCanopy(c: Canvas): void {
   for (const [x, z] of [[9, -12], [-10, 22]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) o.set(x + a, 3, z + b, x > 0 ? 'red_mushroom_block' : 'brown_mushroom_block');
   // Stones in the river, and green of all kinds.
   for (const [x, z, h] of [[6, 7, -2], [10, 2, -3], [-5, -4, -2], [-28, -4, -2], [26, 4, -2], [-17, -7, -3], [28, 8, -3]]) if (o.there(x, -3, z) === 0) { o.box(x, -4, z, x + 1, h, z + 1, 'mossy_cobblestone'); }
-  for (const [x, z] of [[12, -27], [-14, -28], [28, -12], [-28, 12], [-8, 27], [27, 22], [12, -5], [5, 26]]) { const h = g(x, z); if (h >= 0) o.ball(x, h + 1, z, 1.7, only('persistent_jungle_leaves', (bx, by, bz) => dice(bx, by, bz, 3) < 0.85)); }
+  for (const [x, z] of [[12, -27], [-14, -28], [28, -12], [-28, 12], [-8, 27], [27, 22], [12, -5], [5, 26]]) { const h = g(x, z); if (h >= 0) o.ball(x, h + 1, z, 1.7, only('persistent_jungle_leaves', (bx, by, bz) => (bx === x && bz === z) || dice(bx, by, bz, 3) < 0.85)); } // (never hollow in the middle)
   const plants: Paint[] = []; void plants;
   for (let z = -30; z <= 27; z++) for (let x = -30; x <= 30; x++) { const h = g(x, z); if (h > -4) o.scatter(x, z, x, z, h + 1, 7, ['short_grass', 'fern', 'short_grass', 'blue_orchid', 'fern']); }
   // --- The forest beyond -------------------------------------------------------------------------------------

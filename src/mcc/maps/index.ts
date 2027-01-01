@@ -2,7 +2,9 @@ import type { GameId } from '../games';
 import type { Canvas } from './Canvas';
 import { drawLobby } from './lobby';
 import { drawCrossfire, drawOvergrown } from './battleBox';
-import { drawHarbour, drawIceGarden, drawLanternStreet } from './parkourTag';
+import { drawIceGarden } from './tagPalace';
+import { drawHarbour } from './tagHarbour';
+import { drawLanternStreet } from './tagStreet';
 import { drawCanopy } from './tagJungle';
 import { drawObelisks } from './tagDesert';
 import { drawRooftops } from './tagTown';
@@ -33,10 +35,10 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'sunken', game: 'battle_box', kill: 50, chunks: 3, draw: drawSunken },
   { id: 'rooftops', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawRooftops },
   { id: 'canopy', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawCanopy },
-  { id: 'ice_garden', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawIceGarden },
+  { id: 'ice_garden', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawIceGarden },
   { id: 'obelisks', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawObelisks },
-  { id: 'harbour', game: 'parkour_tag', kill: 58, chunks: 3, draw: drawHarbour },
-  { id: 'lantern_street', game: 'parkour_tag', kill: 58, chunks: 3, hour: 13400, draw: drawLanternStreet },
+  { id: 'harbour', game: 'parkour_tag', kill: 52, chunks: 5, draw: drawHarbour },
+  { id: 'lantern_street', game: 'parkour_tag', kill: 52, chunks: 5, hour: 13000, draw: drawLanternStreet },
   { id: 'blossom', game: 'sky_battle', kill: 44, chunks: 5, draw: drawBlossom },
   { id: 'copperworks', game: 'sky_battle', kill: 44, chunks: 5, hour: 11200, draw: drawCopperworks },
   { id: 'frostfall', game: 'sky_battle', kill: 44, chunks: 5, draw: drawFrostfall },
