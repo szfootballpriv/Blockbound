@@ -107,7 +107,7 @@ Runners used to stop dead before some long jumps: they ran past the place to jum
 On all six maps together: 6 times caught like that in 11,400 seconds of running (before the change 31 times in 5,700 seconds on three of them).
 They may stand still where it is really safe (the user, 1 Jan): the hunter at least 38 steps away and ways on from there; that is 3 to 4% of the time, for 1 to 3.5 seconds, and they look at the hunter meanwhile.
 
-## Sky Battle (27 Dec, not open yet)
+## Sky Battle (open since Update 13.0, 1 Jan)
 
 From the [event rules](https://mcchampionship.com/pages/sky-battle/), the [wiki](https://mcchampionship.fandom.com/wiki/Sky_Battle) and [MCC Island](https://mccisland.wiki/Sky_Battle):
 
@@ -118,3 +118,20 @@ From the [event rules](https://mcchampionship.com/pages/sky-battle/), the [wiki]
 
 First measurements between bots (one round each): solo on normal 145 to 204 seconds on all six maps, 0 to 2 of 8 fall by themselves; squads on hard 127 to 227; solo on easy 189 to 227.
 Before the bridges were mended a solo round was over after 40 seconds, because the bots took a run-up on the last block of a bridge.
+
+### The six maps redrawn (Update 13.0, 1 Jan)
+
+All drawn by `src/mcc/maps/skyA.ts` and `skyB.ts` with the helpers of `skyKit.ts` (hilly hanging islands, walkable caves, flights of steps, streams over the edge, pagoda floors). Every map has eight home islands, a ring of two kinds of islands between, small stepping islands, and a great place in the middle with the best chest. Islands lie between about 72 and 88, so that there is a below and an above everywhere.
+
+| Map | Home | Between | Middle |
+| --- | --- | --- | --- |
+| Blossom | tea house on a hill, grotto, brook | needles with ledges, shrines of two floors, broken bridges | temple mountain with four stairs and tunnels, pagoda |
+| Copperworks | workshop with a yard on the roof | airships with hold and deck, stacked gears, pipes to walk through | clock tower with gallery, engine room below |
+| Frostfall | ridge, igloo, ice cave | arches of ice, woods with a tunnel | palace behind a crevasse, frozen hall below |
+| Castaway | hut on stilts over a lagoon, smugglers' cave | lighthouses, wrecked ships | volcano with two winding ways, the best chest in the crater |
+| Kingdom | farmhouse with cellar and loft, watchtower | windmills, a broken aqueduct | castle with moat, wall walks, towers, keep, dungeon |
+| Glowcap | house in a mushroom, a great one to climb, glowing cave | shelves of three hats, warped hills | the oldest mushroom: three hats, and a hall between its roots |
+
+`tests/unit/mccSky.test.ts` walks every map: the eight home islands alike, every chest to be got at from where one starts or arrives, and a way back from each (no pit to be caught in).
+
+Bots, measured with `tools/skyplay.tool.ts` (18 rounds, all six maps, normal): rounds of 155 to 228 seconds, 110 of 125 put out by somebody (not by a fall of their own or the border). Found on the way, and true for all three games: a rounding error that made the search for ways drop some that are there; time at a chest or in a fight counted as being stuck, which shut the next step for 15 seconds; letting go of a ladder to reach for a chest; bridging to ledges one only gets to from above.
