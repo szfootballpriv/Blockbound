@@ -193,7 +193,7 @@ export class HoleWall extends MccMatch {
     }
     const others = this.field.all, every = [...others, ...walls];
     // Never one against another from across, unless that is what they are for: nobody is to be caught between them.
-    if (trick !== 'sandwich') for (const a of walls) for (const b of every) if (a.id < b.id || others.includes(b)) if (this.clash(a, b)) return null;
+    for (const a of walls) for (const b of every) if (others.includes(b) || (a.id < b.id && trick !== 'sandwich')) if (this.clash(a, b)) return null;
     return { walls, enter, leave: Math.max(leave, ...walls.map((g) => stay(g)?.[1] ?? 0)), fair: chance(every, this.floorAt, this.tick, 14, this.level < 2 ? 5 : 4) };
   }
   /** Do two come at each other with somebody between them? */

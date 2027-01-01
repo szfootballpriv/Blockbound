@@ -112,9 +112,15 @@ export class GliderField {
    * with a shoulder in the frame of a hole one slips into it.
    */
   shove(b: Pushed, height: number, move: (b: Pushed, dx: number, dy: number, dz: number) => void): boolean {
-    const t = this.tick;
-    let any = false;
     if (Math.abs(b.x - this.x) > this.half + 2 && Math.abs(b.z - this.z) > this.half + 2) return false;
+    // (One may push them in front of another: then once more, until neither has them.)
+    const by = this.pushed(b, height, move);
+    if (by > 1) this.pushed(b, height, move);
+    return by > 0;
+  }
+  private pushed(b: Pushed, height: number, move: (b: Pushed, dx: number, dy: number, dz: number) => void): number {
+    const t = this.tick;
+    let any = 0;
     for (const g of this.all) {
       const d = placeAt(g, t), side = d === null ? null : sideAt(g, t);
       if (d === null || side === null) continue;
@@ -125,18 +131,18 @@ export class GliderField {
       if (!hit.length) continue;
       const top = Math.max(...hit.map((c) => c.maxY)), low = Math.min(...hit.map((c) => c.minY)), goes = d - before;
       // Over the edge of a sill, or under the edge of what is above.
-      if (top - b.y <= LIFT && !this.solid(g, t, b, top - b.y + 1e-3, height)) { move(b, 0, top - b.y + 1e-3, 0); if (b.vy < 0) b.vy = 0; any = true; continue; }
-      if (b.y + height - low <= DUCK && !b.onGround && !this.solid(g, t, b, low - b.y - height - 1e-3, height)) { move(b, 0, low - b.y - height - 1e-3, 0); if (b.vy > 0) b.vy = 0; any = true; continue; }
+      if (top - b.y <= LIFT && !this.solid(g, t, b, top - b.y + 1e-3, height)) { move(b, 0, top - b.y + 1e-3, 0); if (b.vy < 0) b.vy = 0; any++; continue; }
+      if (b.y + height - low <= DUCK && !b.onGround && !this.solid(g, t, b, low - b.y - height - 1e-3, height)) { move(b, 0, low - b.y - height - 1e-3, 0); if (b.vy > 0) b.vy = 0; any++; continue; }
       // Into the hole beside which one stands.
       const a = alongZ ? 'x' : 'z', lo = Math.max(...hit.map((c) => (alongZ ? c.maxX : c.maxZ))) - (b[a] - BODY), hi = b[a] + BODY - Math.min(...hit.map((c) => (alongZ ? c.minX : c.minZ)));
       const aside = lo <= EASE && lo <= hi ? lo + 1e-3 : hi <= EASE ? -hi - 1e-3 : 0;
-      if (aside) { const at = { ...b, [a]: b[a] + aside }; if (!this.solid(g, t, at, 0, height)) { if (alongZ) move(b, aside, 0, 0); else move(b, 0, 0, aside); any = true; continue; } }
+      if (aside) { const at = { ...b, [a]: b[a] + aside }; if (!this.solid(g, t, at, 0, height)) { if (alongZ) move(b, aside, 0, 0); else move(b, 0, 0, aside); any++; continue; } }
       // Ahead of it: it takes them along. Behind it: they are not to be drawn into it.
       const ahead = along() >= (goes < 0 ? d : before) ? 1 : -1, by = ahead > 0 ? d + THICK + BODY - along() : along() - (d - THICK - BODY), way = (ahead > 0 ? by : -by) * sign;
       if (by <= 0) continue;
       const much = Math.sign(way) * Math.min(Math.abs(way) + 1e-3, Math.max(0.5, Math.abs(goes) + 0.1));
       if (alongZ) { move(b, 0, 0, much); if (b.vz * much < 0) b.vz = 0; } else { move(b, much, 0, 0); if (b.vx * much < 0) b.vx = 0; }
-      any = true;
+      any++;
     }
     return any;
   }

@@ -98,7 +98,7 @@ export interface BlockSource {
   /** Blocks that pistons have on their way, which stop a body too. */
   readonly moving?: { readonly size: number; collide(box: Box, out: Box[]): void };
   /** Walls that glide through the world (see world/gliding.ts). */
-  readonly gliders?: { readonly size: number; collide(box: Box, out: Box[]): void };
+  readonly gliders?: { readonly size: number; off?: boolean; collide(box: Box, out: Box[]): void };
 }
 
 /** The border's four walls, as solid as blocks for whoever is not beyond them already. */
