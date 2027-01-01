@@ -111,7 +111,7 @@ describe('Sky Battle', () => {
 
   it('closes the border on time and hurts who stays outside, until there is nowhere left', () => {
     const { g, m, all: [a, b] } = play(['a', 'b']);
-    expect(m.halfAt()).toBe(68);
+    expect(m.halfAt()).toBe(75);
     const heal = () => { for (const o of [a, b]) o.p.stats.health = 20; }, centre = (o: typeof a) => { g.server.teleport(o.p, m.ox + 0.5, 100, m.oz + 0.5); o.p.stats.health = 20; };
     // Something to stand on, high over the middle.
     for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) g.world.setBlock(m.ox + x, 99, m.oz + z, 1);

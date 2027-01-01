@@ -53,7 +53,9 @@ test('Sky Battle for two over the net', async () => {
   await expect.poll(() => seat(b).up).toBe(false);
   const told = (p: WebPlayer) => p.page.evaluate(() => (window.__blockbound as any).mccHud.show.shown.map((o: any) => o.text as string).filter((t: string) => /knocked out/i.test(t)));
   await expect.poll(async () => (await told(a)).filter((t: string) => t.includes('Ben')).length).toBe(1);
-  await expect.poll(async () => (await told(b)).filter((t: string) => t.includes('Ben')).length).toBe(1);
+  // Who is put out themselves gets the great sign instead, and that once as well.
+  const signs = () => b.page.evaluate(() => (window.__blockbound as any).mccHud.show.shown.filter((o: any) => /^Eliminated/.test(o.text)).length as number);
+  await expect.poll(signs).toBe(1);
   await expect(b.page.getByTestId('mcc-watch')).toContainText('You are out');
   expect(seat(a).kills).toBe(1);
   await a.page.waitForTimeout(400);
