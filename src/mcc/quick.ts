@@ -8,5 +8,5 @@ export const QUICK: Readonly<Record<GameId, readonly string[]>> = {
   parkour_warrior: ['Wait for me', 'Go on!', 'Where are you?', 'Good luck!'],
   tgttos: ['Wait for me', 'Go on!', 'Where are you?', 'Good luck!'],
   survival_games: ['Follow me', 'Help!', 'Attack!', 'Get back!', 'Stay here', 'Go to the crate', 'Gear up', 'Give me food', 'Give me armor', 'Enchant', 'Where are they?'],
-  hole_in_the_wall: ['Good luck!'],
+  hole_in_the_wall: ['Where is the hole?', 'Come to me', 'Go to the middle', 'Stay here', 'How many are left?', 'Good luck!'],
 };

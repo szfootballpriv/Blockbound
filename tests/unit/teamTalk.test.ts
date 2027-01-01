@@ -5,6 +5,7 @@ import { hearTeam, type TeamOrder } from '../../src/mcc/bots/teamTalk';
 import { spare } from '../../src/mcc/bots/spare';
 import type { BattleBox } from '../../src/mcc/games/battleBox';
 import type { ParkourTag } from '../../src/mcc/games/parkourTag';
+import type { HoleWall } from '../../src/mcc/games/holeWall';
 import type { SurvivalGames } from '../../src/mcc/games/survivalGames';
 import { CRATE_EVERY } from '../../src/mcc/games/survivalGames';
 
@@ -158,6 +159,44 @@ describe('bots do what their side asks', () => {
     calm(100);
     expect(Math.hypot(b.player.x - at.x, b.player.z - at.z)).toBeGreaterThan(4);
     void a;
+  });
+});
+
+describe('Hole in the Wall: one\'s side', () => {
+  const wall = (rows: number[], from: number, side: 0 | 1 | 2 | 3 = 0) => ({ id: 9000 + from, side, rows, way: [from, -20, from + 160, 13], look: 0 });
+  /** Solid but for a door two high, `at` blocks across from the middle. */
+  const door = (at: number) => [0, 1, 2, 3, 4].map((y) => (y < 2 ? ((1 << 19) - 1) & ~(1 << at + 9) : (1 << 19) - 1));
+  it('comes along, goes to the middle, stays, and says where the hole is', { timeout: 60_000 }, () => {
+    const { g, a, m, mates, far, calm, quiet } = match({ game: 'hole_in_the_wall', mode: 'squads', map: 'coral_lagoon', rounds: 1, level: 'expert' }), w = m as HoleWall;
+    quiet();
+    g.run(700, () => m.phase === 'play');
+    const still = () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; }, run = (n: number) => calm(n, () => { still(); return false; });
+    run(300); // (what was on its way is past)
+    const put = (x: number, z: number) => g.server.teleport(a.p, w.field.x + x, w.field.y, w.field.z + z, 0), say = (t: string) => { const n = g.talk.length; g.hub.heard('Mia', t); run(80); return g.talk.slice(n).map(([, l]) => l.text); };
+    put(-4, 0);
+    expect(say('come to me')).toHaveLength(1);
+    run(120);
+    for (const b of mates().filter((q) => w.seat(q.player.id)!.up)) expect(far(b)).toBeLessThan(2.6);
+    expect(say('go to the middle')[0]).toMatch(/middle/i);
+    run(120);
+    for (const b of mates().filter((q) => w.seat(q.player.id)!.up)) expect(Math.hypot(b.player.x - w.field.x, b.player.z - w.field.z)).toBeLessThan(2.6);
+    expect(say('where is the hole?')[0]).toMatch(/No wall/);
+    // (They look north; east is to their right.)
+    still(); w.field.all = [wall(door(2), m.tick)]; put(-4, 0); g.run(20, () => { still(); return false; });
+    expect(say('where is the hole?')[0]).toMatch(/The hole is 6 blocks to your right/);
+    expect(say('attack!')[0]).toMatch(/walls/);
+  });
+  it('calls out the hole now and then, and warns of the edge that goes', { timeout: 60_000 }, () => {
+    const { g, a, m, calm } = match({ game: 'hole_in_the_wall', mode: 'squads', map: 'arcade', rounds: 1, level: 'expert' }), w = m as HoleWall, talk = () => (g.hub as unknown as { talkOf(m: unknown, t: string): { asked: string[] } }).talkOf(m, m.seat('Mia')!.team).asked;
+    g.run(700, () => m.phase === 'play');
+    for (let i = 0; i < 9 && !talk().includes('hole'); i++) { w.field.all = [wall(door(5), m.tick)]; g.server.teleport(a.p, w.field.x - 5, w.field.y, w.field.z, 0); calm(70, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; }); }
+    expect(talk()).toContain('hole');
+    w.field.all = []; g.server.teleport(a.p, w.field.x, w.field.y, w.field.z, 0);
+    calm(100, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; });
+    ((g.hub as unknown as { talkOf(m: unknown, t: string): { next: number } }).talkOf(m, m.seat('Mia')!.team)).next = 0;
+    (w as unknown as { played: number }).played = 30 * 20;
+    for (let i = 0; i < 70 && !talk().includes('edge'); i++) { g.server.teleport(a.p, w.field.x - 8, w.field.y, w.field.z, 0); calm(1, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; }); }
+    expect(talk()).toContain('edge');
   });
 });
 

@@ -2,14 +2,14 @@ import type { Player } from '../../bot/BotClient';
 import type { Inventory } from '../../inventory/Inventory';
 import type { ServerPlayer } from '../../server/GameServer';
 import { AIR } from '../../world/blocks';
-import { GliderField, type Glider, type Side } from '../../world/gliding';
+import { GO_X, GO_Z, GliderField, placeAt, rowsAt, sideAt, type Glider, type Side } from '../../world/gliding';
 import { id } from '../maps/Canvas';
 import { TEAMS, type TeamId } from '../games';
 import { MccMatch, dress, nth, type MatchHost, type Seat } from '../match';
 import type { MatchChoice } from '../games';
 import type { How, MatchViewM } from '../view';
 import { WallBrain } from '../bots/wallBrain';
-import { CELLS, EDGE, FLOOR, HALF, HARD, KINDS, TRICKS, cellOf, chance, holes, known, make, opposite, outlook, stay, type Kind, type Seen } from '../walls';
+import { CELLS, EDGE, FLOOR, HALF, HARD, KINDS, TRICKS, cellOf, chance, holes, known, make, opposite, outlook, passAt, stay, type Kind, type Seen } from '../walls';
 
 /** What MCC pays: for every wall one is still there after, for everybody else who falls, and by place. */
 export const HW_POINTS = { wall: 2, outlive: 2, place: [100, 70, 30] } as const;
@@ -252,6 +252,23 @@ export class HoleWall extends MccMatch {
   protected override extra(): Partial<MatchViewM> {
     const f = this.field;
     return this.phase === 'play' || this.phase === 'count' ? { walls: f.all as Glider[], walled: { x: f.x, y: f.y, z: f.z, half: HALF, level: this.level, of: HARD.length, kinds: this.kinds.map((k) => KINDS[k].name) } } : {};
+  }
+
+  /** The wall that gets to somebody next, as it goes now: from where, how far it is, and the place in it nearest to them where one gets through. */
+  coming(p: { x: number; z: number }): { side: Side; gap: number; at: { x: number; z: number; off: number; jump: boolean } | null } | null {
+    const f = this.field, now = this.tick;
+    let out: ReturnType<HoleWall['coming']> = null;
+    for (const g of f.all) {
+      const d = placeAt(g, now), side = d === null ? null : sideAt(g, now), before = placeAt(g, now - 3);
+      if (d === null || side === null || before === null || d <= before) continue;
+      const alongZ = side % 2 === 0, gap = (alongZ ? (p.z - f.z) * GO_Z[side] : (p.x - f.x) * GO_X[side]) - d, lat = alongZ ? p.x - f.x : p.z - f.z;
+      if (gap < 0.2 || (out && out.gap <= gap)) continue;
+      const rows = rowsAt(g, now);
+      let best: number | null = null;
+      for (let k = -FLOOR; k <= FLOOR; k++) if (passAt(rows, k + HALF) && (best === null || Math.abs(k - lat) < Math.abs(best - lat))) best = k;
+      out = { side, gap, at: best === null ? null : { x: alongZ ? f.x + best : p.x, z: alongZ ? p.z : f.z + best, off: Math.abs(best - lat), jump: passAt(rows, best + HALF) === 2 } };
+    }
+    return out;
   }
 
   // --- For the bots ---------------------------------------------------------------------------

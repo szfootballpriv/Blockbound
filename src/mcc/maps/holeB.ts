@@ -40,7 +40,7 @@ export function drawMoonTemple(c: Canvas): void {
   for (let i = 0; i < 40; i++) { const a = dice(i, 1, 2) * 6.283, r = 19 + dice(i, 2, 2) * 34, y = TOP + 16 + Math.floor(dice(i, 3, 2) * 26), x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r); if (c.at(x, y, z) || c.at(x, y + 1, z)) continue; c.set(x, y, z, 'shroomlight'); c.set(x, y + 1, z, i % 3 ? 'orange_wool' : 'red_wool'); }
   platform(c, {
     look: 8, stage: (x, z) => { const a = Math.abs(x), b = Math.abs(z), s = a + b, m = Math.min(a, b); return s > 12 ? null : s > 10 ? 1 : s > 8 && m > 1 ? 2 : m > 3 ? 3 : m > 2 ? 4 : 0; },
-    top: (x, _y, z) => { const a = Math.abs(x), b = Math.abs(z), m = Math.min(a, b); return a + b > 10 ? 'dark_oak_planks' : Math.max(a, b) === 8 ? 'red_concrete' : m === 2 ? 'dark_oak_planks' : m < 2 ? ((x + z) & 1 ? 'bamboo_mosaic' : 'bamboo_planks') : Math.hypot(a - 4, b - 4) < 1.2 ? 'pink_concrete' : 'birch_planks'; },
+    top: (x, _y, z) => { const a = Math.abs(x), b = Math.abs(z), m = Math.min(a, b); return m === 0 && Math.max(a, b) % 3 === 0 ? 'ochre_froglight' : a === 4 && b === 4 ? 'pearlescent_froglight' : a + b > 10 ? 'dark_oak_planks' : Math.max(a, b) === 8 ? 'red_concrete' : m === 2 ? 'dark_oak_planks' : m < 2 ? ((x + z) & 1 ? 'bamboo_mosaic' : 'bamboo_planks') : Math.hypot(a - 4, b - 4) < 1.2 ? 'pink_concrete' : 'birch_planks'; },
     under: 'dark_oak_planks',
   });
   seats(c, -19, TOP + 13, 19);
@@ -130,7 +130,7 @@ export function drawOrbit(c: Canvas): void {
   for (let i = 0; i < 300; i++) { const u = dice(i, 1, 5) * 6.283, v = dice(i, 2, 5) * 2 - 0.85, r = 62 + dice(i, 3, 5) * 8, h = Math.sqrt(Math.max(0, 1 - Math.min(1, v * v))), x = Math.round(Math.cos(u) * h * r), y = Math.round(TOP + v * 62), z = Math.round(Math.sin(u) * h * r); if (Math.max(Math.abs(x), Math.abs(z)) > 72 || Math.hypot(x, z) < 20) continue; c.add(x, y, z, i % 9 === 0 ? 'ochre_froglight' : i % 7 === 0 ? 'pearlescent_froglight' : 'sea_lantern'); }
   platform(c, {
     look: 6, stage: (x, z) => { const a = Math.abs(x), b = Math.abs(z), m = Math.min(a, b), r = Math.max(a, b); if (m > 5 && a + b > 13) return null; if (m < 2 || r > 5) return 0; return r <= 2 ? 1 : r <= 3 ? 2 : r <= 4 ? 3 : 4; },
-    top: (x, _y, z) => { const a = Math.abs(x), b = Math.abs(z), m = Math.min(a, b), r = Math.max(a, b); return r === 8 ? 'gray_concrete' : x === 0 && z === 0 ? 'sea_lantern' : m < 2 ? (m === 1 ? 'light_gray_concrete' : r % 2 ? 'yellow_concrete' : 'white_concrete') : r > 5 ? ((x + z) & 1 ? 'smooth_quartz' : 'white_concrete') : 'light_blue_concrete'; },
+    top: (x, _y, z) => { const a = Math.abs(x), b = Math.abs(z), m = Math.min(a, b), r = Math.max(a, b); return r === 8 ? 'gray_concrete' : m === 0 && r % 3 === 0 ? 'sea_lantern' : (r === 3 && m === 3) || (r === 7 && m === 4) ? 'pearlescent_froglight' : m < 2 ? (m === 1 ? 'light_gray_concrete' : r % 2 ? 'yellow_concrete' : 'white_concrete') : r > 5 ? ((x + z) & 1 ? 'smooth_quartz' : 'white_concrete') : 'light_blue_concrete'; },
     under: 'iron_block',
   });
   seats(c, 19, TOP + 14, 19);

@@ -76,8 +76,10 @@ export class WallBrain implements Player {
     } else {
       const good = (q: number) => (shut[n][q] ? -1 : last[n][q]), here = good(c), full = plan.steps - n;
       if (here >= full) {
-        // Nothing to fear where it is: over to where it likes to be, as long as that stays so.
-        if (now > this.home.until) { const r = Math.random() * 5.5, a = Math.random() * 6.3; this.home = { x: Math.round(Math.cos(a) * r), z: Math.round(Math.sin(a) * r), until: now + 50 + Math.random() * 90 }; }
+        // Nothing to fear where it is: over to where it likes to be (or was told to be), as long as that stays so.
+        const told = this.told();
+        if (told) this.home = { ...told, until: now + 20 };
+        else if (now > this.home.until) { const r = Math.random() * 5.5, a = Math.random() * 6.3; this.home = { x: Math.round(Math.cos(a) * r), z: Math.round(Math.sin(a) * r), until: now + 50 + Math.random() * 90 }; }
         let best = c, far = Math.hypot(cx - this.home.x, cz - this.home.z);
         for (const k of NEIGHBOURS) {
           const q = this.step(c, k);
@@ -114,6 +116,16 @@ export class WallBrain implements Player {
       const i = Math.round(lat(close.side)) + HALF, reach = close.v * 3.4 + 0.25;
       if (passAt(close.rows, i) === 2 && close.gap - 0.8 <= reach && close.gap > 0.5 && !(this.mind(close.g).miss && close.gap > 1)) { me.input.jump = true; this.jumped = now; }
     }
+  }
+  /** Where its side wants it. */
+  private told(): { x: number; z: number } | null {
+    const m = this.match, o = m.orderOf(this.seat);
+    if (!o) return null;
+    const f = m.field, with_ = m.seat(o.with), q = o.do === 'stay' ? o.at : o.do === 'middle' ? f : with_?.up ? m.body(with_) : undefined;
+    if (!q) return null;
+    // (Beside them, and not all in one place.)
+    const i = m.inIt.indexOf(this.seat), by = o.do === 'stay' ? [0, 0] : [[1, 0], [-1, 0], [0, 1], [0, -1]][i % 4], at = (v: number) => Math.max(-FLOOR, Math.min(FLOOR, Math.round(v)));
+    return { x: at(q.x - f.x + by[0]), z: at(q.z - f.z + by[1]) };
   }
   private step(c: number, k: number): number { const x = c % SPAN, q = c + k; return q < 0 || q >= CELLS || (k === 1 && x === SPAN - 1) || (k === -1 && x === 0) ? -1 : q; }
   /** Will it still be all right to have gone there a little later? */

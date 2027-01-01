@@ -58,7 +58,7 @@ export function drawArcade(c: Canvas): void {
   for (let i = 0; i < 46; i++) { const a = dice(i, 1, 1) * 6.283, r = 24 + dice(i, 2, 1) * 32, y = TOP + 20 + Math.floor(dice(i, 3, 1) * 30), x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r), p = [...body, ...lamp][Math.floor(dice(i, 4, 1) * 8)]; for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) c.add(x + dx, y + dy, z, p); }
   platform(c, {
     look: 0, stage: (x, z) => { const r = ring(x, z); return r >= 8 ? 1 : r >= 7 ? 2 : r >= 6 ? 3 : r >= 5 ? 4 : 0; },
-    top: (x, _y, z) => (ring(x, z) === 8 ? ((x + z) & 1 ? 'white_concrete' : 'pearlescent_froglight') : x === 0 && z === 0 ? 'sea_lantern' : ring(x, z) === 4 ? 'light_blue_concrete' : (Math.floor((x + 9) / 2) + Math.floor((z + 9) / 2)) % 2 ? 'purple_concrete' : 'blue_concrete'),
+    top: (x, _y, z) => (ring(x, z) === 8 ? ((x + z) & 1 ? 'white_concrete' : 'pearlescent_froglight') : (x === 0 && z === 0) || (Math.abs(x) % 4 === 2 && Math.abs(z) % 4 === 2) ? 'sea_lantern' : ring(x, z) === 4 ? 'light_blue_concrete' : (Math.floor((x + 9) / 2) + Math.floor((z + 9) / 2)) % 2 ? 'purple_concrete' : 'blue_concrete'),
     under: (x, _y, z) => (ring(x, z) === 8 ? 'magenta_concrete' : 'black_concrete'),
   });
   seats(c, 20, TOP + 15, 20);

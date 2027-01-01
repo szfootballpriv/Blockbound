@@ -5,10 +5,12 @@ import { canSeeBox } from '../../server/pvp';
 import type { ServerPlayer } from '../../server/GameServer';
 import { BOX_KIT_NAMES, TEAMS, type BoxKit, type TeamId } from '../games';
 import { BattleBox } from '../games/battleBox';
+import { HoleWall } from '../games/holeWall';
 import { LastUp } from '../games/lastUp';
 import { ParkourTag } from '../games/parkourTag';
 import { SurvivalGames } from '../games/survivalGames';
 import type { MccMatch, Seat, Standing } from '../match';
+import { cellOf } from '../walls';
 import { armorOf, bare, bladeOf, spare } from './spare';
 import { hearTeam, type Foe, type TeamOrder, type Want } from './teamTalk';
 
@@ -134,7 +136,7 @@ export class SideTalk {
     if (m.phase !== 'play' && m.phase !== 'count') { this.say(by, m.phase === 'over' || m.phase === 'done' ? 'This one is over.' : 'In a moment, it has not begun yet.'); return; }
     const can = to.filter((b) => b.seat.up && this.body(b.seat));
     if (!can.length) { this.say(by, any(OUT)); return; }
-    const last = m instanceof LastUp, sg = m instanceof SurvivalGames, box = m instanceof BattleBox, tag = m instanceof ParkourTag, race = !last && !box && !tag, me = this.body(from);
+    const last = m instanceof LastUp, sg = m instanceof SurvivalGames, box = m instanceof BattleBox, tag = m instanceof ParkourTag, wall = m instanceof HoleWall, race = !last && !box && !tag && !wall, me = this.body(from);
     const order = (l: readonly Speaker[], what: Standing['do'], more: Partial<Standing> | ((b: Speaker) => Partial<Standing>) = {}, words = YES[what]) => {
       if (!l.length) return;
       for (const b of l) m.standing.set(b.seat, { do: what, with: from.id, until: m.tick + HOLDS[what], round: m.phase === 'count' ? m.round : m.round, ...(typeof more === 'function' ? more(b) : more) });
@@ -149,6 +151,18 @@ export class SideTalk {
       // Everybody runs for themselves there; waiting for somebody is what one can do for them.
       if (o.do === 'stay' || o.do === 'follow' || o.do === 'come' || o.do === 'help') order(can, 'stay', (b) => ({ at: here(b), until: m.tick + 15 * S }), ['Okay, I wait for you.', 'I wait here, come on!', 'Waiting for you.']);
       else { for (const b of can) m.standing.delete(b.seat); no(o.do === 'back' ? 'Back? The finish is that way!' : any(['Running as fast as I can!', 'Go go go!', 'On it!'])); }
+      return;
+    }
+    if (wall) {
+      // Nobody can do more there than be somewhere: near somebody, in the middle, or where they are.
+      if (o.do === 'middle') order(can, 'middle');
+      else if (o.do === 'stay') order(can, 'stay', (b) => ({ at: here(b) }), ['Okay, I stay on this side.', 'I keep to this place, as far as the walls let me.']);
+      else if (o.do === 'follow' || o.do === 'come' || o.do === 'help' || o.do === 'heal') {
+        const l = can.filter((b) => b.seat !== about);
+        if (!about?.up || !them) no(mate === from.id ? 'You fell. I hold out for both of us!' : `${short(about ?? from)} fell.`);
+        else if (l.length) order(l, 'follow', { with: mate }, ['Coming to you.', 'Okay, I keep near you.', 'Right beside you.']);
+      } else if (o.do === 'left' || o.do === 'right') no('I go where the hole is!');
+      else no(any(['There is nobody to fight here. Watch the walls!', 'Only the walls matter here. Look for the hole!']));
       return;
     }
     switch (o.do) {
@@ -278,6 +292,11 @@ export class SideTalk {
         this.say(by, m.mode.teams > 2 ? `${us} of us, and ${them} others in ${sides} ${sides === 1 ? 'team' : 'teams'}.` : `${us} of us and ${them} of them.`); return;
       }
       case 'foes': {
+        if (m instanceof HoleWall) {
+          const p = me && from.up ? me : this.body(by.seat), c = p && m.coming(p);
+          this.say(by, !c ? 'No wall is coming at you right now.' : !c.at ? 'I see no hole in that one. Maybe it stops!' : c.at.off < 0.6 ? `The hole is right where you are.${c.at.jump ? ' Jump!' : ''}` : `The hole is ${wayTo({ x: p!.x, y: 0, z: p!.z, yaw: p!.yaw }, { x: c.at.x, y: 0, z: c.at.z }).replace('right next to you', 'just beside you')}${c.at.jump ? ', and you have to jump' : ''}.`);
+          return;
+        }
         const seen = this.sighted(), p = me ?? this.body(by.seat);
         if (!seen.length || !p) { this.say(by, any(['I cannot see anybody right now.', 'Nobody in sight.', 'No idea, I see nobody.'])); return; }
         seen.sort((a, b) => near(a.r, p) - near(b.r, p));
@@ -301,12 +320,13 @@ export class SideTalk {
   }
   private help(): string {
     const m = this.m;
-    return m instanceof BattleBox ? 'Say: push, back, follow me, help, fill the wool, go left, take healer, where are they?' : m instanceof ParkourTag ? 'Say: I hunt, you hunt, split up, follow me, stay, where is the hunter?'
+    return m instanceof HoleWall ? 'Say: come to me, go to the middle, stay there, where is the hole, how many are left?' : m instanceof BattleBox ? 'Say: push, back, follow me, help, fill the wool, go left, take healer, where are they?' : m instanceof ParkourTag ? 'Say: I hunt, you hunt, split up, follow me, stay, where is the hunter?'
       : m instanceof SurvivalGames ? 'Say: follow me, help, attack red, stay here, go to the crate, gear up, enchant, give me food, where are they?' : m instanceof LastUp ? 'Say: follow me, help, attack red, stay here, get back, gear up, give me blocks, where are they?' : 'Say: wait for me, or go on. I am running, too!';
   }
   private plan(): string {
     const m = this.m;
     if (m instanceof BattleBox) return m.phase === 'count' ? 'First from behind cover, then we push together.' : 'Stay near us. When we push, come along.';
+    if (m instanceof HoleWall) return 'Stay near the middle, and look for the hole as soon as a wall comes up.';
     if (m instanceof ParkourTag) return 'Keep moving, never into a corner, and not all the same way.';
     if (m instanceof LastUp) return m.played < 100 * S ? 'Search the chests near us first, then we go for the others together.' : 'Stay together and inside the border. We take on those who are alone.';
     return 'Just run. And do not look down.';
@@ -354,7 +374,8 @@ export class SideTalk {
     const set = (l: readonly Speaker[], what: Standing['do'], more: Partial<Standing> = {}) => { for (const q of l) m.standing.set(q.seat, { do: what, with: q.seat.id, until: now + HOLDS[what] * 0.6, round: m.round, ...more }); };
     if (m instanceof BattleBox) return this.askBox(m, s, p, bots, make, set);
     if (m instanceof ParkourTag) return this.askTag(m, s, p, bots, make);
-    if (!(m instanceof LastUp)) return m.phase === 'count' && m.round === 1 && make('luck', by, any(['good luck!', 'let us win this!', 'run, and do not look back!']), { until: now + 2 * S });
+    if (m instanceof HoleWall && m.phase === 'play') return this.askWall(m, p, by, make);
+    if (!(m instanceof LastUp)) return m.phase === 'count' && m.round === 1 && make('luck', by, any(m instanceof HoleWall ? ['good luck!', 'let us win this!', 'stay near the middle!'] : ['good luck!', 'let us win this!', 'run, and do not look back!']), { until: now + 2 * S });
     if (m.phase === 'count') return m.timer < 70 && make('start', by, any(['Search the chests first, then stay together.', 'Gear up fast, and do not wander off alone.', 'Stay near me at the start.']), { yes: () => 'Good.', no: () => 'Your choice. Be careful.' });
     if (m.phase !== 'play') return false;
     const inside = bots.find((q) => m.outside(this.body(q.seat)!.x, this.body(q.seat)!.z, m.halfAt(160)) === 0);
@@ -392,6 +413,14 @@ export class SideTalk {
     const calm = !seen.some((f) => near(f.r, mid) < 6);
     if (m.open && calm && near(p, mid) < 9 && m.holding(this.team) < 9 && m.played > 12 * S) { const had = m.holding(this.team); set(bots, 'help', { with: s.id, until: m.tick + 9 * S }); return make('wool', by, any(['fill the wool, we cover you!', 'quick, the wool! I watch them.']), { until: m.tick + 10 * S, met: () => m.holding(this.team) > had, thanks: ['Good, keep going!', 'Yes! More!'] }, 9 * S); }
     if (m.played > 3 * S && m.played < 9 * S && near(p, this.body(by.seat)!) < 14 && Math.random() < 0.3) { const k = Math.random() < 0.5 ? 'left' as const : 'right' as const; set([by], k, { until: m.tick + 12 * S }); return make('side', by, `come with me, we go ${k}!`, { met: () => m.played > 12 * S && near(p, this.body(by.seat) ?? p) < 6, thanks: ['Good, now together!'], no: () => { m.standing.delete(by.seat); return 'Okay, then not.'; }, yes: () => 'Good, stay close.' }, 12 * S); }
+    return false;
+  }
+
+  private askWall(m: HoleWall, p: Body, by: Speaker, make: (k: string, by: Speaker, t: string, w?: Partial<Wish>, pause?: number) => boolean): boolean {
+    // (What is about to go of the floor comes before everything else.)
+    const cell = cellOf(Math.round(p.x - m.field.x), Math.round(p.z - m.field.z)), c = m.coming(p);
+    if (m.floorAt(cell, m.tick) && !m.floorAt(cell, m.tick + 200)) return make('edge', by, any(['get off there, that part goes!', 'come over here, the floor there is about to go!']), { until: m.tick + 4 * S, met: () => m.floorAt(cellOf(Math.round(p.x - m.field.x), Math.round(p.z - m.field.z)), m.tick + 200), thanks: ['Good.', 'That was close.'] }, 5 * S);
+    if (c?.at && c.gap > 5 && c.gap < 13 && c.at.off > 2.5) return make('hole', by, `the hole is ${wayTo({ x: p.x, y: 0, z: p.z, yaw: p.yaw }, { x: c.at.x, y: 0, z: c.at.z }).replace('right next to you', 'just beside you')}!`, { until: m.tick + 2 * S }, 9 * S);
     return false;
   }
 

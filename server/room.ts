@@ -197,6 +197,7 @@ export class Room {
     server.difficultyLocked = false;
     const guard = new MoveGuard(world, () => server.tickCount, (p) => this.crowd(server, p));
     guard.backs = (p) => server.mobs.backsNear(p);
+    guard.gliders = world.gliders;
     guard.charge = (p) => server.chargeNear(p);
     guard.rockets = (p, late) => pushing(server, p, late);
     server.guard = guard;
