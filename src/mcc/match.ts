@@ -157,6 +157,8 @@ export abstract class MccMatch {
   /** They used what they hold (by the name of the item). True: that is all it does. */
   used?(s: Seat, item: string): boolean;
   /** They put a block down, or hatched something. */
+  /** They hit something alive that is no player. True: that was all there is to it. */
+  struckMob?(s: Seat, m: Mob): boolean;
   placed?(s: Seat, x: number, y: number, z: number, id: number): void;
   hatched?(s: Seat, m: Mob): void;
   /** Why they cannot be the hunter, or null. */
@@ -177,6 +179,14 @@ export abstract class MccMatch {
   hurts(_s: Seat): boolean { return this.phase === 'play'; }
   /** What was put there, and what the map has to be taken away (`loose`). */
   mayBreak(x: number, y: number, z: number): boolean { return this.inZone('loose', x, y, z) || this.wasPlaced(x, y, z); }
+  /** What TNT and the like may break, and whether that leaves anything lying there. */
+  mayBlast(x: number, y: number, z: number): boolean { return this.mayBreak(x, y, z); }
+  get spills(): boolean { return true; }
+  /** How much of a push gets to somebody, 0 to 1; `shoved`: somebody hit them. */
+  sway(_s: Seat): number { return 1; }
+  shoved?(s: Seat): void;
+  /** Hits push here, and no more: nobody goes down from them. */
+  get unhurt(): boolean { return false; }
   mayPlace(x: number, y: number, z: number): boolean { return this.inZone('build', x, y, z); }
   /** People walk through one another. */
   get ghosts(): boolean { return false; }
@@ -478,6 +488,8 @@ export abstract class MccMatch {
   }
 
   /** Everyone's part added up, best first. */
+  /** In which order the panel shows them. */
+  protected lined(): Seat[] { return this.sided ? this.inIt : this.standings(); }
   standings(): Seat[] { return [...this.inIt].sort((a, b) => this.rank(a, b)); }
   /** Points of a side. */
   sideScore(t: TeamId): number { return Math.max(0, ...this.inIt.filter((s) => s.team === t).map((s) => s.score)); }
@@ -592,7 +604,7 @@ export abstract class MccMatch {
   protected through(s: Seat, place: number, ticks: number, pts: number): void { if (pts) this.gain(s, pts); this.news({ what: 'finish', who: this.who(s), place, ticks, ...(pts ? { pts } : {}) }); }
 
   view(id: string): MatchViewM {
-    const you = this.seat(id), rows = (this.sided ? this.inIt : this.standings()).map((s): Row => {
+    const you = this.seat(id), rows = this.lined().map((s): Row => {
       const note = this.note(s);
       return { id: s.id, name: s.name, ...(s.bot ? { bot: true as const } : {}), team: s.team, score: s.score, kills: s.kills, up: s.up, ...(s.away !== null ? { away: true as const } : {}), ...(note ? { note } : {}) };
     });

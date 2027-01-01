@@ -1,6 +1,6 @@
 import type { Player } from '../../bot/BotClient';
 import type { Inventory } from '../../inventory/Inventory';
-import { blockByName } from '../../world/blocks';
+import { Beats } from '../beats';
 import { TEAMS, type TeamId } from '../games';
 import { MccMatch, dress, stack, type Seat } from '../match';
 import type { Mark, Zone } from '../maps/Canvas';
@@ -15,8 +15,6 @@ export const MAIN = 15, STAGES = 5;
 const ENDS = ['Easy', 'Medium', 'Hard'] as const;
 /** The last of the time: whoever falls now is done. */
 export const OVERTIME = 30 * 20;
-/** Blocks that come and go: one sort is there from 0 on, the other from half of it on, each for `on` ticks; `warn`: so long before they go one sees it. */
-export const BEAT = { every: 100, on: 66, warn: 16 } as const;
 const BACK = 'feather', LEAVE = 'paper';
 
 /** How far somebody has come. */
@@ -65,11 +63,11 @@ export class ParkourWarrior extends MccMatch {
 
   // --- Its places ------------------------------------------------------------------------------
 
-  private known: { map: string; checks: Mark[]; sides: Mark[]; ends: Mark[]; zones: Record<'check' | 'bonus' | 'end' | 'finish', Zone[]>; beats: (Zone & { ids: number[] })[] } | null = null;
+  private known: { map: string; checks: Mark[]; sides: Mark[]; ends: Mark[]; zones: Record<'check' | 'bonus' | 'end' | 'finish', Zone[]>; beats: Zone[] } | null = null;
   get places() {
     if (this.known?.map === this.map) return this.known;
     const by = (l: Mark[]) => l.sort((a, b) => a.of! - b.of!), z = (n: string) => this.zones(n).sort((a, b) => (a.of ?? 0) - (b.of ?? 0));
-    return (this.known = { map: this.map, checks: by(this.marks('check')), sides: by(this.marks('bonus')), ends: by(this.marks('end')), zones: { check: z('check'), bonus: z('bonus'), end: z('end'), finish: z('finish') }, beats: this.zones('beat').map((b) => ({ ...b, ids: [] })) });
+    return (this.known = { map: this.map, checks: by(this.marks('check')), sides: by(this.marks('bonus')), ends: by(this.marks('end')), zones: { check: z('check'), bonus: z('bonus'), end: z('end'), finish: z('finish') }, beats: this.zones('beat') });
   }
   /** Where somebody comes back to, and below what they have fallen. */
   home(r: Run): { mark: Mark; low: number } {
@@ -91,8 +89,7 @@ export class ParkourWarrior extends MccMatch {
   protected override onRound(): void {
     this.runs.clear(); this.through_ = []; this.gained = new Map(this.inIt.map((s) => [s, s.score]));
     this.land = null; this.known = null;
-    const w = this.server.world;
-    for (const b of this.places.beats) for (let z = b.z0; z <= b.z1; z++) for (let x = b.x0; x <= b.x1; x++) b.ids.push(w.getBlock(x, b.y0, z));
+    this.beats = new Beats(this.server.world, (x, y, z, id) => this.server.setQuietly(x, y, z, id), this.places.beats);
     void this.ground;
   }
   protected override onPlay(): void { this.openGates(); }
@@ -101,25 +98,16 @@ export class ParkourWarrior extends MccMatch {
 
   // --- Blocks that come and go ---------------------------------------------------------------------
 
+  private beats: Beats | null = null;
   /** Is a sort of them there so many ticks from now? For how many more? */
-  beatLeft(of: number, ahead = 0): number { const t = (this.played + ahead + (of ? BEAT.every / 2 : 0)) % BEAT.every; return t < BEAT.on ? BEAT.on - t : 0; }
-  private beat(): void {
-    const glass = this.glass ??= [blockByName('blockbound:orange_stained_glass')!.id, blockByName('blockbound:light_blue_stained_glass')!.id];
-    for (const b of this.places.beats) {
-      const of = b.of ?? 0, left = this.beatLeft(of);
-      if (left !== BEAT.on && left !== BEAT.warn && left !== 0) continue;
-      let i = 0;
-      for (let z = b.z0; z <= b.z1; z++) for (let x = b.x0; x <= b.x1; x++) { const want = left === 0 ? 0 : left <= BEAT.warn ? glass[of] : b.ids[i]; i++; if (this.server.world.getBlock(x, b.y0, z) !== want) this.server.setQuietly(x, b.y0, z, want); }
-    }
-  }
-  private glass: number[] | null = null;
-  beatAt(x: number, y: number, z: number): number { const b = this.places.beats.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1 && z >= q.z0 && z <= q.z1); return b ? b.of ?? 0 : -1; }
+  beatLeft(of: number, ahead = 0): number { return Beats.left(of, this.played + ahead); }
+  beatAt(x: number, y: number, z: number): number { return this.beats?.at(x, y, z) ?? -1; }
 
   // --- The run ------------------------------------------------------------------------------------------
 
   private static has(z: Zone | undefined, x: number, y: number, k: number): boolean { return !!z && x >= z.x0 && x < z.x1 + 1 && k >= z.z0 && k < z.z1 + 1 && y >= z.y0 - 0.1 && y < z.y1 + 1; }
   protected override onTick(): void {
-    this.beat();
+    this.beats?.tick(this.played);
     if (this.timer === OVERTIME) this.big('Overtime', 'Whoever falls now is done');
     const z = this.places.zones;
     for (const s of this.inIt) {

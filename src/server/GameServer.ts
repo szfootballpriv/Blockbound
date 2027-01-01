@@ -1506,7 +1506,7 @@ export class GameServer {
    */
   knock(p: ServerPlayer, ...pushes: { strength: number; x: number; z: number; lift?: number }[]): void {
     let vx = 0, vz = 0, vy = p.onGround ? GROUND_VY : p.airVy;
-    const firm = 1 - p.inventory.armor.reduce((n, s) => n + ((s && getItem(s.item)?.armor?.steady) || 0), 0);
+    const firm = (1 - p.inventory.armor.reduce((n, s) => n + ((s && getItem(s.item)?.armor?.steady) || 0), 0)) * (this.rules?.sway?.(p) ?? 1);
     for (const k of pushes) {
       if (k.lift) { vx += k.x * firm; vz += k.z * firm; vy += k.lift; continue; } // added as it is (Punch)
       const d = Math.hypot(k.x, k.z);
@@ -2719,6 +2719,7 @@ export class GameServer {
     const struck = m.dragon ? partStruck(this, p, m) : null, part = struck && 'part' in struck ? struck.part : undefined;
     const no = struck ? ('no' in struck ? struck.no : null) : this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
     if (no) { this.reject(p, 'attack', no); return false; }
+    if (this.rules?.struckMob?.(p, m)) return true;
     if (m.lifeless) {
       const b = this.blow(p, targetKind(m));
       this.mobs.hurt(m, b.damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });

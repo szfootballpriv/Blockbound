@@ -70,7 +70,7 @@ export function blastedCells(s: GameServer, b: { x: number; y: number; z: number
       x += dx; y += dy; z += dz;
     }
   }
-  return [...cells.values()].filter(([x, y, z]) => !FLUID_KIND[w.getBlock(x, y, z)] && (!s.rules || s.rules.mayBreak(x, y, z)));
+  return [...cells.values()].filter(([x, y, z]) => !FLUID_KIND[w.getBlock(x, y, z)] && (!s.rules || (s.rules.mayBlast ? s.rules.mayBlast(x, y, z) : s.rules.mayBreak(x, y, z))));
 }
 
 const NEARLY = 1 - 1e-6;
@@ -129,6 +129,7 @@ function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]):
     if (FIRE_AGE[id] >= 0) continue;
     // vanilla TntBlock.wasExploded: it goes off too, half a second to a second and a half later.
     if (id === B.TNT) { if (s.gamerules.get('tnt_explodes')) s.lightTnt(x, y, z, by && 'inventory' in by ? by.id : null, Math.floor(s.rand() * (TNT_FUSE / 4)) + TNT_FUSE / 8); continue; }
+    if (s.rules?.spills?.(x, y, z) === false) continue;
     for (const st of lootFor(loot, null, s.rand, true)) {
       // vanilla ExplosionDecay: of each item, one in as many as the blast is strong is left.
       let n = 0;

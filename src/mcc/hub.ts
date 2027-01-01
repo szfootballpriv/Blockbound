@@ -78,12 +78,16 @@ export class MccHub implements WorldRules {
   clicked(p: ServerPlayer, x: number, y: number, z: number): boolean { const a = this.seatOf(p.id); return !!a?.[0].clicked?.(a[1], x, y, z); }
   used(p: ServerPlayer, item: string): boolean { const a = this.seatOf(p.id); return !!a?.[0].used?.(a[1], item); }
   placed(p: ServerPlayer, x: number, y: number, z: number, id: number): void { const a = this.seatOf(p.id); if (a) a[0].placed?.(a[1], x, y, z, id); }
+  struckMob(p: ServerPlayer, m: Mob): boolean { const a = this.seatOf(p.id); return !!a?.[0].struckMob?.(a[1], m); }
   hatched(p: ServerPlayer, m: Mob): void { const a = this.seatOf(p.id); if (a) a[0].hatched?.(a[1], m); }
   mayBreak(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayBreak(x, y, z); }
+  mayBlast(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayBlast(x, y, z); }
+  spills(x: number, _y: number, z: number): boolean { return this.matchAt(x, z)?.spills ?? true; }
+  sway(p: ServerPlayer): number { const a = this.seatOf(p.id); return a ? a[0].sway(a[1]) : 1; }
   mayPlace(x: number, y: number, z: number): boolean { const m = this.matchAt(x, z); return !!m && m.phase === 'play' && m.mayPlace(x, y, z); }
   allied(a: string, b: string): boolean { const m = this.matchOf(a); return !m || m !== this.matchOf(b) || m.allied(a, b); }
-  spares(p: ServerPlayer): boolean { const a = this.seatOf(p.id); p.stats.health = 1; if (a && a[1].up) a[1].down ??= 'hurt'; return true; }
-  touched(p: ServerPlayer, by: string): void { const a = this.seatOf(p.id); if (a && by !== p.id && a[0].seat(by)) a[1].by = { id: by, tick: this.server.tickCount }; }
+  spares(p: ServerPlayer): boolean { const a = this.seatOf(p.id); if (a?.[0].unhurt) { p.stats.health = p.stats.maxHealth; return true; } p.stats.health = 1; if (a && a[1].up) a[1].down ??= 'hurt'; return true; }
+  touched(p: ServerPlayer, by: string): void { const a = this.seatOf(p.id); if (a && by !== p.id && a[0].seat(by)) { a[1].by = { id: by, tick: this.server.tickCount }; a[0].shoved?.(a[1]); } }
   struck(by: ServerPlayer, _dealt: number, at?: ServerPlayer): void { if (at) this.touched(at, by.id); }
   swung(by: ServerPlayer, at: ServerPlayer): void { const a = this.seatOf(by.id); if (a && a[1].up) a[0].hit?.(a[1], at.id); }
   died(p: ServerPlayer): void {

@@ -1,7 +1,7 @@
 import type { BotClient } from '../../bot/BotClient';
 import { tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
 import { AIR, SLIPPERINESS } from '../../world/blocks';
-import { findWay, wayKey, type Ground, type Spot, type Step, type WayOptions } from './ground';
+import { Search, codeOf, wayKey, type Ground, type Spot, type Step, type WayOptions } from './ground';
 
 export { Ground, codeOf, findWay, flood, wayKey, Far, type Spot, type WayOptions } from './ground';
 
@@ -18,6 +18,8 @@ export type Going = 'going' | 'there' | 'stuck';
 
 export class Legs {
   private path: Step[] = [];
+  /** A way still being looked for. */
+  private search: Search | null = null;
   private at = 0;
   private whole = false;
   private goal = { x: 0, y: 0, z: 0 };
@@ -51,7 +53,7 @@ export class Legs {
   /** `slips`: how often a jump goes wrong as it does for people, 0 to 1. */
   constructor(readonly ground: Ground, private slips = 0, private rand: () => number = Math.random) {}
 
-  reset(): void { this.path = []; this.flight = null; this.run = null; this.tries = 0; this.planned = -100; this.banned.clear(); this.tried.clear(); this.pause = 0; }
+  reset(): void { this.path = []; this.search = null; this.flight = null; this.run = null; this.tries = 0; this.planned = -100; this.banned.clear(); this.tried.clear(); this.pause = 0; }
   /** Where its way leads next, for whoever wants to know. */
   get next(): Spot | undefined { return this.path[this.at]; }
   get reachable(): boolean { return this.whole; }
@@ -61,6 +63,8 @@ export class Legs {
   /** What comes next. */
   get ahead(): Step | undefined { return this.path[this.at]; }
 
+  /** In the air, thrown by something else than its own legs: towards where that comes down. */
+  fly(me: BotClient, to: { x: number; y: number; z: number }): void { this.flight = null; this.path = []; this.air(me, to); }
   /** Press what it takes to get to a place. `near`: how close is close enough. */
   go(me: BotClient, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): Going {
     const r = this.move(me, to, o, near), how = this.path[this.at]?.how;
@@ -113,11 +117,17 @@ export class Legs {
     if (this.run && this.path[this.run.at] && moved <= 1.5) k = this.run.at - 1;
     // Past the place to jump from without having jumped, as there is ground beyond it too: back for a run at it, or that is no jump for it.
     else if (this.bounds && k >= 0 && moved <= 1.5 && this.at > 1 && k === this.at - 2 && this.path[this.at]?.how === 'jump') { k = this.at - 1; if (!this.again(me, this.path[k], this.path[this.at])) return 'going'; }
+    // All but there: the last step is none of the way any more.
+    if (this.path.length === 1 && this.whole && k === 0 && moved <= 1.5) { this.steer(me, to.x, to.z, false); return 'going'; }
     if (!this.path.length || k < 0 || moved > 1.5 || (k >= this.path.length - 1 && now - this.planned > 8)) {
       if (now - this.planned < 4 && this.planned >= 0) { i.forward = 0; return 'going'; }
-      const r = findWay(this.ground, here, to, { ...o, banned: this.banned }, near);
+      const left = this.ground.left(me.server.tickCount), s = this.search;
+      if (!s || codeOf(s.from) !== codeOf(here) || Math.hypot(to.x - s.to.x, to.z - s.to.z) + Math.abs(to.y - s.to.y) > 1.5) this.search = new Search(this.ground, here, { ...to }, { ...o, banned: this.banned }, near);
+      if (left <= 0 || !this.search!.run(left)) { i.forward = 0; return 'going'; }
+      const r = this.search!.found();
+      this.search = null;
       this.path = r.steps; this.whole = r.whole; this.goal = { ...to }; this.planned = now; this.plans++; this.run = null;
-      k = 0;
+      k = this.at = 0;
       if (this.path.length < 2) { return 'stuck'; }
     }
     this.at = Math.min(k + 1, this.path.length - 1);

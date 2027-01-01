@@ -5,7 +5,7 @@ import { itemIcon } from './icons';
 import { clock } from '../mcc/stats';
 import type { MatchViewM, MccView, Row } from '../mcc/view';
 import { esc } from './Menus';
-import { MccShow, nameOf } from './MccShow';
+import { MccShow, nameOf, nth } from './MccShow';
 import { mccImg } from './mccIcons';
 
 /**
@@ -69,12 +69,13 @@ export class MccHud {
     this.html(p.task, m.phase === 'done' ? '' : esc(m.task));
     this.sides(m, now);
     this.html(p.square, m.square ? `<div class="sq">${m.square.map((t) => `<i style="${t === 'none' ? '' : `background:${t === 'white' ? '#e9ecec' : TEAMS[t].css}`}"></i>`).join('')}</div>` : '');
-    this.html(p.run, m.run ? this.run(m) : '');
+    if (m.race) this.race(m, p.run); else this.html(p.run, m.run ? this.run(m) : '');
+    p.run.classList.toggle('race', !!m.race);
     this.html(p.kits, m.kits ? this.kits(m.map, m.kits, Math.ceil((m.left ?? 0) / 20)) : '');
     this.html(p.hunt, m.hunt ? this.hunt(m.hunt) : '');
     if (m.phase === 'done') this.html(p.rows, ''); else if (v !== this.drew || now < this.rollsUntil) { this.drew = v; this.html(p.rows, this.panel(m, now)); }
     this.html(p.results, m.phase === 'done' && m.results ? this.results(m) : '');
-    this.html(p.watch, m.phase !== 'done' && (!m.you || !m.you.up) ? `<b>${m.run?.done ? 'You are through' : m.you ? GAMES[m.game].counts === 'time' ? 'Your run is over' : 'You are out' : 'Watching'}</b> ${esc(this.help.next)}` : '');
+    this.html(p.watch, m.phase !== 'done' && (!m.you || !m.you.up) ? `<b>${m.run?.done || m.race?.done ? 'You are through' : m.you ? GAMES[m.game].counts === 'time' ? 'Your run is over' : 'You are out' : 'Watching'}</b> ${esc(this.help.next)}` : '');
     this.show.update(m, v.tick, this.me, now);
   }
 
@@ -144,9 +145,9 @@ export class MccHud {
     let body: string;
     if (m.teams) body = [...m.teams].sort((a, b) => b.points - a.points).map((t, i) => row(i + 1, TEAMS[t.id].css, `${mccImg('shield', TEAMS[t.id].css)}${TEAMS[t.id].name}`, t.points, t.id === my ? 'me' : '', `p${m.key}${t.id}`)).join('');
     else {
-      const most = low ? 4 : 8, all: (Row & { at: number })[] = m.rows.map((r, i) => ({ ...r, at: i + 1 })), mine = all.findIndex((r) => r.id === this.me), list = all.slice(0, most);
+      const through = new Set(m.race?.all.filter((o) => o.done).map((o) => o.id)), most = low ? 4 : 8, all: (Row & { at: number })[] = m.rows.map((r, i) => ({ ...r, at: i + 1 })), mine = all.findIndex((r) => r.id === this.me), list = all.slice(0, most);
       if (mine >= most) list[most - 1] = all[mine];
-      body = list.map((r) => row(r.at, TEAMS[r.team].css, nameOf(r.name), r.score, `${r.id === this.me ? 'me' : ''} ${r.up ? '' : 'gone'}`, `p${m.key}${r.id}`, r.away ? 'gone' : r.note)).join('');
+      body = list.map((r) => row(r.at, TEAMS[r.team].css, nameOf(r.name), r.score, `${r.id === this.me ? 'me' : ''} ${r.up || through.has(r.id) ? '' : 'gone'}`, `p${m.key}${r.id}`, r.away ? 'gone' : r.note)).join('');
     }
     const own = me && m.teams ? `<p class="sub">Your points</p>${row([...m.rows].sort((a, b) => b.score - a.score).findIndex((r) => r.id === me.id) + 1, TEAMS[me.team].css, nameOf(me.name), me.score, 'me', `p${m.key}${me.id}`)}` : '';
     return `${head}${low && m.teams ? '' : `<p class="sub">${m.teams ? 'Teams' : 'Players'}</p>`}${body}${own}${m.you && !low ? `<p class="kd">${GAMES[m.game].counts === 'time' ? `${mccImg('down')}${m.you.deaths} ${m.you.deaths === 1 ? 'fall' : 'falls'}` : `${mccImg('sword')}${m.you.kills}${mccImg('skull')}${m.you.deaths}`}</p>` : ''}`;
@@ -156,6 +157,17 @@ export class MccHud {
     const r = m.run!, bit = (i: number) => `<i class="${i < r.stage ? 'on' : i === r.stage ? 'now' : ''}"></i>`, bits = (from: number, n: number) => Array.from({ length: n }, (_, i) => bit(from + i)).join('');
     // Three obstacles to a stage, with the best medal of its side way; or simply one after the other.
     return `<b>${clock(r.ticks)}</b><div class="stages">${r.medals ? r.medals.map((k, i) => `<span class="st">${bits(i * 3, 3)}<u class="k${k}"></u></span>`).join('') : bits(0, r.stages)}</div>${this.show.best ? `<span>Best ${clock(this.show.best)}</span>` : ''}`;
+  }
+
+  /** The race: how long it has been, which place one is in, everybody on the way from the start to the chickens, and what is different this round. */
+  private race(m: MatchViewM, el: HTMLElement): void {
+    const r = m.race!, by = new Map(m.rows.map((o) => [o.id, o]));
+    this.html(el, `<b></b><em></em><div class="track">${r.all.map((o) => `<i class="${o.id === this.me ? 'me' : ''}" style="--c:${TEAMS[by.get(o.id)?.team ?? 'white'].css}"></i>`).join('')}${mccImg('hen')}</div>${r.mod ? `<span class="mod">${mccImg('bolt')}${esc(r.mod)}</span>` : ''}${r.light ? '<div class="lamps"><u></u><u></u><u></u></div>' : ''}`);
+    el.querySelector('b')!.textContent = clock(r.ticks);
+    el.querySelector('em')!.innerHTML = r.place ? `${nth(r.place)}<small> / ${r.of}</small>` : '';
+    el.querySelectorAll<HTMLElement>('.track i').forEach((d, i) => { const o = r.all[i]; d.style.left = `${o.far}%`; d.classList.toggle('done', !!o.done); d.classList.toggle('out', !!o.out); });
+    const lamps = el.querySelector<HTMLElement>('.lamps');
+    if (lamps) lamps.dataset.is = r.light;
   }
 
   private results(m: MatchViewM): string {

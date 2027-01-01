@@ -10,6 +10,8 @@ import { drawObelisks } from './tagDesert';
 import { drawRooftops } from './tagTown';
 import { drawBlossom, drawCopperworks, drawFrostfall } from './skyA';
 import { drawCastaway, drawGlowcap, drawKingdom } from './skyB';
+import { drawCliffs, drawGlacier, drawSiege, drawTreetops } from './raceA';
+import { drawRainbow, drawSevenWalls, drawSpan, drawWell } from './raceB';
 import { drawAscent, drawDepths, drawFunfair, drawPlayroom } from './wayCourses';
 import { drawIcecap, drawSakura, drawSunken } from './boxLow';
 
@@ -51,6 +53,14 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'depths', game: 'parkour_warrior', kill: 30, chunks: 5, draw: drawDepths },
   { id: 'playroom', game: 'parkour_warrior', kill: 30, chunks: 5, draw: drawPlayroom },
   { id: 'funfair', game: 'parkour_warrior', kill: 30, chunks: 5, hour: 12900, draw: drawFunfair },
+  { id: 'cliffs', game: 'tgttos', kill: 57, chunks: 5, hour: 9500, draw: drawCliffs },
+  { id: 'treetops', game: 'tgttos', kill: 52, chunks: 5, hour: 4200, draw: drawTreetops },
+  { id: 'glacier', game: 'tgttos', kill: 50, chunks: 5, draw: drawGlacier },
+  { id: 'siege', game: 'tgttos', kill: 50, chunks: 5, hour: 7500, draw: drawSiege },
+  { id: 'span', game: 'tgttos', kill: 42, chunks: 5, hour: 11600, draw: drawSpan },
+  { id: 'rainbow', game: 'tgttos', kill: 74, chunks: 5, hour: 6000, draw: drawRainbow },
+  { id: 'well', game: 'tgttos', kill: 34, chunks: 5, hour: 8000, draw: drawWell },
+  { id: 'walls', game: 'tgttos', kill: 52, chunks: 5, hour: 5000, draw: drawSevenWalls },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

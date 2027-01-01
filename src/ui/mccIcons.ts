@@ -13,6 +13,8 @@ const ART = {
   coin3: ['...oo...', '...oo...', '...ho...', '...yo...', '...yo...', '...yo...', '...oo...', '...oo...'],
   crown: ['y...y...y', 'yy.yyy.yy', 'yyyyyyyyy', 'yhyyryyhy', 'yyyyyyyyy', 'ooooooooo'],
   flag: ['s.wkwkwk.', 'skwkwkwk.', 's.wkwkwk.', 'skwkwkwk.', 's........', 's........', 's........', 's........'],
+  hen: ['...rr....', '..wwww...', '..wkww...', '.ooww.w..', '..rwwwwww', '..wwwwwww', '..wwwgww.', '...wwww..', '...o.o...'],
+  bolt: ['....yyy', '...yyy.', '..yyy..', '.yyyyyy', '...yyy.', '..yyo..', '.yyo...', 'yo.....'],
   spark: ['...y...', '...y...', '..yhy..', 'yyhwhyy', '..yhy..', '...y...', '...y...'],
 } as const;
 export type MccIcon = keyof typeof ART;

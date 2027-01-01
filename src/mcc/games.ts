@@ -89,11 +89,11 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   },
   tgttos: {
     id: 'tgttos', name: 'To Get to the Other Side', icon: 'chicken_spawn_egg',
-    about: 'Race to the other side, however you can.',
-    rules: ['Get to the platform on the other side before the others.', 'The earlier you are there, the more points you get.', 'You have wool to build with, and falling puts you back at the start.', 'Every round is on another map. Whoever is not there in time gets nothing.'],
-    modes: [{ id: 'race', name: 'Race', teams: 8, size: 1 }],
-    maps: [{ id: 'cliffs', name: 'Cliffs', about: 'Rock pillars over a deep gorge.' }, { id: 'treetops', name: 'Treetops', about: 'From crown to crown.' }, { id: 'glacier', name: 'Glacier', about: 'Slippery floes, one after the other.' }, { id: 'terraces', name: 'Terraces', about: 'Up a hill of ledges.' }, { id: 'broken_bridge', name: 'Broken Bridge', about: 'What is missing of it you have to build.' }],
-    rounds: 5, roundChoices: [1, 3, 5], counts: 'time',
+    about: 'Race to the other side, however you can, and hit a chicken.',
+    rules: ['Everybody starts at once. Get to the red barn on the other side and hit one of the chickens.', 'The first one through gets 120 points, and each one after that fewer. The first teams that are all through share 100, 75, 50 and 25 more.', 'You may hit others out of the way. Whoever falls is back at the start. Every map has several ways across.', 'On some maps you have wool that never runs out, and shears.', 'A round is 90 seconds, and each is on another map. Some have a modifier: Double Time, One Life, Red Light Green Light, Slapstick, Crumbling Blocks, Early Birds, Crack Shot or TNT Time.'],
+    modes: [{ id: 'race', name: 'Solo', teams: 8, size: 1 }, { id: 'duos', name: 'Duos', teams: 4, size: 2 }, { id: 'squads', name: 'Squads', teams: 2, size: 4 }],
+    maps: [{ id: 'cliffs', name: 'Red Gorge', about: 'Over a deep gorge: old rope bridges, needles of rock, or through the mine.' }, { id: 'treetops', name: 'Treetops', about: 'From house to house in a forest of giants. The bridges are gone: build your own.' }, { id: 'glacier', name: 'Cold Run', about: 'Down chutes of ice from the top of a mountain, and over the floes at its foot.' }, { id: 'siege', name: 'The Siege', about: 'Up the hill, over the moat and through a castle, with arrows coming the other way.' }, { id: 'span', name: 'The Broken Span', about: 'A great bridge that has come down in five places. Build over the gaps, or find a way beside it.' }, { id: 'rainbow', name: 'Rainbow Run', about: 'Above the clouds: a road of seven colours, and pads that throw you from cloud to cloud.' }, { id: 'well', name: 'The Well', about: 'The other side is down. Eight floors, each of another kind, and a hole in every one.' }, { id: 'walls', name: 'Seven Walls', about: 'Seven walls across an arena. Cut through, climb over, build up, and wait for the doors.' }],
+    rounds: 6, roundChoices: [1, 3, 6], counts: 'time',
   },
   survival_games: {
     id: 'survival_games', name: 'Survival Games', icon: 'bow',

@@ -36,13 +36,14 @@ export interface Edge { to: Spot; how: How; cost: number }
 interface Ways { edges: Edge[]; /** Sides with nothing to step on: there one could build. */ open: [number, number][] }
 const column = (x: number, z: number): number => x * 1048576 + z;
 
-/** What is known of a map that is always the same, seen from its middle; its other half is this one turned round. */
+/** What is known of a map that is always the same, seen from its middle; its other half is this one turned round (`turned`), or something else. */
 export class Chart {
   readonly columns = new Map<number, { h: number; kind: Spot['kind'] }[]>();
-  readonly ways = new Map<number, { x: number; z: number; h: number; kind: Spot['kind']; how: How; cost: number }[]>();
+  readonly ways = new Map<number, { to: { x: number; z: number; h: number; kind: Spot['kind']; how: How; cost: number }[]; open: [number, number][] }>();
   /** How much room there is round a place to run on from it: the more, the harder to be cornered there. */
   readonly rooms = new Map<number, number>();
   done = false;
+  constructor(readonly turned = true) {}
 }
 
 /** Where one can stand and how one gets on from there, column by column, remembered until something there changes. Shared by all bots of a match. */
@@ -54,9 +55,22 @@ export class Ground {
   /** `chart`: what all matches on the same map share, and where the middle of this one is. */
   constructor(readonly world: World, readonly low: number, readonly high: number, readonly drop = 6, readonly leaps = true, private chart: { of: Chart; x: number; z: number } | null = null) {}
 
+  /** So much looking for ways in one tick, for all bots together; the rest have their turn in the next. */
+  private asked = -1; private spent = 0;
+  /** How many places may be looked at in one tick. */
+  pace = 1500;
+  left(now: number): number { if (now !== this.asked) { this.asked = now; this.spent = 0; } return this.pace - this.spent; }
+  spend(n: number): void { this.spent += n; }
+
   /** How many places it has numbers for. */
   get size(): number { return this.numbers.size; }
+  /** Columns where something has changed, and those with ways that may lead there: the chart of the map is right about them no longer. */
+  private other = new Set<number>(); private near = new Set<number>();
+  private side(z: number): 1 | -1 { const c = this.chart!; return !c.of.turned || z > c.z ? 1 : -1; }
   forget(x: number, z: number): void {
+    const g = this.grid;
+    if (g && x >= g.x && z >= g.z && x < g.x + g.w && z < g.z + g.d) for (let k = 0, i = ((z - g.z) * g.w + x - g.x) * g.h; k < g.h; k++, i++) { g.a[i] = sortOf(g.id[i] = this.world.getBlockOr(x, g.y + k, z, BEDROCK)); this.odds.delete(i); }
+    if (this.chart) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) { const k = column(x + dx, z + dz); this.near.add(k); if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) this.other.add(k); }
     for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
       if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) this.columns.delete(column(x + dx, z + dz));
       else for (const s of this.columns.get(column(x + dx, z + dz)) ?? []) s.ways = s.near = null;
@@ -69,31 +83,32 @@ export class Ground {
   ways(s: Spot): Ways {
     if (s.ways) return s.ways;
     const c = this.chart;
-    if (!c) return (s.ways = this.all(s));
-    const side = s.z > c.z ? 1 : -1, k = codeOf({ x: (s.x - c.x) * side, z: (s.z - c.z) * side, h: s.h, kind: s.kind });
+    if (!c || this.near.size && this.near.has(column(s.x, s.z))) return (s.ways = this.all(s));
+    const side = this.side(s.z), k = codeOf({ x: (s.x - c.x) * side, z: (s.z - c.z) * side, h: s.h, kind: s.kind });
     let l = c.of.ways.get(k);
-    if (!l) { const w = this.all(s); c.of.ways.set(k, w.edges.map((e) => ({ x: (e.to.x - c.x) * side, z: (e.to.z - c.z) * side, h: e.to.h, kind: e.to.kind, how: e.how, cost: e.cost }))); return (s.ways = w); }
+    if (!l) { const w = this.all(s); c.of.ways.set(k, { to: w.edges.map((e) => ({ x: (e.to.x - c.x) * side, z: (e.to.z - c.z) * side, h: e.to.h, kind: e.to.kind, how: e.how, cost: e.cost })), open: w.open.map(([x, z]) => [x * side, z * side]) }); return (s.ways = w); }
     const edges: Edge[] = [];
-    for (const e of l) { const to = this.spots(e.x * side + c.x, e.z * side + c.z).find((t) => t.kind === e.kind && t.h === e.h); if (to) edges.push({ to, how: e.how, cost: e.cost }); }
-    return (s.ways = { edges, open: [] });
+    for (const e of l.to) { const to = this.spots(e.x * side + c.x, e.z * side + c.z).find((t) => t.kind === e.kind && t.h === e.h); if (to) edges.push({ to, how: e.how, cost: e.cost }); }
+    return (s.ways = { edges, open: l.open.map(([x, z]) => [x * side, z * side]) });
   }
-  private warming: Spot[] | null = null;
+  private warming: Spot[] | null = null; private next = 0;
   private warmedAll: Spot[] = [];
   private warmed: Uint8Array = new Uint8Array(0);
   /** Look over everything one gets to from these places, for so many milliseconds. True: that was all of it. */
-  warm(from: () => (Spot | null)[], ms: number): boolean {
+  warm(from: () => (Spot | null)[], ms: number, rooms = true): boolean {
     if (this.chart?.of.done) return true;
     const end = performance.now() + ms, see = (s: Spot) => { if (s.n >= this.warmed.length) { const w = new Uint8Array(Math.max(4096, s.n * 2)); w.set(this.warmed); this.warmed = w; } if (!this.warmed[s.n]) { this.warmed[s.n] = 1; this.warming!.push(s); } };
     if (!this.warming) { this.warming = []; for (const s of from()) if (s) see(s); }
     const all = this.warmedAll;
-    while (this.warming.length) { const s = this.warming.pop()!; all.push(s); for (const e of this.ways(s).edges) see(e.to); if (performance.now() > end) return false; }
-    while (all.length) { const s = all.pop()!; if (s.kind === 'floor') this.room(s); if (performance.now() > end) return false; }
+    // (Those close to where they begin first: that is where everybody will be.)
+    while (this.next < this.warming.length) { const s = this.warming[this.next++]; all.push(s); for (const e of this.ways(s).edges) see(e.to); if (performance.now() > end) return false; }
+    while (rooms && all.length) { const s = all.pop()!; if (s.kind === 'floor') this.room(s); if (performance.now() > end) return false; }
     if (this.chart) this.chart.of.done = true;
     return true;
   }
   /** Places within a few steps, 0 to 1: little in corners and where there is no way on, a lot where ways cross. */
   room(s: Spot): number {
-    const c = this.chart, side = c && s.z <= c.z ? -1 : 1, k = c ? codeOf({ x: (s.x - c.x) * side, z: (s.z - c.z) * side, h: s.h, kind: s.kind }) : 0;
+    const c = this.chart, side = c ? this.side(s.z) : 1, k = c ? codeOf({ x: (s.x - c.x) * side, z: (s.z - c.z) * side, h: s.h, kind: s.kind }) : 0;
     let r = c?.of.rooms.get(k);
     if (r === undefined) { r = Math.min(1, flood(this, s, 7, 6).size / 130); c?.of.rooms.set(k, r); }
     return r;
@@ -101,11 +116,11 @@ export class Ground {
   /** Every step, hop, drop and climb from a place, without the jumps. */
   private steady(s: Spot): Ways { return s.near ??= this.look(s); }
   /** How far it is to the places close by, for the last one asked about: a slate that is wiped by counting on. */
-  private slate = new Float32Array(4096); private wiped = new Uint32Array(4096); private turn = 0;
-  private reached(s: Spot): number { return s.n < this.slate.length && this.wiped[s.n] === this.turn ? this.slate[s.n] : Infinity; }
+  private slate = new Float32Array(4096); private wiped = new Uint32Array(4096); private wipe = 0;
+  private reached(s: Spot): number { return s.n < this.slate.length && this.wiped[s.n] === this.wipe ? this.slate[s.n] : Infinity; }
   private around(s: Spot, most: number): void {
-    if (this.numbers.size + 2048 > this.slate.length) { this.slate = new Float32Array(this.numbers.size * 2 + 4096); this.wiped = new Uint32Array(this.slate.length); this.turn = 0; }
-    const t = ++this.turn, bins: Spot[][] = [[s]];
+    if (this.numbers.size + 2048 > this.slate.length) { this.slate = new Float32Array(this.numbers.size * 2 + 4096); this.wiped = new Uint32Array(this.slate.length); this.wipe = 0; }
+    const t = ++this.wipe, bins: Spot[][] = [[s]];
     this.slate[s.n] = 0; this.wiped[s.n] = t;
     for (let b = 0; b < bins.length; b++) { const bin = bins[b]; if (bin) for (let i = 0; i < bin.length; i++) {
       const at = bin[i], d = this.slate[at.n];
@@ -192,7 +207,7 @@ export class Ground {
     if (g) { const i = x - g.x, j = y - g.y, k = z - g.z; if (i >= 0 && j >= 0 && k >= 0 && i < g.w && j < g.h && k < g.d) return g.a[(k * g.w + i) * g.h + j]; }
     return sortOf(this.world.getBlockOr(x, y, z, BEDROCK));
   }
-  private block(x: number, y: number, z: number): number {
+  block(x: number, y: number, z: number): number {
     const g = this.grid;
     if (g) { const i = x - g.x, j = y - g.y, k = z - g.z; if (i >= 0 && j >= 0 && k >= 0 && i < g.w && j < g.h && k < g.d) return g.id[(k * g.w + i) * g.h + j]; }
     return this.world.getBlock(x, y, z);
@@ -234,7 +249,7 @@ export class Ground {
     const k = column(x, z);
     let l = this.columns.get(k);
     if (l) return l;
-    const c = this.chart, side = c && z <= c.z ? -1 : 1, ck = c ? column((x - c.x) * side, (z - c.z) * side) : 0, known = c?.of.columns.get(ck);
+    const c = this.chart && !(this.other.size && this.other.has(k)) ? this.chart : null, side = c ? this.side(z) : 1, ck = c ? column((x - c.x) * side, (z - c.z) * side) : 0, known = c?.of.columns.get(ck);
     if (known) l = known.map((s) => this.spot(x, z, s.h, s.kind));
     else {
       l = [];
@@ -305,38 +320,57 @@ class Heap<T> {
 
 /** The way from one place to another, or as near to it as one gets. `near`: how close is there. */
 export function findWay(g: Ground, from: Spot, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): { steps: Step[]; whole: boolean } {
-  interface N { s: Step; g: number; up: N | null; built: number; done?: boolean }
-  const guess = (s: Spot) => Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) + Math.abs(s.h - to.y) * 0.6;
-  const start: N = { s: { ...from, how: 'walk' }, g: 0, up: null, built: 0 }, open = new Heap<N>(), seen = new Map<number, N>([[codeOf(from), start]]);
-  open.push(guess(from), start);
-  let best = start, bestLeft = guess(from), count = 0;
-  const most = o.most ?? 2500, banned = o.banned?.size ? o.banned : null;
-  while (open.size && count < most) {
-    const n = open.pop();
-    if (n.done) continue;
-    n.done = true; count++;
-    const s = n.s, left = guess(s);
-    if (left < bestLeft - 0.01) { best = n; bestLeft = left; }
-    if (Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) <= near && Math.abs(s.h - to.y) < 1.1) { best = n; bestLeft = -1; break; }
-    const reach = (t: Spot, how: How, cost: number) => {
-      if (o.avoid?.(t) || (banned && banned.has(wayKey(s, t)))) return;
-      const k = codeOf(t), was = seen.get(k), c = n.g + cost;
-      if (was && was.g <= c) return;
-      const m: N = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, n: t.n, how }, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
-      if (was) was.done = true;
-      seen.set(k, m); open.push(c + guess(t) * 1.15, m);
-    };
-    const w = g.ways(s);
-    // (No jumps off the end of a bridge that is not there yet: there is no room for a run.)
-    for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
-    if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
-      const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
-      if (g.world.getBlock(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap', n: -1 }, 'bridge', o.toll ?? 4.5);
-    }
+  const s = new Search(g, from, to, o, near);
+  s.run(Infinity);
+  return s.found();
+}
+interface Node { s: Step; g: number; up: Node | null; built: number; done?: boolean }
+/** The same, a part of it at a time. */
+export class Search {
+  private open = new Heap<Node>();
+  private seen = new Map<number, Node>();
+  private best: Node; private bestLeft: number; private count = 0;
+  constructor(private g: Ground, readonly from: Spot, readonly to: { x: number; y: number; z: number }, private o: WayOptions, private near = 0.75) {
+    const start: Node = { s: { ...from, how: 'walk' }, g: 0, up: null, built: 0 };
+    this.seen.set(codeOf(from), start); this.best = start; this.bestLeft = this.guess(from);
+    this.open.push(this.bestLeft, start);
   }
-  const steps: Step[] = [];
-  for (let n: N | null = best; n; n = n.up) steps.push(n.s);
-  return { steps: steps.reverse(), whole: bestLeft === -1 };
+  private guess(s: Spot): number { return Math.hypot(s.x + 0.5 - this.to.x, s.z + 0.5 - this.to.z) + Math.abs(s.h - this.to.y) * 0.6; }
+  /** Look at so many places more. True: that was it. */
+  run(places: number): boolean {
+    const { g, o, to, near, open, seen } = this, most = o.most ?? 2500, banned = o.banned?.size ? o.banned : null, end = this.count + places, was_ = this.count;
+    while (open.size && this.count < most) {
+      if (this.count >= end) { g.spend(this.count - was_); return false; }
+      const n = open.pop();
+      if (n.done) continue;
+      n.done = true; this.count++;
+      const s = n.s, left = this.guess(s);
+      if (left < this.bestLeft - 0.01) { this.best = n; this.bestLeft = left; }
+      if (Math.hypot(s.x + 0.5 - to.x, s.z + 0.5 - to.z) <= near && Math.abs(s.h - to.y) < 1.1) { this.best = n; this.bestLeft = -1; break; }
+      const reach = (t: Spot, how: How, cost: number) => {
+        if (o.avoid?.(t) || (banned && banned.has(wayKey(s, t)))) return;
+        const k = codeOf(t), was = seen.get(k), c = n.g + cost;
+        if (was && was.g <= c) return;
+        const m: Node = { s: { x: t.x, z: t.z, h: t.h, kind: t.kind, n: t.n, how }, g: c, up: n, built: n.built + (how === 'bridge' ? 1 : 0) };
+        if (was) was.done = true;
+        seen.set(k, m); open.push(c + this.guess(t) * 1.15, m);
+      };
+      const w = g.ways(s);
+      // (No jumps off the end of a bridge that is not there yet: there is no room for a run.)
+      for (const e of w.edges) if (e.to.h - s.h >= -o.drop && !(s.kind === 'gap' && e.how === 'jump')) reach(e.to, e.how, e.cost);
+      if (o.build && n.built < (o.blocks ?? 0) && s.kind !== 'ladder' && Math.abs(s.h - Math.round(s.h)) < 0.01) for (const [dx, dz] of w.open) {
+        const x = s.x + dx, z = s.z + dz, y = Math.round(s.h) - 1;
+        if (g.block(x, y, z) === AIR && o.build(x, y, z) && g.free(x + 0.5, s.h, z + 0.5)) reach({ x, z, h: y + 1, kind: 'gap', n: -1 }, 'bridge', o.toll ?? 4.5);
+      }
+    }
+    g.spend(this.count - was_);
+    return true;
+  }
+  found(): { steps: Step[]; whole: boolean } {
+    const steps: Step[] = [];
+    for (let n: Node | null = this.best; n; n = n.up) steps.push(n.s);
+    return { steps: steps.reverse(), whole: this.bestLeft === -1 };
+  }
 }
 
 /** How far it is from a place to every other within reach. */

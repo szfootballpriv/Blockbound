@@ -72,6 +72,8 @@ export interface MatchViewM {
   won: (TeamId | '')[];
   /** The run of somebody in a race: stage, how many, ticks since the start. */
   run?: { stage: number; stages: number; ticks: number; /** Parkour Warrior: how many medals of each side way. */ medals?: number[]; /** They are through. */ done?: true };
+  /** To Get to the Other Side: the time, the place one is at right now, how far everybody is (0 to 100), and what is different about the round. */
+  race?: { ticks: number; of: number; place: number; all: { id: string; far: number; done?: true; out?: true }[]; mod?: string; light?: 'green' | 'yellow' | 'red'; done?: true };
   ring?: Ring;
   walls?: WallView[];
   /** Where their middle and floor are. */

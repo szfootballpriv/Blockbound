@@ -3,7 +3,8 @@ import { mcc } from './mccRig';
 import { soon } from '../../src/mcc/games/index';
 import { GAMES } from '../../src/mcc/games';
 import { flood } from '../../src/mcc/bots/legs';
-import { BEAT, MAIN, OVERTIME, WAY_POINTS, type ParkourWarrior } from '../../src/mcc/games/parkourWarrior';
+import { BEAT } from '../../src/mcc/beats';
+import { MAIN, OVERTIME, WAY_POINTS, type ParkourWarrior } from '../../src/mcc/games/parkourWarrior';
 import type { Mark } from '../../src/mcc/maps/Canvas';
 
 beforeAll(() => soon.clear());

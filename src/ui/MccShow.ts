@@ -9,7 +9,7 @@ import { esc } from './Menus';
 /** `[BOT] Ash`: the tag small and grey, so that names line up. */
 export const nameOf = (s: string): string => { const m = /^\[BOT\] (.*)$/.exec(s); return m ? `<small>BOT</small>${esc(m[1])}` : esc(s); };
 const inColour = (w: Who): string => `<b style="color:${TEAMS[w.team].css}">${nameOf(w.name)}</b>`;
-const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+export const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 const ICON: Record<How, MccIcon> = { killed: 'sword', tagged: 'hand', eliminated: 'sword', 'knocked out': 'boot', fell: 'down' };
 /** What was said longer ago than this is no news to whoever comes (back) in. Ticks. */
@@ -62,6 +62,19 @@ export class MccShow {
     if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value!);
     this.feed(now);
     this.banner(now);
+    this.lamp(m.phase === 'play' && !m.race?.done ? m.race?.light ?? '' : '');
+  }
+  /** Red light, green light: each has its own sound, and the edge of the screen says it too. */
+  private light = '';
+  private lamp(is: string): void {
+    if (is === this.light) return;
+    const was = this.light;
+    this.light = is;
+    const root = this.el.wipe.parentElement!;
+    root.dataset.light = is;
+    if (!is || (!was && is === 'green')) return;
+    this.log('light', is);
+    if (is === 'red') { this.sound('block.note_block.bass', 0.9, 0.8); this.sound('block.note_block.bass', 0.9, 0.6, 110); } else this.sound('block.note_block.pling', 0.7, is === 'green' ? 1.8 : 1.1);
   }
 
   // --- One piece of news ------------------------------------------------------------------

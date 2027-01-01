@@ -54,6 +54,13 @@ export interface WorldRules {
   clicked?(p: ServerPlayer, x: number, y: number, z: number): boolean;
   /** They used what they hold, by its name. True: here it is something of the match, and does nothing else. */
   used?(p: ServerPlayer, item: string): boolean;
+  /** What a blast may break, where that is not what hands may; and whether what it breaks leaves anything lying there. */
+  mayBlast?(x: number, y: number, z: number): boolean;
+  spills?(x: number, y: number, z: number): boolean;
+  /** How much of a push gets to them, 0 to 1. */
+  sway?(p: ServerPlayer): number;
+  /** They hit a mob that is within reach. True: that is all that happens. */
+  struckMob?(p: ServerPlayer, m: Mob): boolean;
   /** They put a block down, or hatched something from an egg. */
   placed?(p: ServerPlayer, x: number, y: number, z: number, id: number): void;
   hatched?(p: ServerPlayer, m: Mob): void;
