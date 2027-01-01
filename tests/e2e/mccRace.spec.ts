@@ -93,7 +93,7 @@ test('To Get to the Other Side from the menu to the results', async ({ page, isM
 
   // The third one, and the end of it all.
   await act(page, 'm.force = "none"; m.timer = 2;');
-  await page.waitForFunction(() => { const m = (window.__blockbound as any).mcc.hub.matches[0]; if (m?.phase === 'over' && m.timer > 20) m.timer = 20; return m?.round === 3 && m.phase === 'play'; }, null, { timeout: 60_000, polling: 100 });
+  await expect.poll(() => act<string>(page, 'if (m.phase === "over" && m.timer > 20) m.timer = 20; return `${m.round} ${m.phase} ${m.timer} ${m.map} ${B.game.state} ${B.game.server.tickCount ?? ""}`;'), { timeout: 60_000, intervals: [200] }).toMatch(/^3 play/);
   await quiet(page);
   await expect(page.locator('.mcc-hud .lamps')).toHaveCount(0);
   await tapHen();

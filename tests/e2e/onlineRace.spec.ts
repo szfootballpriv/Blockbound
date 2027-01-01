@@ -43,13 +43,18 @@ test('To Get to the Other Side for two over the net', async () => {
 
   // Side by side, and a shove by hand: Ben is moved on his own page, and hurt on nobody's.
   const [s] = m.places.start;
-  await to(b, s.x + 4, s.y, s.z - 1.2); await to(a, s.x + 4, s.y, s.z + 1);
+  // (In front of the others, who still stand where they started.)
+  await to(b, s.x + 4, s.y, s.z - 3); await to(a, s.x + 4, s.y, s.z - 1.3);
+  // (The mouse goes to the middle first: with the pointer caught that turns the view.)
+  const size = a.page.viewportSize()!; await a.page.mouse.move(size.width / 2, size.height / 2);
   await a.page.evaluate(() => { const g = (window.__blockbound as any).game; g.yaw = 0; g.pitch = 0.05; });
   await a.page.waitForTimeout(700);
-  const was = await b.me(), size = a.page.viewportSize()!;
+  const was = await b.me();
   await a.shot('race-side'); 
-  await a.page.mouse.click(size.width / 2, size.height / 2, { delay: 60 });
-  await expect.poll(async () => { const me = await b.me(); return was.z - me.z; }).toBeGreaterThan(0.5);
+  // (A first click may only catch the pointer.)
+  const moved = async () => was.z - (await b.me()).z;
+  for (let i = 0; i < 5 && (await moved()) < 0.5; i++) { await a.page.mouse.down(); await a.page.waitForTimeout(60); await a.page.mouse.up(); await a.page.waitForTimeout(900); }
+  expect(await moved()).toBeGreaterThan(0.5);
   expect(body(b).stats.health).toBe(20);
 
   // Ben first, Ada after him, each by hitting a chicken: told once each, on both screens.

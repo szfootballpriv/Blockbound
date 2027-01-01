@@ -221,4 +221,20 @@ describe('To Get to the Other Side: what is different about a round', () => {
     expect(n.oz).toBe(slot);
     expect(all()).toBe(0);
   });
+  it('goes on to the next map although a block was broken far off on the last one, whose land is gone by then', () => {
+    const { g, m } = start({ map: 'span', rounds: 3, mod: 'tnt' }), w = g.world, was = m.plan;
+    // (A small phone: nothing stays loaded but what is held.)
+    const r = Math.floor;
+    const host = m.host as { hold(n: string, x: number, z: number, r: number): void }, hold = host.hold.bind(host);
+    host.hold = (n, x, z, d) => { for (const c of [...w.allChunks()]) if (Math.max(Math.abs(c.cx - r(x / 16)), Math.abs(c.cz - r(z / 16))) > d && Math.abs(c.cx) > 6) w.removeChunk(c.cx, c.cz); hold(n, x, z, d); };
+    const v = m.places.lanes[0][2], x = r(v.x), y = Math.round(v.y) - 1, z = r(v.z);
+    expect(w.getBlock(x, y, z)).toBeGreaterThan(0);
+    w.setBlock(x, y, z, 0);
+    expect(m.changedBlocks.size).toBeGreaterThan(0);
+    (m as never as { timer: number }).timer = 2;
+    g.run(900, () => m.round === 2 && m.phase === 'play');
+    expect(m.plan).not.toBe(was);
+    expect([m.round, m.phase]).toEqual([2, 'play']);
+    expect(w.hasChunk(r(x / 16), r(z / 16))).toBe(false);
+  });
 });

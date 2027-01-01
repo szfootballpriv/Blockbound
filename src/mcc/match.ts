@@ -240,7 +240,8 @@ export abstract class MccMatch {
   protected sweep(): boolean {
     const w = this.server.world;
     let left = 0;
-    for (const c of [...this.changedBlocks.values()]) if (w.getBlock(c.x, c.y, c.z) !== c.was) { left++; this.server.setQuietly(c.x, c.y, c.z, c.was); }
+    // (Land that is not there any more is made anew when it is wanted again: waiting for it would be for ever.)
+    for (const [k, c] of [...this.changedBlocks]) if (!w.hasChunk(Math.floor(c.x / 16), Math.floor(c.z / 16))) this.changedBlocks.delete(k); else if (w.getBlock(c.x, c.y, c.z) !== c.was) { left++; this.server.setQuietly(c.x, c.y, c.z, c.was); }
     for (const e of [...this.server.entities.all()]) if (this.owns(e.x, e.z)) this.server.entities.remove(e);
     for (const m of [...this.server.mobs.mobs.values()]) if (this.owns(m.x, m.z)) this.server.mobs.remove(m);
     if (!left) this.changedBlocks.clear();
@@ -479,11 +480,10 @@ export abstract class MccMatch {
 
   private advance(): void {
     const before = this.plan;
-    this.sweep();
+    // What flowed or fell while it was put right is put right as well before anybody moves, and all of it before this land is let go of.
+    for (let i = 0; i < 20 && !this.sweep(); i++);
     if (this.manyMaps) this.useMap(this.round);
     if (this.plan !== before) { this.phase = 'ready'; this.timer = 0; this.holdLand(); this.say('info', 'Next map', this.mapName); this.host.changed(); return; }
-    // (What flowed or fell while it was put right is put right as well before anybody moves.)
-    for (let i = 0; i < 20 && !this.sweep(); i++);
     this.nextRound();
   }
 

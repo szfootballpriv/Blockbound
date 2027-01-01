@@ -44,6 +44,20 @@ The pages themselves could not be opened from here; this is what the search resu
 | Survival Games | grace period without PvP, chests in buildings, a few airdrops under a beam, unlimited levels at enchanting tables, border to the middle, last stand | all of it |
 | Hole in the Wall | 24 on one platform, 3.5 to 4 minutes; walls that stop short, turn up on the other side, come back, rush; tricks more and more often; platform shrinks and walls speed up | all of it, with our own patterns |
 
+### The finished games held against the real rules once more (1 Jan, Update 13.2)
+
+Sources: [Battle Box](https://mcchampionship.com/pages/battle-box/) and its [Arena](https://mccisland.wiki/Battle_Box_Arena), [Sky Battle](https://mcchampionship.com/pages/sky-battle/), [Parkour Tag](https://mcchampionship.com/pages/parkour-tag/), [Parkour Warrior](https://mcchampionship.com/pages/parkour-warrior/).
+
+| Game | Was different | Now |
+|---|---|---|
+| Battle Box | 50 points each for a round, 25 for a draw, five rounds | 160 for the side to share, 60 for each side in a draw, 15 a kill; up to nine rounds, and the first side with five has won, as in the Arena |
+| Sky Battle | no points for how long a side lasted | 65, 55, 46, 37, 29, 22, 16, 12 by place, besides 40 a kill, 2 for each one outlived, 50 for the last to share |
+| Parkour Tag | nothing found | 2 points every ten seconds, 60 shared for lasting the minute, 6 a tag and one less every ten seconds, 42 for all of them and 7 less every ten seconds, 120 for the first side through |
+| Parkour Warrior | nothing found | see below |
+
+Still different: **the border of Sky Battle** is square here and closes from the sides only; at MCC it is round and comes down from the top as well. It is to be changed together with Survival Games, which needs the same border.
+And everywhere there are fewer players (the small free server), so Parkour Tag and Battle Box are the same two sides all match long instead of a tour against all others.
+
 ## Battle Box: bots that play as a side (27 Dec)
 
 The user: the bots only rushed to fill the wool, and rounds were over far too soon. Looked up:
@@ -162,11 +176,13 @@ There are 31 kinds of obstacles for all courses (`wayPieces.ts`): jumps, beams, 
 The user (1 Jan): "There should be about 7 checkpoints atleast per map". Every map has 15 on the main way, and 15 more on its side ways.
 
 **Can it all be done?** `tests/unit/mccWarrior.test.ts` walks every obstacle of every course with what a body can jump. Slime, honey and water are tried by a search over the keys with the real physics (`tools/waybody.tool.ts`: 3.6, 3.4 and 15.2 seconds).
-Bots run the same courses with the same keys and physics as a person, no help: between bots on normal all eight are through after 303 to 351 seconds with 5 to 25 falls each, on hard after 193 to 219 seconds. Where an obstacle takes slime, honey or a dive they turn back, as they have not learnt it.
+Bots run the same courses with the same keys and physics as a person, no help: between bots on normal all eight are through after about 170 seconds, on hard after about 135 (The Ascent, Update 13.2). Where an obstacle takes slime, honey or a dive they turn back, as they have not learnt it.
 
 Found by playing it in the browser: the feather did nothing in a real player's hand, because the page never told the server about it (fixed, and part of the browser test).
 
-Tests: 10 unit tests, one over the net with a slow line (140 ms each way: a fall counts once, nobody gets on by claiming to be further, a cut line keeps the run), browser tests on a computer and a phone, and two browsers online where one leaves and comes back.
+The user (1 Jan): the bots go on the side ways "too much", "always". It was so: on hard each took three of the five. Now most runs are the main way only: one bot in three on normal takes one side way, two in three on hard, an expert one or two, and never one where another bot already is (Update 13.2).
+
+Tests: 11 unit tests, one over the net with a slow line (140 ms each way: a fall counts once, nobody gets on by claiming to be further, a cut line keeps the run), browser tests on a computer and a phone, and two browsers online where one leaves and comes back.
 
 ## To Get to the Other Side (Update 13.2, 1 Jan)
 
@@ -204,3 +220,6 @@ On the screen: one's own time, one's place right now, a line from the start to t
 **Can it all be done?** `tests/unit/mccRace.test.ts` walks every way across every map with what a body can jump and build, and lets seven bots race on each (at least five must be through in 90 seconds).
 Bots on the same keys as a person, two races on each map at hard, no modifier: 108 of 112 through, the fastest 19 to 54 seconds depending on the map. At easy many do not make it over the Seven Walls; that is meant.
 What one tick costs the server at worst went from 380 ms to about 30 ms: bots look a map over while everybody waits for the start, and never look for more than one long way in one tick.
+
+Found by the browser test on a phone: with more than one map in a match the next one sometimes never began. A block that had been broken far away on the last map was still to be put right when that land was no longer loaded, and the match waited for it for ever. It could happen in Parkour Warrior with several rounds as well (live since 13.1). Now everything is put right before the land is let go of (`tests/unit/mccRace.test.ts`).
+Tests: 32 unit tests, one over the net with a slow line, browser tests on a computer and a phone, and a computer and a phone in one race online.
