@@ -97,6 +97,8 @@ export interface BlockSource {
   readonly border?: number;
   /** Blocks that pistons have on their way, which stop a body too. */
   readonly moving?: { readonly size: number; collide(box: Box, out: Box[]): void };
+  /** Walls that glide through the world (see world/gliding.ts). */
+  readonly gliders?: { readonly size: number; collide(box: Box, out: Box[]): void };
 }
 
 /** The border's four walls, as solid as blocks for whoever is not beyond them already. */
@@ -235,7 +237,7 @@ export function among<T>(boxes: Box[], fn: () => T): T {
   try { return fn(); } finally { bodies = before; }
 }
 /** Nothing but blocks to run into in this world just now: no backs, no border, nothing on the move. */
-export const onlyBlocks = (world: BlockSource): boolean => !bodies.length && !world.moving?.size && (world.border === undefined || world.border === Infinity);
+export const onlyBlocks = (world: BlockSource): boolean => !bodies.length && !world.moving?.size && !world.gliders?.size && (world.border === undefined || world.border === Infinity);
 /** Blocks with nothing in them one could run into, by id. */
 export const HOLLOW = new Uint8Array(BLOCK_COUNT);
 for (let id = 0; id < BLOCK_COUNT; id++) HOLLOW[id] = !IS_SHAPED[id] && id !== POWDER_SNOW && Number.isNaN(COLLISION[id * 6]) ? 1 : 0;
@@ -251,6 +253,7 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
   for (const b of bodies) if (boxesIntersect(b, box)) out.push(b);
   if (world.border !== undefined && world.border !== Infinity) addBorder(world.border, box, out);
   if (world.moving?.size) world.moving.collide(box, out);
+  if (world.gliders?.size) world.gliders.collide(box, out);
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
   // One row further down: fences and walls reach half a block into the cell above them.
   const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);

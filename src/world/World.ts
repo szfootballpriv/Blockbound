@@ -4,6 +4,7 @@ import {
   CHUNK_SIZE, MAX_Y, NO_HEIGHT, SEA_LEVEL, SECTION_SIZE, SECTION_ZERO, chunkKey, columnIndex, sectionIndex,
 } from './constants';
 import { AIR, BEDROCK, MOVING } from './blocks';
+import { Gliders } from './gliding';
 import { MovingBlocks } from './moving';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
 import { OVERWORLD, type DimensionType } from './dimensions';
@@ -52,6 +53,8 @@ export class World {
   readonly signals = new SignalTicks();
   /** What pistons have on its way just now. */
   readonly moving = new MovingBlocks();
+  /** Walls that glide through a minigame. */
+  readonly gliders = new Gliders();
   /** Water between two sources does not become one; lava does (two game rules). */
   noWells = false;
   lavaWells = false;

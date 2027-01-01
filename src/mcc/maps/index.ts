@@ -18,6 +18,8 @@ import { drawCliffs, drawGlacier, drawSiege, drawTreetops } from './raceA';
 import { drawRainbow, drawSevenWalls, drawSpan, drawWell } from './raceB';
 import { drawAscent, drawDepths, drawFunfair, drawPlayroom } from './wayCourses';
 import { drawIcecap, drawSakura, drawSunken } from './boxLow';
+import { drawArcade, drawCoralLagoon, drawMagmaHeart } from './holeA';
+import { drawMoonTemple, drawOrbit, drawSugarRush } from './holeB';
 
 /** A map as it is known before it is drawn. */
 export interface MapPlan {
@@ -70,6 +72,12 @@ export const PLANS: readonly MapPlan[] = [
   { id: 'downtown', game: 'survival_games', kill: 44, chunks: 5, hour: 12300, draw: drawDowntown },
   { id: 'frostpeak', game: 'survival_games', kill: 44, chunks: 5, hour: 1500, draw: drawFrostpeak },
   { id: 'bonefield', game: 'survival_games', kill: 44, chunks: 5, hour: 8200, draw: drawBonefield },
+  { id: 'arcade', game: 'hole_in_the_wall', kill: 62, chunks: 5, hour: 15500, draw: drawArcade },
+  { id: 'magma_heart', game: 'hole_in_the_wall', kill: 68, chunks: 5, hour: 12400, draw: drawMagmaHeart },
+  { id: 'coral_lagoon', game: 'hole_in_the_wall', kill: 72, chunks: 5, hour: 5200, draw: drawCoralLagoon },
+  { id: 'moon_temple', game: 'hole_in_the_wall', kill: 69, chunks: 5, hour: 14400, draw: drawMoonTemple },
+  { id: 'sugar_rush', game: 'hole_in_the_wall', kill: 66, chunks: 5, hour: 7000, draw: drawSugarRush },
+  { id: 'orbit', game: 'hole_in_the_wall', kill: 54, chunks: 5, hour: 18000, draw: drawOrbit },
 ];
 
 export const planOf = (id: string): MapPlan => { const p = PLANS.find((m) => m.id === id); if (!p) throw new Error(`No map ${id}`); return p; };

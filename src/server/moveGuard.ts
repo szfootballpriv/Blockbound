@@ -8,7 +8,9 @@ import {
 } from '../player/physics';
 import { COBWEB, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
+import type { GliderField, Gliders } from '../world/gliding';
 import { heading, type Moving } from '../world/moving';
+import { slide } from '../player/shove';
 import { DX, DY, DZ } from '../world/signals';
 import type { ServerPlayer } from './GameServer';
 
@@ -50,6 +52,8 @@ interface State {
   own: boolean;
   /** The last charge of wind that has explained a move before it burst. */
   gust: number;
+  /** The tick in which they last saw the walls that glide about them. */
+  wall: number | null;
 }
 
 /**
@@ -78,6 +82,41 @@ export class MoveGuard {
   /** A charge of wind this player threw that is still under way near them: its burst they may have felt a moment before it happens here. */
   charge: (p: ServerPlayer) => number | null = () => null;
 
+  /** Walls that glide through this world. */
+  gliders: Gliders | null = null;
+  /** With the walls as they were in the moment the player saw: they push, and hold, and nobody gets through but by a hole. */
+  private amongWalls(p: ServerPlayer, m: Move, f: GliderField): { x: number; y: number; z: number } | null {
+    const s = this.state(p), t = this.tick(), now = f.tick, was = f.was, late = p.lag ? Math.min(LATE_TICKS, p.lag + 10) : 0;
+    // (Time does not go back for them, nor in leaps; who says nothing of it is held against how it is right now.)
+    let w = Math.max(t - late, Math.min(t, m.w ?? t));
+    if (s.wall !== null) w = Math.max(s.wall, Math.min(w, Math.max(s.wall + 3, t - late)));
+    const from = s.wall ?? w - 1;
+    s.wall = w;
+    f.tick = w; f.was = from;
+    try {
+      const at = { x: p.x, y: p.y, z: p.z }, goes = f.beside(p.x, p.y, p.z, w, from);
+      this.glides = goes === null ? 0 : Math.max(0.52, goes + 0.15);
+      const put = this.judge(p, m);
+      if (put) return put;
+      const height = poseHeight(!!m.sneaking, p.prone);
+      // (Moments in between count as well, or a wall could be leapt over in time.)
+      for (let u = Math.max(from + 1, w - 3); u <= w; u++) {
+        const k = w > from ? (u - from) / (w - from) : 1, x = at.x + (m.x - at.x) * k, y = at.y + (m.y - at.y) * k, z = at.z + (m.z - at.z) * k;
+        if (!f.within(x, y, z, height, u, u === w ? 0.06 : 0.2)) continue;
+        // In the wall: where it has pushed them, unless they are about there, with nowhere to go.
+        const b = { ...at, vx: 0, vy: 0, vz: 0, onGround: m.onGround };
+        f.shove(b, height, (q, dx, dy, dz) => slide(this.world, q, PLAYER_WIDTH / 2, height, dx, dy, dz));
+        if (Math.hypot(b.x - m.x, b.z - m.z) < 0.4 && Math.abs(b.y - m.y) < 0.6) return null;
+        this.why = 'wall'; this.total++; s.refused++; s.vh = 0;
+        m.x = b.x; m.y = b.y; m.z = b.z;
+        return { x: b.x, y: b.y, z: b.z };
+      }
+      return null;
+    } finally { f.tick = now; f.was = was; this.glides = 0; }
+  }
+  /** How much farther than by themselves the walls beside them may have taken whoever is looked at. */
+  private glides = 0;
+
   /** How many rockets may be pushing this player, by a count of theirs that is `late` ticks behind at most. */
   rockets: (p: ServerPlayer, late: number) => number = () => 0;
 
@@ -85,7 +124,7 @@ export class MoveGuard {
     let s = this.states.get(p.id);
     if (!s) {
       const g = this.gait(p);
-      this.states.set(p.id, s = { vh: 0, vv: 0, low: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false, gust: -1 });
+      this.states.set(p.id, s = { vh: 0, vv: 0, low: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false, gust: -1, wall: null });
     }
     return s;
   }
@@ -207,6 +246,10 @@ export class MoveGuard {
    * found. Otherwise where the player is instead: falling where it was.
    */
   check(p: ServerPlayer, m: Move): { x: number; y: number; z: number } | null {
+    const f = this.gliders?.size && p.gameMode !== 'spectator' ? this.gliders.near(p.x, p.z) : null;
+    if (f?.all.length) return this.amongWalls(p, m, f);
+    const known = this.states.get(p.id);
+    if (known) known.wall = null;
     const backs = this.backs(p);
     if (!backs.length) return this.judge(p, m);
     // (They see it a moment late: a little higher or lower than it is now is as good.)
@@ -281,6 +324,7 @@ export class MoveGuard {
     if (drag < 0) {
       const extra = nudge();
       if (extra > 0) drag = explains(s.vh, s.vv, extra);
+      if (drag < 0 && this.glides && (drag = explains(s.vh, s.vv, extra, this.glides)) >= 0) { most = own; mostUp = ownUp; }
       for (let i = 0; drag < 0 && i < s.pushes.length; i++) {
         const { v, until, add } = s.pushes[i];
         if (until < t) continue;

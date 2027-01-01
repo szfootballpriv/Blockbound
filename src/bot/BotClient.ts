@@ -6,6 +6,7 @@ import { InteractionController } from '../interaction/InteractionController';
 import { rayBox } from '../interaction/raycast';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import type { EffectId } from '../inventory/items';
+import { slide } from '../player/shove';
 import { PLAYER_WIDTH, createPhysicsState, eyeHeight, poseHeight, tickPhysics, type PhysicsState } from '../player/physics';
 import { PlayerStats } from '../server/PlayerStats';
 import { createServerPlayer, type GameServer, type ServerPlayer } from '../server/GameServer';
@@ -206,6 +207,7 @@ export class BotClient {
     // (A lowered spear slows nobody.)
     const using = interaction.eating !== null && interaction.useKind !== 'spear', slow = using ? 0.2 : 1;
     this.pushed(p);
+    if (this.server.world.gliders.size) this.server.world.gliders.near(p.x, p.z)?.shove(p, poseHeight(p.crouching), (b, dx, dy, dz) => slide(this.server.world, b, PLAYER_WIDTH / 2, poseHeight(p.crouching), dx, dy, dz));
     const { x, y, z } = p;
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,

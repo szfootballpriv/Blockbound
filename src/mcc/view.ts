@@ -1,4 +1,5 @@
 import type { BoxKit, GameId, MatchChoice, TeamId } from './games';
+import type { Glider } from '../world/gliding';
 import type { GameStats, PastMatch } from './stats';
 
 /** What a player's screen shows of the minigames; the same offline and online. */
@@ -59,9 +60,6 @@ export interface Ring {
 /** A crate that comes down from the sky, has landed, or has been opened. `since`, `lands`: ticks of the server. */
 export interface Drop { n: number; x: number; y: number; z: number; state: 'falling' | 'landed' | 'broken'; since: number; lands: number; high: number; by?: string }
 
-/** A wall on its way: see walls.ts for what the numbers mean. */
-export interface WallView { id: number; shape: number; side: 0 | 1 | 2 | 3; start: number; speed: number; colour: number }
-
 export interface ResultRow { id: string; name: string; bot?: true; team: TeamId; place: number; score: number; kills: number; note?: string }
 
 export interface MatchViewM {
@@ -88,9 +86,10 @@ export interface MatchViewM {
   ring?: Ring;
   /** Survival Games: crates in the air and on the ground. */
   drops?: Drop[];
-  walls?: WallView[];
-  /** Where their middle and floor are. */
-  walled?: { x: number; y: number; z: number };
+  /** Hole in the Wall: every wall under way, as in world/gliding.ts. */
+  walls?: readonly Glider[];
+  /** Where the middle of their floor is, and how wide they are; how fast it goes by now, and what sorts of walls there are. */
+  walled?: { x: number; y: number; z: number; half: number; level: number; of: number; kinds: string[] };
   /** Battle Box: what lies on the nine places of the middle. */
   square?: (TeamId | 'none' | 'white')[];
   /** Battle Box, before a round: the kits of one's side, and who has which. */

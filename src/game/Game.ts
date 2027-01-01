@@ -17,7 +17,7 @@ import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import { MovingView } from '../engine/MovingView';
 import { heading, shoveOf, type Moving } from '../world/moving';
-import { CutPushes, shoveBody, type Shoved } from '../player/shove';
+import { CutPushes, shoveBody, slide, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
 import { Airdrops } from '../engine/Airdrops';
@@ -1821,6 +1821,7 @@ export class Game {
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       if (this.mode !== 'spectator' && !this.ghosts) this.pushFromMobs(p);
+      this.glide(p);
       among(this.backsUnder(p), () => tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
         jump: playing && (this.input.jump || this.jumpQueued),
@@ -1855,7 +1856,7 @@ export class Game {
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
-      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), jumped: p.jumped, tp: this.teleportId,
+      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), jumped: p.jumped, tp: this.teleportId, ...(this.link && this.world.gliders.size ? { w: this.world.gliders.near(p.x, p.z)?.tick } : {}),
     });
     this.useTick();
   }
@@ -2089,6 +2090,17 @@ export class Game {
     };
     this.saving = run();
     try { await this.saving; } finally { this.saving = null; }
+  }
+
+  /** Walls that glide through the world go on by a tick, and take the player along. */
+  private glide(p: PhysicsState): void {
+    const all = this.world.gliders;
+    if (!all.fields.size) return;
+    // (From afar: as they were in the moment everybody else is shown in, which the server goes by as well.)
+    if (this.link) { const t = this.link.playback.showing; if (t !== null) for (const f of all.fields.values()) f.to(Math.round(t)); }
+    if (this.mode === 'spectator' || this.state === 'dead') return;
+    const ht = poseHeight(p.crouching, p.prone);
+    all.near(p.x, p.z)?.shove(p, ht, (b, dx, dy, dz) => slide(this.world, b, PLAYER_WIDTH / 2, ht, dx, dy, dz));
   }
 
   /** Blocks that went a step in this tick push the player, slime throws them. */

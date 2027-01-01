@@ -41,3 +41,11 @@ export function shoveBody(w: BlockSource, b: { x: number; y: number; z: number; 
   if (my !== way[1]) b.vy = 0;
   if (axis === 1) b.onGround = my !== by && by < 0;
 }
+
+/** As far as there is room, and no velocity of its own is lost by it. */
+export function slide(w: BlockSource, b: { x: number; y: number; z: number }, half: number, height: number, dx: number, dy: number, dz: number): void {
+  const box: Box = { minX: b.x - half, minY: b.y, minZ: b.z - half, maxX: b.x + half, maxY: b.y + height, maxZ: b.z + half };
+  const around = { minX: box.minX + Math.min(0, dx), minY: box.minY + Math.min(0, dy), minZ: box.minZ + Math.min(0, dz), maxX: box.maxX + Math.max(0, dx), maxY: box.maxY + Math.max(0, dy), maxZ: box.maxZ + Math.max(0, dz) };
+  const [mx, my, mz] = slideAlong(collectCollisions(w, around, []), box, dx, dy, dz);
+  b.x += mx; b.y += my; b.z += mz;
+}

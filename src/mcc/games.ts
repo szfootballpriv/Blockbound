@@ -106,9 +106,9 @@ export const GAMES: Readonly<Record<GameId, GameInfo>> = {
   hole_in_the_wall: {
     id: 'hole_in_the_wall', name: 'Hole in the Wall', icon: 'slime_ball',
     about: 'Walls rush at you. Fit through the holes or be pushed off.',
-    rules: ['Stand where the hole is when the wall gets to you.', 'Walls come from all four sides, faster and faster, with fewer and smaller holes.', 'Some holes have to be jumped through, some ducked under.', 'Whoever falls into the slime is out. The last one up wins the round.'],
-    modes: [{ id: 'solo', name: 'Solo', teams: 8, size: 1 }],
-    maps: [{ id: 'arcade', name: 'Arcade', about: 'A bright stage under coloured lights.' }],
+    rules: ['Stand where the hole is when the wall gets to you.', 'Walls come from all four sides, faster and faster, with fewer and smaller holes.', 'Some holes begin a block up: jump through them. And some walls only pretend.', 'The platform gets smaller. Whoever falls is out, and the last team up ends the round.'],
+    modes: [{ id: 'squads', name: 'Squads', teams: 8, size: 4 }, { id: 'duos', name: 'Duos', teams: 8, size: 2 }, { id: 'solo', name: 'Solo', teams: 8, size: 1 }],
+    maps: [{ id: 'arcade', name: 'Arcade', about: 'Night in front of four giant machines. Walls come out of their screens.' }, { id: 'magma_heart', name: 'Magma Heart', about: 'Inside a crater, over lava. The platform goes from the middle outwards.' }, { id: 'coral_lagoon', name: 'Coral Lagoon', about: 'Between palms and reefs, through the ribs of something very big.' }, { id: 'moon_temple', name: 'Moon Temple', about: 'Red gates over dark water, cherry trees and a pagoda by moonlight.' }, { id: 'sugar_rush', name: 'Sugar Rush', about: 'A cake over a pool of syrup, and slices of it go one by one.' }, { id: 'orbit', name: 'Orbit', about: 'A dock in space, high over a blue world.' }],
     rounds: 3, roundChoices: [1, 3, 5],
   },
 };
