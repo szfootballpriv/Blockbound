@@ -320,6 +320,10 @@ void main() {
   vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
   vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
   vShade = min(1.0, 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0)));
+#ifdef IN_HAND
+  // What one holds oneself is seen from its dark side, from most ways one can look: it keeps more of its own colour there, so iron is not taken for stone.
+  vShade = mix(vShade, 1.0, 0.5);
+#endif
 #ifdef FLAT_SHADE
   // A camera-facing sprite (thrown items): lit like an icon, its face is never turned from the light.
   vShade = n.y < -0.5 ? 0.5 : 1.0;
@@ -385,6 +389,7 @@ export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced 
   const defines: Record<string, string> = {};
   if (instanced) defines.INSTANCED_LIGHT = '';
   if (flat) defines.FLAT_SHADE = '';
+  if (!fog) defines.IN_HAND = '';
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     defines,
