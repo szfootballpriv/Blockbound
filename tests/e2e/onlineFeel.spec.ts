@@ -212,8 +212,11 @@ test('on the land: water, tools, fire, planting, doors, building and digging', a
   await a.page.waitForTimeout(100);
   await feel(() => click('right'), { 'Pour water': `() => F.block(8, ${Y}, 6) === ${B.WATER}` as never, 'An empty bucket in hand': () => F().at(0, 'bucket') });
   await feel(() => click('right'), { 'Take the water up': `() => F.block(8, ${Y}, 6) !== ${B.WATER} && F.at(0, 'water_bucket')` as never });
-  await a.page.keyboard.press('2');
   await a.page.waitForTimeout(1300);
+  // (The water has carried the player along a little: back to the usual place.)
+  await ready({ 0: it('water_bucket'), 1: it('iron_hoe'), 2: it('flint_and_steel'), 3: it('bone_meal', 9), 4: it('iron_axe'), 5: it('iron_shovel'), 6: it('cobblestone', 20), 7: it('oak_door', 2), 8: it('wheat_seeds', 5) });
+  await a.page.keyboard.press('2');
+  await a.page.waitForTimeout(100);
   await feel(() => click('right'), { 'Hoe the ground': `() => F.block(8, ${Y - 1}, 6) === ${B.FARMLAND[0]}` as never });
   await a.page.keyboard.press('9');
   await a.page.waitForTimeout(100);

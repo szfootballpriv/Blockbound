@@ -21,7 +21,7 @@ test('every wild animal stands there with their health over its head; it falls w
   await waitIdle(page);
   await ensurePointerLock(page);
   const at = await lawn(page);
-  const HEALTH: Record<string, number> = { lion: 50, tiger: 54, leopard: 26, cheetah: 22, bear: 60, elephant: 100, giraffe: 30, gorilla: 60, hyena: 12, bison: 85, hippo: 70, crocodile: 65, shark: 60, rhino: 90, jaguar: 40, anaconda: 45, orca: 120, eagle: 16, blue_whale: 300 };
+  const HEALTH: Record<string, number> = { lion: 52, tiger: 54, leopard: 26, cheetah: 22, bear: 72, elephant: 100, giraffe: 30, gorilla: 50, hyena: 12, bison: 85, hippo: 70, crocodile: 65, shark: 60, rhino: 90, jaguar: 40, anaconda: 45, orca: 120, eagle: 16, blue_whale: 300 };
   const ids = await page.evaluate(([at, types]) => {
     const s = window.__blockbound!.game!.server;
     return types.map((t, i) => { const m = s.mobs.spawn(t as 'lion', at.x + (i % 7) * 5 - 15, at.y, at.z + 4 - Math.floor(i / 7) * 6 /* (plates are read from 28 blocks off) */, 2); m.noAi = true; m.persistent = true; m.air = 1e6; /* (a whale on land dries out) */ return [t, m.id] as const; });
