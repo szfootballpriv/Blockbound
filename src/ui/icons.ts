@@ -80,7 +80,7 @@ export function itemIcon(itemId: string, look: string | null = null): string {
   } else if (item && item.block !== null) {
     const def = BLOCKS[item.block];
     // Item sprites (seeds, carrots, doors) are never biome-tinted; plants are.
-    const tint = flat && !iconTinted(item, flat) ? 0xffffff : tintFor(def.tint);
+    const tint = flat && !iconTinted(item, flat) ? 0xffffff : def.dye ?? tintFor(def.tint);
     if (flat) {
       ctx.drawImage(tileCanvas(flat, tint, 1), 8, 8, 48, 48);
     } else if (def.renderType === 'chest') {

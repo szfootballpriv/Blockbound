@@ -560,13 +560,16 @@ export function itemForBlock(blockId: number): ItemDef | undefined {
 }
 
 export function creativeItems(): ItemDef[] {
-  return [...ITEMS.values()].filter((i) => i.creative);
+  // (The grass of each landscape stands beside the plain one, whenever it was added.)
+  const all = [...ITEMS.values()].filter((i) => i.creative), own = (i: ItemDef) => i.id !== 'blockbound:grass_block' && i.id.endsWith('_grass_block');
+  return all.filter((i) => !own(i)).flatMap((i) => (i.id === 'blockbound:grass_block' ? [i, ...all.filter(own)] : [i]));
 }
 
 /** Item tags used by recipes (like vanilla's #planks, #logs). */
 export const TAGS: Record<string, string[]> = {
   decorated_pot_ingredients: ['brick', ...SHERDS.map((s) => `${s}_pottery_sherd`)].map((i) => `blockbound:${i}`),
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
+  grass_blocks: [...ITEMS.keys()].filter((id) => /:(\w+_)?grass_block$/.test(id)),
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log') || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   wooden_slabs: ALL_WOODS.map((w) => `blockbound:${w}_slab`),
   ...Object.fromEntries(WOOD_KINDS.map((w) => [`${w}_logs`, [`${w}_log`, `${w}_wood`, `stripped_${w}_log`, `stripped_${w}_wood`].map((id) => `blockbound:${id}`)])),

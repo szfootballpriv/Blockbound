@@ -1,4 +1,4 @@
-import { Fragments } from './fragments';
+import { Fragments, aacConfig } from './fragments';
 import { paintHud } from './hudPainter';
 import { mp4, type AudioTrack } from './mp4';
 import { Ring } from './ring';
@@ -163,21 +163,33 @@ export class ClipRecorder {
     try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
     if (turn !== this.turn) return;
     /** Samples given to the encoder, and how far its time is from the page's from which moment of its own on (µs). */
-    let coded = 0;
+    let coded = 0, waited = 0;
     const shifts: { from: number; by: number }[] = [];
     const a = new AudioEncoder({
       output: (chunk, meta) => {
         if (a !== this.audio) return;
         const d = meta?.decoderConfig?.description;
-        this.voice ??= { rate: rateNow, channels: 2, codec, config: d ? new Uint8Array(d instanceof ArrayBuffer ? d.slice(0) : (d as Uint8Array).slice()) : new Uint8Array() };
+        const said = d ? new Uint8Array(d instanceof ArrayBuffer ? d.slice(0) : (d as Uint8Array).slice()) : new Uint8Array();
+        this.voice ??= { rate: rateNow, channels: 2, codec, config: codec === 'aac' ? aacConfig(said, rateNow, 2) : said };
         const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b);
         // (Every packet stands by itself; a group of them is a second or so.)
         while (shifts.length > 1 && shifts[1].from <= chunk.timestamp + 1000) shifts.shift();
         const at = Math.round(chunk.timestamp + shifts[0].by);
         this.sound.add(b, at, this.sound.empty || Math.floor(at / 1e6) !== Math.floor((at - 25_000) / 1e6));
       },
-      error: (e) => { console.warn('Clips go on without sound:', e); },
+      error: (e) => other(e),
     });
+    /** It said it could, and can not: then the browser's own recorder. */
+    const other = (why: unknown) => {
+      if (a !== this.audio) return;
+      console.warn('Clips: no sound by an encoder:', why);
+      this.audio = this.hears = this.voice = null;
+      if (a.state !== 'closed') a.close();
+      tap.port.close(); tap.disconnect(); try { master.disconnect(tap); } catch { /* it was not joined on */ }
+      this.tap = this.ear = null;
+      this.sound.clear();
+      this.record(turn, { ctx, master });
+    };
     a.configure({ ...base, codec: codec === 'aac' ? 'mp4a.40.2' : 'opus' });
     this.audio = a; this.hears = 'encoder';
     // (What leads nowhere some browsers never ask for sound: so it leads to the speakers, with nothing in it.)
@@ -187,15 +199,20 @@ export class ClipRecorder {
     const long = (n: number) => n / rateNow * 1e6;
     const code = (data: Float32Array<ArrayBuffer>, n: number) => { const d = new AudioData({ format: 'f32-planar', sampleRate: rateNow, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(long(coded)), data }); a.encode(d); d.close(); coded += n; };
     tap.port.onmessage = (e: MessageEvent<{ b: Float32Array<ArrayBuffer>; t: number }>) => {
-      if (a !== this.audio || a.state !== 'configured' || a.encodeQueueSize > 20) return;
+      if (a !== this.audio) return;
+      // (Three seconds and not one packet: there will be none.)
+      if (!this.voice && ++waited * 2048 > rateNow * 3) return other('nothing came of it');
+      if (a.state !== 'configured' || a.encodeQueueSize > 20) return;
       const made = (e.data.t - Date.now() + performance.now()) * 1000 - long(2048);
       // The sound card has a clock of its own: it is followed, unless it stood still or something was left out.
       const off = shifts.length ? made - long(coded) - shifts[shifts.length - 1].by : Infinity;
       if (off < -120_000) return;
       // (An encoder counts samples and knows of no gaps, and so do many players: a short one is filled with silence.)
-      if (off > 2e6) shifts.push({ from: long(coded), by: made - long(coded) });
-      else if (off > 120_000) { const n = Math.round(off / 1e6 * rateNow); code(new Float32Array(n * 2), n); }
-      code(e.data.b, 2048);
+      try {
+        if (off > 2e6) shifts.push({ from: long(coded), by: made - long(coded) });
+        else if (off > 120_000) { const n = Math.round(off / 1e6 * rateNow); code(new Float32Array(n * 2), n); }
+        code(e.data.b, 2048);
+      } catch (why) { other(why); }
     };
   }
 

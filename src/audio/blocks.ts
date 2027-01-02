@@ -32,7 +32,7 @@ const RULES: readonly (readonly [RegExp, Family])[] = [
   [/amethyst|^icicle|^ice_crystal|packed_ice|brittle_ice/, 'glass'], [/dripstone/, 'basalt'], [/sulfur/, 'tuff'], [/cinnabar/, 'deepslate'], [/^moss|dripleaf|^spore_blossom|azalea|^glow_lichen/, 'grass'], [/^cave_vines/, 'vine'], [/^hanging_roots/, 'roots'], [/^rooted_dirt/, 'gravel'],
   [/deepslate_(brick|tile)|(polished|chiseled)_deepslate/, 'deepslate_bricks'], [/deepslate/, 'deepslate'], [/tuff/, 'tuff'], [/calcite/, 'calcite'],
   // Earth.
-  [/^(sand|red_sand|\w+_concrete_powder)$/, 'sand'], [/^(grass_block|mycelium)/, 'grass'], [/^snow/, 'snow'], [/^(dirt|coarse_dirt|podzol|gravel|clay|farmland)(_\d+)?$/, 'gravel'],
+  [/^(sand|red_sand|\w+_concrete_powder)$/, 'sand'], [/^((?:\w+_)?grass_block|mycelium)/, 'grass'], [/^snow/, 'snow'], [/^(dirt|coarse_dirt|podzol|gravel|clay|farmland)(_\d+)?$/, 'gravel'],
   // Clear and cold. Java's ice and portals are glass to the ear; packed ice too.
   [/glass|^ice$|_ice(_\d+)?$|^glowstone|portal/, 'glass'],
   // Metal.

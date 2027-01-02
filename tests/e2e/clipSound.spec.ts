@@ -2,17 +2,26 @@ import { expect, test } from '@playwright/test';
 import { collectErrors, createWorld, waitIdle } from './helpers';
 
 /** What a clip lets one hear: the loudness of each tenth of a second of the saved film, and where the picture and the sound of one and the same moment lie in it. */
-for (const way of ['encoder', 'recorder'] as const) test(`a clip has the sound of the game (by the browser's ${way})`, async ({ page }) => {
+for (const way of ['encoder', 'recorder', 'encoder that fails', 'encoder that says nothing'] as const) test(`a clip has the sound of the game (by the browser's ${way})`, async ({ page }) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await page.addInitScript((w) => {
     // (As Safari before version 26: pictures can be encoded, sound can not.)
     if (w === 'recorder') delete (window as { AudioEncoder?: unknown }).AudioEncoder;
+    // (One that says it can, and then can not: the recorder takes its place.)
+    if (w.startsWith('encoder that')) (window as unknown as { AudioEncoder: unknown }).AudioEncoder = class {
+      static isConfigSupported() { return Promise.resolve({ supported: true }); }
+      state = 'unconfigured'; encodeQueueSize = 0;
+      constructor(private o: { error: (e: Error) => void }) {}
+      configure() { this.state = 'configured'; }
+      encode() { if (w === 'encoder that fails') { this.state = 'closed'; setTimeout(() => this.o.error(new Error('no')), 20); } else this.encodeQueueSize++; }
+      flush() { return Promise.resolve(); } close() { this.state = 'closed'; }
+    };
     localStorage.setItem('blockbound.settings', JSON.stringify({ renderDistance: 3, renderScale: 0.5, clips: 16, music: 0, volume: 1 }));
   }, way);
   await createWorld(page, { seed: 'clips', mode: 'creative' });
   await waitIdle(page);
-  await expect.poll(() => page.evaluate(() => window.__blockbound!.clips.hears), { timeout: 15_000 }).toBe(way);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.clips.hears), { timeout: 20_000 }).toBe(way === 'encoder' ? way : 'recorder');
   await page.waitForTimeout(5000);
   // Three bells of the game's own, two seconds apart.
   const rang = await page.evaluate(async () => {

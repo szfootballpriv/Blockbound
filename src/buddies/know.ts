@@ -29,7 +29,7 @@ for (const w of B.WOOD_KINDS) {
 export const TRUNKS = new Set(B.WOOD_KINDS.flatMap((w) => [...DIGS.get(id(`${w}_log`))!.blocks]));
 dig('cobblestone', named('stone', 'cobblestone'), 'pickaxe', 0, 'land', 5);
 dig('cobbled_deepslate', named('deepslate'), 'pickaxe', 0, -20, 12);
-dig('dirt', named('dirt', 'grass_block', 'coarse_dirt'), null, 0, 'land', 2);
+dig('dirt', named('dirt', ...B.GRASSES.map((g) => B.getBlock(g).name.slice(11)), 'coarse_dirt'), null, 0, 'land', 2);
 dig('sand', named('sand'), null, 0, 'water', 4); dig('red_sand', named('red_sand'), null, 0, 'land', 8);
 dig('gravel', named('gravel'), null, 0, 'land', 6); dig('flint', named('gravel'), null, 0, 'land', 40, 0.1);
 dig('clay_ball', named('clay'), null, 0, 'water', 6, 4);

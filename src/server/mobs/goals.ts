@@ -1,6 +1,6 @@
 import type { SoundName } from '../../audio/names';
 import type { World } from '../../world/World';
-import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
+import { AIR, FLUID_KIND, IS_GRASS, SHORT_GRASS, DIRT } from '../../world/blocks';
 import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
 import type { Place } from './places';
@@ -470,7 +470,7 @@ export class StrollGoal extends Goal {
     const monster = this.m.def.category === 'monster';
     // Animals prefer grass; monsters prefer the dark (vanilla getWalkTargetValue).
     const value = (x: number, y: number, z: number) => {
-      if (!monster && this.env.world.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK) return 10;
+      if (!monster && IS_GRASS[this.env.world.getBlockOr(x, y - 1, z, AIR)]) return 10;
       const b = this.env.brightness(x, y, z);
       return monster ? 0.5 - b : b - 0.5;
     };
@@ -557,7 +557,7 @@ export class EatGrassGoal extends Goal {
     if (Math.floor(this.env.rand() * 1000) !== 0) return false;
     const x = Math.floor(this.m.x), y = Math.floor(this.m.y), z = Math.floor(this.m.z);
     const w = this.env.world;
-    return w.getBlockOr(x, y, z, AIR) === SHORT_GRASS || w.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK;
+    return w.getBlockOr(x, y, z, AIR) === SHORT_GRASS || IS_GRASS[w.getBlockOr(x, y - 1, z, AIR)] === 1;
   }
   start(): void {
     this.time = 40;
@@ -580,8 +580,8 @@ export class EatGrassGoal extends Goal {
     if (w.getBlockOr(x, y, z, AIR) === SHORT_GRASS) {
       if (this.env.griefing) { this.env.blockBroken(x, y, z, SHORT_GRASS); w.setBlock(x, y, z, AIR); }
       this.m.sheared = false;
-    } else if (w.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK) {
-      if (this.env.griefing) { this.env.blockBroken(x, y - 1, z, GRASS_BLOCK); w.setBlock(x, y - 1, z, DIRT); }
+    } else if (IS_GRASS[w.getBlockOr(x, y - 1, z, AIR)]) {
+      if (this.env.griefing) { this.env.blockBroken(x, y - 1, z, w.getBlockOr(x, y - 1, z, AIR)); w.setBlock(x, y - 1, z, DIRT); }
       this.m.sheared = false;
     }
   }

@@ -104,7 +104,7 @@ class FreezeGoal extends Goal {
 }
 
 /** vanilla #enderman_holdable, of the blocks there are. */
-export const HOLDABLE: ReadonlySet<number> = new Set(BLOCKS.filter((b) => /^blockbound:(dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|dirt|grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|mud|sand|red_sand|gravel|brown_mushroom|red_mushroom|tnt|cactus|clay|pumpkin|carved_pumpkin|melon|crimson_fungus|crimson_nylium|crimson_roots|warped_fungus|warped_nylium|warped_roots)$/.test(b.name)).map((b) => b.id));
+export const HOLDABLE: ReadonlySet<number> = new Set(BLOCKS.filter((b) => /^blockbound:(dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|dirt|(?:\w+_)?grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|mud|sand|red_sand|gravel|brown_mushroom|red_mushroom|tnt|cactus|clay|pumpkin|carved_pumpkin|melon|crimson_fungus|crimson_nylium|crimson_roots|warped_fungus|warped_nylium|warped_roots)$/.test(b.name)).map((b) => b.id));
 
 /** One time in 20 a tick it looks at a block close by, and takes it if it is of the kind (vanilla EndermanTakeBlockGoal). */
 class TakeBlockGoal extends Goal {

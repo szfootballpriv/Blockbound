@@ -109,6 +109,8 @@ export interface BlockDef {
   /** Same-type neighbours hide shared faces even though not opaque (glass, ice). */
   cullsSelf: boolean;
   tint: TintType;
+  /** Its colour wherever it stands, in place of the biome's (0xRRGGBB). */
+  dye: number | null;
   textures: FaceTextures;
   /** Selection / ray box in block units [minX,minY,minZ,maxX,maxY,maxZ]. */
   selectionBox: Box6;
@@ -204,6 +206,7 @@ function register(init: BlockInit): BlockDef {
     survive: init.survive ?? (init.supportedBy ? 'soil' : 'none'),
     cullsSelf: init.cullsSelf ?? false,
     tint: init.tint ?? 'none',
+    dye: init.dye ?? null,
     textures,
     selectionBox: init.selectionBox ?? (renderType === 'cross' ? PLANT_BOX : FULL_BOX),
     collisionBox: init.collisionBox !== undefined ? init.collisionBox : solid ? FULL_BOX : null,
@@ -1411,6 +1414,21 @@ CROPS[4] = BEETROOTS; CROPS[5] = [...TORCHFLOWER_CROP, TORCHFLOWER]; CROPS[6] = 
 for (const [kind, list] of [[4, BEETROOTS], [5, TORCHFLOWER_CROP], [6, PITCHER]] as const) list.forEach((id, age) => { CROP_KIND[id] = kind; CROP_AGE[id] = age; });
 for (const id of [TORCHFLOWER, PITCHER_PLANT, PITCHER_PLANT_UPPER]) IS_FLOWER[id] = 1;
 
+/**
+ * The grass of each landscape as a block of its own, which keeps its colour
+ * wherever it is put (the plain grass block takes that of its biome, as in
+ * vanilla). What grows on one has its colour too.
+ */
+export const GRASS_KINDS = [
+  ['savanna', 'Savanna', 0xbfb755], ['badlands', 'Badlands', 0x90814d], ['plains', 'Plains', 0x91bd59], ['forest', 'Forest', 0x79c05a], ['birch_forest', 'Birch Forest', 0x88bb67],
+  ['dark_forest', 'Dark Forest', 0x507a32], ['dappled_forest', 'Dappled Forest', 0xdf6827], ['pale_garden', 'Pale Garden', 0x778272], ['jungle', 'Jungle', 0x59c93c], ['swamp', 'Swamp', 0x6a7039],
+  ['taiga', 'Taiga', 0x86b783], ['snowy', 'Snowy', 0x80b497], ['windswept', 'Windswept', 0x8ab689], ['meadow', 'Meadow', 0x83bb6d], ['stony_peaks', 'Stony Peaks', 0x9abe4b], ['cherry_grove', 'Cherry Grove', 0xb6db61],
+  ['river', 'River', 0x8eb971], ['sulfur_caves', 'Sulfur Caves', 0xaba64f],
+] as const;
+export const GRASSES: readonly number[] = [GRASS_BLOCK, ...GRASS_KINDS.map(([name, title, dye]) => register({
+  name: `blockbound:${name}_grass_block`, displayName: `${title} Grass Block`, hardness: 0.6, tool: 'shovel', drops: 'blockbound:dirt', textures: { top: 'grass_top', bottom: 'dirt', side: 'grass_side' }, tint: 'grass', dye,
+}).id)];
+
 // What looks alike is kept once.
 {
   const alike = sharer();
@@ -1451,6 +1469,9 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
 export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane', 'chorus', 'stars', 'wet_model'];
+/** A block of grass, of whatever colour. */
+export const IS_GRASS = new Uint8Array(BLOCK_COUNT);
+for (const id of GRASSES) IS_GRASS[id] = 1;
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);

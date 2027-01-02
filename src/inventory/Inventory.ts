@@ -344,9 +344,10 @@ export class Inventory {
     } else if (found >= HOTBAR_SIZE) [this.slots[this.selected], this.slots[found]] = [this.slots[found], this.slots[this.selected]];
   }
 
-  /** Creative mode: directly set a slot (validated item id). */
+  /** Creative mode: directly set a slot (validated item id). What one wears and the other hand can only be emptied this way. */
   setSlot(slot: number, stack: ItemStack | null): void {
-    if (!Number.isInteger(slot) || slot < 0 || slot >= INVENTORY_SIZE) return;
+    if (!Number.isInteger(slot) || slot < 0 || slot > OFFHAND_SLOT) return;
+    if (slot >= INVENTORY_SIZE) { if (!stack) { if (slot === OFFHAND_SLOT) this.offhand = null; else this.armor[slot - ARMOR_SLOT_BASE] = null; } return; }
     if (stack && (!getItem(stack.item) || stack.count <= 0)) return;
     this.slots[slot] = stack ? sanitize(stack) : null;
   }

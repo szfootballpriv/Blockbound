@@ -15,7 +15,7 @@ export const newSniffer = (): SnifferMind => ({ does: Nose.Nothing, rest: 0, bee
 
 export const DIG_REST = 9600, PLACES = 20, SEED_AT = 120;
 /** vanilla #sniffer_diggable_block. */
-const DIGGABLE: ReadonlySet<number> = new Set(BLOCKS.filter((b) => /^blockbound:(dirt|coarse_dirt|rooted_dirt|mud|muddy_mangrove_roots|moss_block|pale_moss_block|grass_block|podzol)$/.test(b.name)).map((b) => b.id));
+const DIGGABLE: ReadonlySet<number> = new Set(BLOCKS.filter((b) => /^blockbound:(dirt|coarse_dirt|rooted_dirt|mud|muddy_mangrove_roots|moss_block|pale_moss_block|(?:\w+_)?grass_block|podzol)$/.test(b.name)).map((b) => b.id));
 const FINDS = ['blockbound:torchflower_seeds', 'blockbound:pitcher_pod'];
 
 export const nose = (m: Mob, does: Nose): void => { if (m.sniffer!.does !== does) { m.sniffer!.does = does; m.extraVersion++; } };

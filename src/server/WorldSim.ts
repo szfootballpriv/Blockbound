@@ -23,9 +23,9 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 export const stemsOf = (plant: 'pumpkin' | 'melon') => (plant === 'melon' ? B.MELON_STEMS : B.PUMPKIN_STEMS);
 const FACINGS = ['north', 'east', 'south', 'west'] as const, STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
 /** What a fruit may lie on (vanilla #supports_stem_fruit, which is #supports_vegetation). */
-const FRUIT_GROUND: ReadonlySet<number> = new Set([...B.FARMLAND, ...B.BLOCKS.filter((b) => /^blockbound:(dirt|grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|pale_moss_block|mud|muddy_mangrove_roots)$/.test(b.name)).map((b) => b.id)]);
+const FRUIT_GROUND: ReadonlySet<number> = new Set([...B.FARMLAND, ...B.BLOCKS.filter((b) => /^blockbound:(dirt|(?:\w+_)?grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|pale_moss_block|mud|muddy_mangrove_roots)$/.test(b.name)).map((b) => b.id)]);
 for (const s of [B.PUMPKIN_STEMS, B.MELON_STEMS]) for (const id of s.ages) RANDOM_TICKING[id] = 1;
-for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.GRASSES, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, ...B.CHORUS_FLOWERS.slice(0, 5), B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
@@ -545,12 +545,12 @@ export class WorldSim {
       return;
     }
     if (B.STEM_STATE[id]) { this.growStem(x, y, z); return; }
-    if (id === B.GRASS_BLOCK) {
+    if (B.IS_GRASS[id]) {
       if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
       if (this.light(x, y + 1, z) < 9) return;
       for (let k = 0; k < 4; k++) {
         const tx = x + this.rng.nextInt(3) - 1, ty = y + this.rng.nextInt(5) - 3, tz = z + this.rng.nextInt(3) - 1;
-        if (w.getBlock(tx, ty, tz) === B.DIRT && this.canBeGrass(tx, ty, tz) && this.light(tx, ty + 1, tz) >= 4) w.setBlock(tx, ty, tz, B.GRASS_BLOCK);
+        if (w.getBlock(tx, ty, tz) === B.DIRT && this.canBeGrass(tx, ty, tz) && this.light(tx, ty + 1, tz) >= 4) w.setBlock(tx, ty, tz, id);
       }
     } else if (id === B.ICE) {
       // Melts near light sources (vanilla: block light > 11 - opacity).

@@ -247,6 +247,15 @@ function tintFor(kind: number, biomes: Uint8Array, x: number, z: number, out: nu
   out[0] = Math.round(r / 9); out[1] = Math.round(g / 9); out[2] = Math.round(b / 9);
 }
 
+/** The colour a block keeps wherever it stands, or -1. */
+const DYE = new Int32Array(BLOCK_COUNT).fill(-1);
+for (const b of BLOCKS) if (b.dye !== null) DYE[b.id] = b.dye;
+/** A block's colour: its own, that of the grass it grows on when that has one (`under`: what is beneath it), or the biome's. */
+function tintOf(id: number, under: number, biomes: Uint8Array, x: number, z: number, out: number[]): void {
+  const c = DYE[id] >= 0 ? DYE[id] : TINT_KIND[id] === 1 ? DYE[under] : -1;
+  if (c < 0) return tintFor(TINT_KIND[id], biomes, x, z, out);
+  out[0] = c >> 16; out[1] = c >> 8 & 255; out[2] = c & 255;
+}
 function shouldDrawFace(id: number, n: number, fancyLeaves: boolean): boolean {
   if (IS_OPAQUE[n]) return false;
   if (n === id) {
@@ -329,7 +338,7 @@ export function meshSection(input: MeshInput): MeshResult {
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
         b.reserve(6);
-        tintFor(TINT_KIND[id], biomes, x, z, tint);
+        tintOf(id, 0, biomes, x, z, tint);
         for (let f = 0; f < 6; f++) {
           const fi = i + FRONT_OFFSET[f];
           const n = blocks[fi];
@@ -383,7 +392,10 @@ function cellLight(light: Uint8Array, i: number): [number, number] {
 }
 
 function emitCross(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
-  tintFor(TINT_KIND[id], input.biomes, x, z, tint);
+  // (The upper half of a tall one asks what is beneath the lower.)
+  let under = input.blocks[i + FRONT_OFFSET[3]];
+  if (y > 0 && TINT_KIND[id] === 1 && TINT_KIND[under] === 1 && DYE[under] < 0) under = input.blocks[i + 2 * FRONT_OFFSET[3]];
+  tintOf(id, under, input.biomes, x, z, tint);
   const layer = FACE_TILES[id * 6 + 2];
   const [sky, blk] = cellLight(input.light, i);
   const lo = 1, hi = 15; // inset like the vanilla cross model

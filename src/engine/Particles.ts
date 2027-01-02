@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, type BlockDef } from '../world/blocks';
+import { BLOCKS, FLUID_KIND, FLUID_WATER, IS_GRASS, type BlockDef } from '../world/blocks';
 import { flatIcon, getItem } from '../inventory/items';
 import { moveBody, type BlockSource, type Body } from '../player/physics';
 import { FACE_NORTH, FACE_TILES, FACE_UP, tileIndex } from './tiles';
@@ -138,13 +138,13 @@ export class Particles {
   /** Texture layer and colour of a block's particles (vanilla "particle" texture). */
   private blockLook(def: BlockDef, x: number, z: number): { layer: number; r: number; g: number; b: number } {
     let layer: number;
-    if (def.id === GRASS_BLOCK) layer = tileIndex('dirt');
+    if (IS_GRASS[def.id]) layer = tileIndex('dirt');
     else if (def.renderType === 'bed') layer = tileIndex('bed_bottom'); // vanilla: the planks
     else if (def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'seagrass') layer = FACE_TILES[def.id * 6 + FACE_UP];
     else layer = FACE_TILES[def.id * 6 + FACE_NORTH];
     // Terrain particles are 0.6 grey times the block's biome colour (grass blocks show plain dirt).
     let r = 0.6, g = 0.6, b = 0.6;
-    if (def.tint !== 'none' && def.id !== GRASS_BLOCK) {
+    if (def.tint !== 'none' && !IS_GRASS[def.id]) {
       const c = this.tint(Math.floor(x), Math.floor(z), def.tint);
       r *= ((c >> 16) & 255) / 255; g *= ((c >> 8) & 255) / 255; b *= (c & 255) / 255;
     }

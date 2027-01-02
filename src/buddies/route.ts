@@ -31,7 +31,7 @@ for (const b of B.BLOCKS) {
 export const NATURAL = new Uint8Array(B.BLOCK_COUNT);
 for (const b of B.BLOCKS) {
   const n = b.name.slice(11);
-  if (b.hardness >= 0 && /^(stone|grass_block|dirt|coarse_dirt|podzol|mycelium|mud|sand|red_sand|gravel|sandstone|red_sandstone|clay|granite|diorite|andesite|deepslate|cobbled_deepslate|cobblestone|tuff|calcite|snow|snow_block|ice|packed_ice|blue_ice|netherrack|basalt|blackstone|soul_sand|soul_soil|crimson_nylium|warped_nylium|nether_wart_block|warped_wart_block|end_stone|terracotta|mushroom_stem|red_mushroom_block|brown_mushroom_block|\w+_ore|infested_\w+|dripstone_block|\w*leaves|vine\w*|bamboo\w*|cactus\w*|sculk)$/.test(n)
+  if (b.hardness >= 0 && /^(stone|(?:\w+_)?grass_block|dirt|coarse_dirt|podzol|mycelium|mud|sand|red_sand|gravel|sandstone|red_sandstone|clay|granite|diorite|andesite|deepslate|cobbled_deepslate|cobblestone|tuff|calcite|snow|snow_block|ice|packed_ice|blue_ice|netherrack|basalt|blackstone|soul_sand|soul_soil|crimson_nylium|warped_nylium|nether_wart_block|warped_wart_block|end_stone|terracotta|mushroom_stem|red_mushroom_block|brown_mushroom_block|\w+_ore|infested_\w+|dripstone_block|\w*leaves|vine\w*|bamboo\w*|cactus\w*|sculk)$/.test(n)
     && !Object.values(B.PERSISTENT_LEAVES).includes(b.id)) NATURAL[b.id] = 1;
 }
 const FALLS = new Uint8Array(B.BLOCK_COUNT);

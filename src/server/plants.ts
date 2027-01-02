@@ -137,7 +137,7 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
       if (here === B.AIR || here === B.SNOW || (B.IS_REPLACEABLE[here] === 1 && B.FLUID_KIND[here] === 0 && !B.ANY_LEAF_KIND[here])) w.setBlock(bx, by, bz, id);
     },
     vine: (bx, by, bz, id) => { if (by >= w.minY && by < w.maxY && w.isLoadedAt(bx, bz) && w.getBlock(bx, by, bz) === B.AIR) w.setBlock(bx, by, bz, id); },
-    ground: (bx, by, bz) => { const g = w.getBlock(bx, by, bz); if (g === B.GRASS_BLOCK || g === B.PODZOL) w.setBlock(bx, by, bz, B.DIRT); },
+    ground: (bx, by, bz) => { const g = w.getBlock(bx, by, bz); if (B.IS_GRASS[g] || g === B.PODZOL) w.setBlock(bx, by, bz, B.DIRT); },
     floor: (bx, bz, by) => { let f = by; while (f > w.minY && by - f < 24 && !B.IS_SOLID[w.getBlockOr(bx, f, bz, B.STONE)]) f--; return f; },
     root: (bx, by, bz) => {
       if (by < w.minY || by >= w.maxY || !w.isLoadedAt(bx, bz)) return;

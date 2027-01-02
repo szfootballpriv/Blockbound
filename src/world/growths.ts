@@ -22,11 +22,11 @@ export const backs = (w: BlockReader, x: number, y: number, z: number, side: num
 
 const named = (re: RegExp): Uint8Array => Uint8Array.from(BLOCKS, (b) => (re.test(b.name.slice(11)) ? 1 : 0));
 /** vanilla #supports_vegetation and what each plant adds to it. */
-const EARTH = /^(dirt|grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|pale_moss_block|mud|muddy_mangrove_roots|farmland(_\d+)?)$/;
+const EARTH = /^(dirt|(?:\w+_)?grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|pale_moss_block|mud|muddy_mangrove_roots|farmland(_\d+)?)$/;
 export const EARTHY = named(EARTH);
 const AZALEA_GROUND = named(new RegExp(`${EARTH.source}|^clay$`)), LEAF_GROUND = AZALEA_GROUND, SMALL_LEAF_GROUND = named(/^(clay|moss_block)$/);
 /** What moss takes over (vanilla #moss_replaceable), and what sulfur and dripstone do. */
-export const MOSS_TAKES = named(/^(stone|granite|diorite|andesite|tuff|deepslate(_[xz])?|cave_vines(_\w+)?|dirt|coarse_dirt|podzol|grass_block|mycelium|rooted_dirt|mud|muddy_mangrove_roots|moss_block|pale_moss_block)$/);
+export const MOSS_TAKES = named(/^(stone|granite|diorite|andesite|tuff|deepslate(_[xz])?|cave_vines(_\w+)?|dirt|coarse_dirt|podzol|(?:\w+_)?grass_block|mycelium|rooted_dirt|mud|muddy_mangrove_roots|moss_block|pale_moss_block)$/);
 
 export const wetSource = (id: number): boolean => FLUID_KIND[id] === FLUID_WATER && FLUID_LEVEL[id] === 0;
 /** This block standing in water, or out of it: itself when it is one that cannot. */

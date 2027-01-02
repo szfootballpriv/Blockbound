@@ -37,7 +37,7 @@ const RULES: [RegExp, number | ((m: RegExpMatchArray) => number)][] = [
   [/^(gold_block|raw_gold_block|bell|light_weighted_pressure_plate)$/, MAP.gold],
   [/^(diamond_block|beacon|prismarine_brick.*|dark_prismarine.*|conduit)$/, MAP.diamond], [/^prismarine/, MAP.cyan], [/^sea_lantern$/, MAP.quartz],
   [/^lapis_block$/, MAP.lapis], [/^emerald_block$/, MAP.emerald],
-  [/^(grass_block|slime_block)$/, MAP.grass], [/^mycelium$/, MAP.purple], [/^(podzol|campfire|soul_campfire)$/, MAP.podzol],
+  [/^((?:\w+_)?grass_block|slime_block)$/, MAP.grass], [/^mycelium$/, MAP.purple], [/^(podzol|campfire|soul_campfire)$/, MAP.podzol],
   [/^(moss_block|moss_carpet)$/, MAP.green], [/^sculk/, MAP.black], [/^mud$/, 45], [/^(packed_mud|mud_brick.*)$/, 44], [/mangrove_roots/, MAP.podzol],
   [/^(dirt|coarse_dirt|rooted_dirt|dirt_path|farmland|jukebox|granite.*|polished_granite.*|brown_mushroom_block)$|^jungle_(planks|slab|stairs|fence|door|trapdoor)/, MAP.dirt],
   [/red_sand/, MAP.orange], [/sand(stone.*)?$|sandstone|^(birch_|stripped_birch_|end_stone|glowstone|bone_block|turtle_egg|scaffolding|ochre_froglight)/, MAP.sand],

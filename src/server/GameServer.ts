@@ -313,7 +313,7 @@ const MENU_RANGE = 8;
 /** Levels of an effect on a player (0: none). */
 const levelOf = (p: ServerPlayer, id: EffectId): number => { const e = p.stats.effects.get(id); return e ? e.amplifier + 1 : 0; };
 const isAxe = (item: string | undefined): boolean => !!item && getItem(item)?.tool?.kind === 'axe';
-const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.STONE, B.GRAVEL, B.TERRACOTTA_BLOCK]);
+const SPAWN_GROUND = new Set([...B.GRASSES, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.STONE, B.GRAVEL, B.TERRACOTTA_BLOCK]);
 
 /**
  * The integrated (authoritative) game server. Every gameplay mutation -
@@ -4508,7 +4508,7 @@ export class GameServer {
   till(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     const w = this.world;
     const id = w.getBlock(x, y, z);
-    const to = id === B.GRASS_BLOCK || id === B.DIRT ? B.FARMLAND[0] : id === B.COARSE_DIRT ? B.DIRT : -1;
+    const to = B.IS_GRASS[id] || id === B.DIRT ? B.FARMLAND[0] : id === B.COARSE_DIRT ? B.DIRT : -1;
     if (to < 0 || face === 3 /* bottom */ || y + 1 >= w.maxY || w.getBlock(x, y + 1, z) !== AIR) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     w.setBlock(x, y, z, to);
@@ -4572,7 +4572,7 @@ export class GameServer {
     } else if (id === B.SEAGRASS) {
       // vanilla SeagrassBlock.performBonemeal: taller, where there is water for it.
       if (!this.growSeagrass(x, y, z)) return false;
-    } else if (id === B.GRASS_BLOCK) {
+    } else if (B.IS_GRASS[id]) {
       if (y + 1 >= w.maxY || w.getBlock(x, y + 1, z) !== AIR) return false;
       this.spreadGrass(x, y, z);
       wide = true;
@@ -4653,7 +4653,7 @@ export class GameServer {
         py += Math.floor(((rng.nextInt(3) - 1) * rng.nextInt(3)) / 2);
         pz += rng.nextInt(3) - 1;
         if (py <= w.minY || py >= w.maxY || !w.isLoadedAt(px, pz)) continue outer;
-        if (w.getBlock(px, py - 1, pz) !== B.GRASS_BLOCK || getBlock(w.getBlock(px, py, pz)).solid) continue outer;
+        if (!B.IS_GRASS[w.getBlock(px, py - 1, pz)] || getBlock(w.getBlock(px, py, pz)).solid) continue outer;
       }
       const here = w.getBlock(px, py, pz);
       if (here === B.SHORT_GRASS && rng.nextInt(10) === 0 && py + 1 < MAX_Y && w.getBlock(px, py + 1, pz) === AIR) {

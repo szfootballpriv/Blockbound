@@ -55,7 +55,7 @@ export function muffled(w: GameServer['world'], x0: number, y0: number, z0: numb
 
 /** What sculk spreads into (vanilla #sculk_replaceable). */
 const TAKES = new Uint8Array(B.BLOCK_COUNT);
-for (const b of B.BLOCKS) if (/^blockbound:(stone|deepslate|tuff|granite|diorite|andesite|dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|muddy_mangrove_roots|clay|gravel|sand|red_sand|sandstone|red_sandstone|terracotta|\w+_terracotta|moss_block|netherrack|basalt|smooth_basalt|soul_sand|soul_soil|crimson_nylium|warped_nylium|end_stone|calcite|dripstone_block|snow_block)$/.test(b.name)) TAKES[b.id] = 1;
+for (const b of B.BLOCKS) if (/^blockbound:(stone|deepslate|tuff|granite|diorite|andesite|dirt|coarse_dirt|rooted_dirt|(?:\w+_)?grass_block|podzol|mycelium|mud|muddy_mangrove_roots|clay|gravel|sand|red_sand|sandstone|red_sandstone|terracotta|\w+_terracotta|moss_block|netherrack|basalt|smooth_basalt|soul_sand|soul_soil|crimson_nylium|warped_nylium|end_stone|calcite|dripstone_block|snow_block)$/.test(b.name)) TAKES[b.id] = 1;
 /** Sculk on its way out from a catalyst: where, and how much is left of it. */
 interface Growth { x: number; y: number; z: number; charge: number; wait: number; idle: number; from: Kept }
 const MOST_GROWTHS = 32, KEEPS_CLEAR = 4, GROWTH_COST = 10;

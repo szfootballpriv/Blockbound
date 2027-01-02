@@ -8,6 +8,33 @@ export interface Voice { rate: number; channels: number; codec: 'aac' | 'opus'; 
 
 interface Box { type: string; at: number; end: number }
 
+/** The decoder's own configuration, inside descriptors inside descriptors (ISO 14496-1). */
+function special(b: Uint8Array, at: number, end: number): Uint8Array | null {
+  while (at < end) {
+    const tag = b[at++];
+    let n = 0, c: number;
+    do { c = b[at++]; n = n << 7 | (c & 127); } while (c & 128 && at < end);
+    if (tag === 5) return b.slice(at, at + n);
+    if (tag === 3) { const f = b[at + 2]; at += 3 + (f & 128 ? 2 : 0) + (f & 64 ? 1 + b[at + 3] : 0) + (f & 32 ? 2 : 0); } else if (tag === 4) at += 13; else at += n;
+  }
+  return null;
+}
+const RATES = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8000, 7350];
+/**
+ * What a player has to know of AAC (the two bytes or so called
+ * AudioSpecificConfig), from what an encoder says of itself: Safari hands
+ * out the whole descriptor they are wrapped in, and wrapped once more no
+ * player knows them: the film was silent. Without a word from the encoder
+ * they are written from scratch.
+ */
+export function aacConfig(said: Uint8Array, rate: number, channels: number): Uint8Array {
+  const c = said[0] === 3 ? special(said, 0, said.length) : said;
+  if (c && c.length >= 2 && c[0] >> 3 > 0) return c;
+  const i = RATES.indexOf(rate), low = 2 << 11;
+  return i >= 0 ? new Uint8Array([(low | i << 7 | channels << 3) >> 8, (low | i << 7 | channels << 3) & 255])
+    : new Uint8Array([0x17, 0x80 | rate >> 17 & 127, rate >> 9 & 255, rate >> 1 & 255, (rate & 1) << 7 | channels << 3]);
+}
+
 export class Fragments {
   private rest = new Uint8Array(0);
   /** What the sound is in, once the head has been read. */
@@ -67,24 +94,12 @@ export class Fragments {
       const version = v.getUint16(e.at + 8), inner = e.at + 28 + (version === 1 ? 16 : version === 2 ? 36 : 0), channels = version === 2 ? 2 : v.getUint16(e.at + 16);
       const rate = v.getUint32(e.at + 24) >>> 16 || this.scale;
       if (e.type === 'Opus') { this.voice = { rate: 48_000, channels, codec: 'opus', config: new Uint8Array() }; continue; }
-      const d = this.find(v, inner, e.end, 'esds') ?? this.find(v, inner, e.end, 'wave', 'esds'), config = d && this.special(b, d.at + 4, d.end);
+      const d = this.find(v, inner, e.end, 'esds') ?? this.find(v, inner, e.end, 'wave', 'esds'), config = d && special(b, d.at + 4, d.end);
       if (config) this.voice = { rate, channels, codec: 'aac', config };
     }
     const trex = this.find(v, at, end, 'mvex', 'trex');
     if (trex) this.usual = { long: v.getUint32(trex.at + 12), size: v.getUint32(trex.at + 16) };
   }
-  /** The decoder's own configuration, inside descriptors inside descriptors (ISO 14496-1). */
-  private special(b: Uint8Array, at: number, end: number): Uint8Array | null {
-    while (at < end) {
-      const tag = b[at++];
-      let n = 0, c: number;
-      do { c = b[at++]; n = n << 7 | (c & 127); } while (c & 128 && at < end);
-      if (tag === 5) return b.slice(at, at + n);
-      if (tag === 3) { const f = b[at + 2]; at += 3 + (f & 128 ? 2 : 0) + (f & 64 ? 1 + b[at + 3] : 0) + (f & 32 ? 2 : 0); } else if (tag === 4) at += 13; else at += n;
-    }
-    return null;
-  }
-
   private readFragment(v: DataView, at: number, end: number): void {
     this.runs = [];
     for (const traf of this.boxes(v, at, end)) {

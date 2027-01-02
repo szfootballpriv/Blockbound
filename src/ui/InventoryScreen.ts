@@ -35,13 +35,18 @@ export interface InventoryActions {
   key(slot: number, to: number | 'one' | 'all'): void;
   /** The same over something of the creative list: a stack of it goes to that hotbar slot. */
   creativeKey(stack: ItemStack, to: number): void;
-  creativeTrash(): void;
+  /** What is held goes; or, on one's own page with Shift, everything one has (vanilla). */
+  creativeTrash(all: boolean): void;
   /** A stonecutter's pattern or a trader's offer was picked. */
   button(index: number): void;
   /** A name was written at an anvil. */
   rename(name: string): void;
   close(): void;
 }
+
+/** The creative page that shows one's own things (vanilla's Survival Inventory tab). */
+const MINE = 'mine';
+const LIST_HINT = 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.', OWN_HINT = 'Everything you have. Shift-click moves an item between the hotbar and the rest. Shift-click the bin to clear it all.';
 
 /** Touch: holding a slot this long acts as a right click (split a stack / place one). */
 const LONG_PRESS_MS = 400;
@@ -107,7 +112,7 @@ export class InventoryScreen {
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
   /** The page of the creative inventory one is on; it stays when it is closed. */
-  private page: CreativeTab = 'all';
+  private page: CreativeTab | typeof MINE = 'all';
 
   constructor(parent: HTMLElement, private actions: InventoryActions) {
     this.root = document.createElement('div');
@@ -312,14 +317,16 @@ export class InventoryScreen {
           <div class="title" data-page>Creative Inventory</div>
           <input class="inv-search" type="text" placeholder="Search..." aria-label="Search items">
           <div class="grid palette" data-palette></div>
-          <div class="title" style="margin-top:calc(5*var(--px))">Hotbar</div>
+          <div class="own-top" data-own-top></div>
+          <div class="grid" data-own></div>
+          <div class="title" style="margin-top:calc(5*var(--px))" data-hotbar-title>Hotbar</div>
           <div class="grid" data-hotbar></div>
           <div class="creative-bottom">
             <div class="armor-col armor-row" data-testid="armor-slots"></div>
             <div class="inv-slot trash" data-trash title="Destroy Item"></div>
           </div>
         ` : `${top}${playerGrids}`}
-        <div class="inv-hint">${creative ? 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
+        <div class="inv-hint" data-hint>${creative ? LIST_HINT : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>${creative ? '</div>' : ''}`;
     const size = this.gridSize;
@@ -339,7 +346,7 @@ export class InventoryScreen {
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
       search.addEventListener('input', () => { this.search = search.value.toLowerCase(); if (this.search) this.page = 'all'; this.renderPalette(); });
-      for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.addEventListener('click', () => { this.page = b.dataset.creative as CreativeTab; this.search = search.value = ''; this.renderPalette(); });
+      for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.addEventListener('click', () => { this.page = b.dataset.creative as CreativeTab | typeof MINE; this.search = search.value = ''; this.renderPalette(); });
       search.addEventListener('keydown', (e) => {
         e.stopPropagation(); // typing "e" must not close the screen
         if (e.key === 'Escape') { search.blur(); this.actions.close(); }
@@ -354,7 +361,7 @@ export class InventoryScreen {
       this.tipOnHold(el, tip);
     }
     const trash = this.root.querySelector('[data-trash]');
-    trash?.addEventListener('mousedown', (e) => { e.preventDefault(); this.actions.creativeTrash(); });
+    trash?.addEventListener('mousedown', (e) => { e.preventDefault(); this.actions.creativeTrash(this.page === MINE && (e as MouseEvent).shiftKey); });
     // Menu slots (crafting grid, result, furnace).
     for (const g of this.root.querySelectorAll<HTMLElement>('[data-menu-grid]')) {
       const [from, to] = g.dataset.menuGrid!.split('-').map(Number);
@@ -389,8 +396,7 @@ export class InventoryScreen {
       this.bindSlot(off, (b, shift) => this.actions.click(OFFHAND_SLOT, b, shift), () => tooltipHtml(this.snap?.offhand));
       (this.root.querySelector('.off-col') ?? armorCol).appendChild(off);
     }
-    if (creative) this.renderPalette();
-    this.renderSlots();
+    if (creative) this.renderPalette(); else this.renderSlots();
   }
 
   /** Keys of the game while this is open: over a slot they move its stack (vanilla's hotbar, offhand and drop keys). True if the key is used up. */
@@ -499,12 +505,13 @@ export class InventoryScreen {
     const pal = this.root.querySelector<HTMLDivElement>('[data-palette]');
     if (!pal) return;
     pal.innerHTML = '';
+    this.showOwn(this.page === MINE);
+    if (this.page === MINE) return;
     // Every enchantment has its book, at its highest level; a search finds the others too (vanilla's ingredients and search tabs).
     const books = ENCHANTMENTS.flatMap((e) => Array.from({ length: this.search ? e.max : 1 }, (_, i): ItemStack => ({ item: ENCHANTED_BOOK, count: 1, ench: { [e.id]: this.search ? i + 1 : e.max } })));
     const all: ItemStack[] = [...creativeItems().map((i) => ({ item: i.id, count: 1 })), ...books];
     const page = this.page, on = this.listOf(page, all);
     this.root.querySelector('[data-page]')!.textContent = page === 'all' ? 'Creative Inventory' : CREATIVE_TABS[page][0];
-    for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.classList.toggle('on', b.dataset.creative === page);
     pal.scrollTop = 0;
     const words = (s: ItemStack) => [getItem(s.item)!.displayName, ...enchantList(s.ench).map((e) => e.name)].join(' ').toLowerCase();
     for (const s of on) {
@@ -520,6 +527,33 @@ export class InventoryScreen {
     }
   }
 
+  /**
+   * One's own things in place of the list: the armor about the figure, what
+   * the other hand holds, and all that is carried. The armor slots are the
+   * same ones that stand in a row beneath the lists.
+   */
+  private showOwn(own: boolean): void {
+    const panel = this.root.querySelector<HTMLElement>('.inventory-panel')!, top = panel.querySelector<HTMLElement>('[data-own-top]')!, main = panel.querySelector<HTMLElement>('[data-own]')!;
+    const armor = panel.querySelector<HTMLElement>('.armor-col')!, trash = panel.querySelector<HTMLElement>('[data-trash]')!, row = panel.querySelector<HTMLElement>('.creative-bottom')!;
+    panel.classList.toggle('own', own);
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.classList.toggle('on', b.dataset.creative === this.page);
+    armor.classList.toggle('armor-row', !own);
+    panel.querySelector('[data-hint]')!.textContent = own ? OWN_HINT : LIST_HINT;
+    if (own && !top.firstChild) {
+      panel.querySelector('[data-page]')!.textContent = 'Your Inventory';
+      const figure = document.createElement('div');
+      figure.className = 'player-preview'; figure.dataset.testid = 'player-preview'; figure.innerHTML = '<img alt="">';
+      top.append(armor, figure, trash);
+      main.dataset.main = '';
+    } else if (!own && top.firstChild) {
+      this.preview?.unmount();
+      row.append(armor, trash);
+      top.textContent = main.textContent = '';
+      delete main.dataset.main;
+    }
+    this.renderSlots();
+  }
+
   /** What is on a page of the creative inventory, in its order. */
   private listOf(page: CreativeTab, all: ItemStack[]): ItemStack[] {
     if (page === 'all') return all;
@@ -528,8 +562,8 @@ export class InventoryScreen {
   }
   /** The tabs at both sides of the creative inventory. */
   private creativeTabs(): string {
-    const tabs = Object.keys(CREATIVE_TABS) as CreativeTab[], half = tabs.length / 2;
-    return [tabs.slice(0, half), tabs.slice(half)].map((side, i) => `<div class="creative-tabs ${i ? 'right' : 'left'}">${side.map((t) => `<button class="recipe-tab" data-creative="${t}" title="${CREATIVE_TABS[t][0].replace('&', '&amp;')}" aria-label="${CREATIVE_TABS[t][0].replace('&', '&amp;')}">${stackHtml({ item: `blockbound:${CREATIVE_TABS[t][1]}`, count: 1 })}</button>`).join('')}</div>`).join('');
+    const tabs = Object.keys(CREATIVE_TABS) as CreativeTab[], half = tabs.length / 2, own = `<button class="recipe-tab own-tab" data-creative="${MINE}" title="Your Inventory" aria-label="Your Inventory"><img src="${itemIcon('blockbound:chest')}" alt=""></button>`;
+    return [tabs.slice(0, half), tabs.slice(half)].map((side, i) => `<div class="creative-tabs ${i ? 'right' : 'left'}">${side.map((t) => `<button class="recipe-tab" data-creative="${t}" title="${CREATIVE_TABS[t][0].replace('&', '&amp;')}" aria-label="${CREATIVE_TABS[t][0].replace('&', '&amp;')}">${stackHtml({ item: `blockbound:${CREATIVE_TABS[t][1]}`, count: 1 })}</button>`).join('')}${i ? own : ''}</div>`).join('');
   }
 
   /** What a recipe wants in this slot of the grid. */

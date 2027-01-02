@@ -6,7 +6,7 @@ import {
 import { LeapAtTargetGoal, MeleeAttackGoal } from './monsters';
 import { NearestMobTargetGoal } from './tamable';
 import { randomWalkTarget } from './pathfinding';
-import { BERRY_AGE, COLLISION, GRASS_BLOCK, SNOW } from '../../world/blocks';
+import { BERRY_AGE, COLLISION, IS_GRASS, SNOW } from '../../world/blocks';
 
 /**
  * The fox (vanilla Fox): shy of players, asleep by day under cover, out at
@@ -178,7 +178,7 @@ class SleepGoal extends Goal {
     if (!env.isDay() || m.inWater || m.target !== null || env.thundering()) return false;
     const x = Math.floor(m.x), y = Math.floor(m.y), z = Math.floor(m.z);
     if (env.seesSky(x, y, z)) return false;
-    if (env.world.getBlockOr(x, y - 1, z, 0) !== GRASS_BLOCK && env.brightness(x, y, z) < 0.5) return false;
+    if (!IS_GRASS[env.world.getBlockOr(x, y - 1, z, 0)] && env.brightness(x, y, z) < 0.5) return false;
     return !alerted(m, env);
   }
   canUse(): boolean { return !this.m.navigating && this.m.onGround && this.canSleep(); }

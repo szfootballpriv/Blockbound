@@ -1,3 +1,5 @@
+import { mend } from './mend';
+
 /** What is known of a clip without opening it. */
 export interface ClipCard {
   id: number;
@@ -71,8 +73,9 @@ export class Gallery {
     });
   }
 
-  film(id: number): Promise<Blob | null> {
-    return this.with(['films'], 'readonly', async (t) => (await done<Blob | undefined>(t.objectStore('films').get(id))) ?? null);
+  async film(id: number): Promise<Blob | null> {
+    const f = await this.with(['films'], 'readonly', async (t) => (await done<Blob | undefined>(t.objectStore('films').get(id))) ?? null);
+    return f && mend(f).catch(() => f);
   }
 
   async rename(id: number, name: string): Promise<void> {

@@ -274,7 +274,7 @@ export class Worker {
     }
     yield* this.collect(9);
     const sapling = `blockbound:${kind}_sapling`;
-    if (got && me.count(sapling) > 0 && /dirt|grass_block|podzol/.test(B.getBlock(w.getBlock(root.x, root.y - 1, root.z)).name) && me.reach(root.x, root.y, root.z) < 4.5 && w.getBlock(root.x, root.y, root.z) === B.AIR) me.put(root.x, root.y, root.z, sapling);
+    if (got && me.count(sapling) > 0 && /dirt|(?:\w+_)?grass_block|podzol/.test(B.getBlock(w.getBlock(root.x, root.y - 1, root.z)).name) && me.reach(root.x, root.y, root.z) < 4.5 && w.getBlock(root.x, root.y, root.z) === B.AIR) me.put(root.x, root.y, root.z, sapling);
     yield* this.sweep();
     return got > 0;
   }
@@ -811,7 +811,7 @@ export class Worker {
     if (c.item === 'blockbound:wheat_seeds' && !B.getBlock(w.getBlock(c.x, c.y - 1, c.z)).name.startsWith('blockbound:farmland')) this.till(c.x, c.y - 1, c.z);
     // What is there already and is something else goes first; the ground itself is as good as the plan's where it is only filling.
     if (id !== B.AIR && !B.getBlock(id).replaceable) {
-      if (c.kind === 'till' && /^blockbound:(dirt|grass_block)$/.test(B.getBlock(id).name)) { /* as it should be */ } else { if (B.getBlock(id).menu || !(yield* me.dig(c.x, c.y, c.z))) return false; }
+      if (c.kind === 'till' && /^blockbound:(dirt|(?:\w+_)?grass_block)$/.test(B.getBlock(id).name)) { /* as it should be */ } else { if (B.getBlock(id).menu || !(yield* me.dig(c.x, c.y, c.z))) return false; }
     }
     if (w.getBlock(c.x, c.y, c.z) === B.AIR || B.getBlock(w.getBlock(c.x, c.y, c.z)).replaceable) {
       const on = c.on ? { x: c.x + c.on[0], y: c.y + c.on[1], z: c.z + c.on[2], face: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].findIndex(([a, b, d]) => a === -c.on![0] && b === -c.on![1] && d === -c.on![2]) } : undefined;

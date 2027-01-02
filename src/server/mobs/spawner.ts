@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
+import { AIR, BEDROCK, BLOCKS, GRASS_BLOCK, IS_GRASS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
 import { CHUNK_SIZE, MAX_Y } from '../../world/constants';
 import { PEACEABLE, STRAYS, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
@@ -214,7 +214,7 @@ export function validFloor(id: number): boolean {
 
 /** May an animal of this kind spawn on this block (vanilla *_SPAWNABLE_ON tags)? */
 export function spawnsOn(type: MobType, floor: number): boolean {
-  return MOBS[type].spawnOn.includes(BLOCKS[floor].name);
+  return MOBS[type].spawnOn.includes(BLOCKS[IS_GRASS[floor] ? GRASS_BLOCK : floor].name);
 }
 
 /** Polar bears stand on ice only in frozen oceans (vanilla #polar_bears_spawn_on_alternate_blocks). */

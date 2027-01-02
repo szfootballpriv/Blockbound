@@ -610,6 +610,11 @@ export function fuelTicks(item: string): number {
   shaped('sea_lantern', ['SCS', 'CCC', 'SCS'], { S: 'prismarine_shard', C: 'prismarine_crystals' }, 'sea_lantern');
   family('prismarine', 'prismarine', true, true); family('prismarine_brick', 'prismarine_bricks'); family('dark_prismarine', 'dark_prismarine');
   smelt('wet_sponge', 'sponge', 0.15);
+  // Grass of another landscape: eight blocks of any, about something that comes from there.
+  for (const [kind, from] of Object.entries({
+    savanna: 'acacia_sapling', badlands: 'red_sand', plains: 'dandelion', forest: 'oak_sapling', birch_forest: 'birch_sapling', dark_forest: 'dark_oak_sapling', dappled_forest: 'poplar_sapling', pale_garden: 'pale_oak_sapling', jungle: 'jungle_sapling',
+    swamp: 'lily_pad', taiga: 'spruce_sapling', snowy: 'snowball', windswept: 'gravel', meadow: 'cornflower', stony_peaks: 'calcite', cherry_grove: 'cherry_sapling', river: 'clay_ball', sulfur_caves: 'sulfur', '': 'bone_meal',
+  })) shaped(`${kind || 'plain'}_grass_block`, ['GGG', 'GFG', 'GGG'], { G: '#grass_blocks', F: from }, `${kind && `${kind}_`}grass_block`, 8);
   shaped('coarse_dirt', ['DG', 'GD'], { D: 'dirt', G: 'gravel' }, 'coarse_dirt', 4);
   shaped('diorite', ['CQ', 'QC'], { C: 'cobblestone', Q: 'quartz' }, 'diorite', 2); shapeless('granite', ['diorite', 'quartz'], 'granite'); shapeless('andesite', ['diorite', 'cobblestone'], 'andesite', 2);
   cuts('stone', 'cobblestone', 'cobblestone_slab', 'cobblestone_stairs', 'cobblestone_wall'); cuts('deepslate', 'cobbled_deepslate', ...STONECUTTING[ns('cobbled_deepslate')].map((i) => i.slice(11))); cuts('tuff', 'polished_tuff');

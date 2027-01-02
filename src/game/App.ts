@@ -6,7 +6,7 @@ import { Gallery, fileName } from '../clips/Gallery';
 import { GalleryMenu } from '../ui/GalleryMenu';
 import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
-import { loadedLook, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOT_BASE, OFFHAND_SLOT, loadedLook, type ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
 import { FACE_TILES, LAYER_ANIM } from '../engine/tiles';
 import { WorkerPool } from '../world/WorkerPool';
@@ -214,7 +214,16 @@ export class App {
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
       key: (slot, to) => this.game?.send({ t: 'inventoryKey', slot, to }),
       creativeKey: (item, to) => this.game?.send({ t: 'creativeSetSlot', slot: to, stack: { ...item, count: getItem(item.item)?.maxStack ?? 64 } }),
-      creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
+      creativeTrash: (all) => {
+        const g = this.game;
+        if (!g) return;
+        g.send({ t: 'creativeSetCursor', stack: null });
+        if (!all) return;
+        const { slots, armor, offhand } = g.inventory, clear = (slot: number) => g.send({ t: 'creativeSetSlot', slot, stack: null });
+        slots.forEach((s, i) => { if (s) clear(i); });
+        armor?.forEach((s, i) => { if (s) clear(ARMOR_SLOT_BASE + i); });
+        if (offhand) clear(OFFHAND_SLOT);
+      },
       button: (index) => this.game?.send({ t: 'menuButton', index }),
       placeRecipe: (id, most) => this.game?.send({ t: 'placeRecipe', id, most }),
       bookPrefs: () => ({ open: this.settings.recipeBook, makeable: this.settings.recipesMakeable }),

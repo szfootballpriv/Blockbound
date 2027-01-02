@@ -18,7 +18,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 
 ## Fixes
 
-- [ ] 1. Clips have no sound ("clipping still doesn't have sound")
+- [x] 1. Clips have no sound ("clipping still doesn't have sound")
 - [x] 2. Stun slam training: the shield comes back after 1 second
 - [x] 3. Signs hold water back (Java: water does not flow into a sign, and does not break it)
 - [x] 4. Water pushes mobs
@@ -40,8 +40,8 @@ Written down from the user's messages. **Order the user set: first the stage (al
 
 ## World and menus
 
-- [ ] 17. The yellow grass of the savanna as a block of its own, and the same for every other kind of grass
-- [ ] 18. A place to look at your own inventory in creative mode
+- [x] 17. The yellow grass of the savanna as a block of its own, and the same for every other kind of grass
+- [x] 18. A place to look at your own inventory in creative mode
 - [ ] 19. Trial chambers much closer to Java: bigger, far more vaults and the rest; chance of an ominous bottle a bit higher
 
 ## Bots, in every mode

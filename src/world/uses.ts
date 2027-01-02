@@ -1,4 +1,4 @@
-import { ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASSES, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
@@ -19,7 +19,7 @@ export function cooksOver(item: string): string | null {
 /** What an axe changes: logs, waxed copper and copper gone green (vanilla AxeItem). */
 export const axeWorks = (id: number): boolean => STRIPPED.has(id) || UNWAXED.has(id) || COPPER_BEFORE.has(id);
 /** What a shovel treads into a path (vanilla ShovelItem.FLATTENABLES). */
-const PATHS: ReadonlySet<number> = new Set([GRASS_BLOCK, DIRT, PODZOL, COARSE_DIRT]);
+const PATHS: ReadonlySet<number> = new Set([...GRASSES, DIRT, PODZOL, COARSE_DIRT]);
 export const flattens = (id: number): boolean => PATHS.has(id);
 /** What grows in a flower pot, by the item in hand. */
 export const pots = (item: string | null): string | null => { const n = item?.slice(11) ?? ''; return (POTTED as readonly string[]).includes(n) ? n : null; };

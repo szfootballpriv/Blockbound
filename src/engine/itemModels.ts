@@ -29,9 +29,9 @@ export interface ItemModel {
 
 const cache = new Map<string, ItemModel>();
 
-function tintColor(kind: BlockDef['tint']): [number, number, number] {
-  let c = 0xffffff;
-  switch (kind) {
+function tintColor(def: BlockDef): [number, number, number] {
+  let c = def.dye ?? 0xffffff;
+  if (def.dye === null) switch (def.tint) {
     case 'grass': c = biomeById(PLAINS).grassColor; break;
     case 'foliage': c = biomeById(PLAINS).foliageColor; break;
     case 'birch': c = BIRCH_FOLIAGE; break;
@@ -161,7 +161,7 @@ function fenceModel(def: BlockDef): THREE.BufferGeometry {
 /** A block as a little cube, or its bottom `high` pixels (a carpet lies flat). */
 function cubeModel(def: BlockDef, high = 16): THREE.BufferGeometry {
   const b = new Builder();
-  const t = tintColor(def.tint);
+  const t = tintColor(def);
   const L = (face: number) => FACE_TILES[def.id * 6 + face];
   const h = 0.5, turned = (face: number, at: number[][]) => { const q = FACE_ROT[def.id * 6 + face]; return q ? at.map((_, c) => at[(c - q) & 3]) : at; };
   // UVs are in image space: (0,0) is the top-left texel.
@@ -270,7 +270,7 @@ export function itemModel(itemId: string): ItemModel {
     const def = BLOCKS[item.block];
     const flat = flatIcon(item);
     if (flat) {
-      model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
+      model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def) : [1, 1, 1]), cube: false };
     } else {
       // (vanilla button_inventory: one that nobody has pressed, in the middle of its block.)
       model = def.name.endsWith('_button') ? { geometry: boxesModel(def.id, [5, 6, 6, 11, 10, 10]), cube: true } : blockModel(def.id);

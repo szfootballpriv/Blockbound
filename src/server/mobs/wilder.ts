@@ -1,4 +1,4 @@
-import { AIR, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, GRAVEL, IS_SOLID, PACKED_ICE, SNOW_BLOCK, STONE } from '../../world/blocks';
+import { AIR, FLUID_KIND, FLUID_WATER, GRASSES, GRAVEL, IS_SOLID, PACKED_ICE, SNOW_BLOCK, STONE } from '../../world/blocks';
 import type { World } from '../../world/World';
 import { SPRINT, type Mob } from './Mob';
 import { Goal, JUMP, LOOK, MOVE, StrollGoal, TARGET, setMobGoals, type MobEnv, type MobPlayer } from './goals';
@@ -70,7 +70,7 @@ setMobGoals('jaguar', (m, env, goals, targets) => {
 
 // --- Snow leopards ---------------------------------------------------------------------------
 
-const CRAG: ReadonlySet<number> = new Set([SNOW_BLOCK, STONE, PACKED_ICE, GRAVEL, GRASS_BLOCK]);
+const CRAG: ReadonlySet<number> = new Set([SNOW_BLOCK, STONE, PACKED_ICE, GRAVEL, ...GRASSES]);
 const CRAG_LEAP = {
   across: 6, up: 5, pause: (env: Pick<MobEnv, 'rand'>) => 500 + Math.floor(env.rand() * 900),
   prefer: (w: World, x: number, y: number, z: number) => CRAG.has(w.getBlockOr(x, y - 1, z, AIR)),
