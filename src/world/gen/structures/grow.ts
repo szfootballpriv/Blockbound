@@ -8,7 +8,7 @@ import { Brush, Frame, meets, OPPOSITE, type Box, type Page } from './page';
  * as long as there is room (vanilla StructurePiecesBuilder and jigsaws). A
  * piece is entered at (0, 0, 0) of its frame and goes on to the back.
  */
-export interface Way { a: number; h: number; d: number; /** The way one leaves by, as the piece sees it: 'north' is straight on. */ to: Horizontal; /** Only pieces with this mark fit. */ kind?: string }
+export interface Way { a: number; h: number; d: number; /** The way one leaves by, as the piece sees it: 'north' is straight on. */ to: Horizontal; /** Only pieces with this mark fit. */ kind?: string; /** What the whole is strung on: goes on before anything else does. */ lead?: boolean }
 export interface Mold<T = undefined> {
   name: string; weight: number;
   /** At most so many of them. */
@@ -44,11 +44,11 @@ export function grow<T>(first: Mold<T>, at: Frame, s: Soil<T>): Grown<T>[] {
   };
   while (line.length && all.length < s.most) {
     // Mostly the oldest end first, so that it spreads to all sides.
-    const { from, i } = line.splice(r.next() < 0.75 ? 0 : r.nextInt(line.length), 1)[0];
+    const lead = line.findIndex((e) => e.from.mold.ways[e.i].lead), { from, i } = line.splice(lead >= 0 ? lead : r.next() < 0.75 ? 0 : r.nextInt(line.length), 1)[0];
     if (from.step >= s.steps || !place(from, i, s.molds)) if (s.last) place(from, i, s.last);
   }
   if (s.last) for (const { from, i } of line) place(from, i, s.last);
   return all;
 }
 /** The pieces as parts of a plan. */
-export const partsOf = <T>(all: Grown<T>[], loose = false): Part[] => all.map((g) => ({ box: g.box, draw: (page) => g.mold.draw(new Brush(page, g.f), g, page), ...(loose ? { loose } : {}) }));
+export const partsOf = <T>(all: Grown<T>[], loose = false): Part[] => all.map((g) => ({ name: g.mold.name, box: g.box, draw: (page) => g.mold.draw(new Brush(page, g.f), g, page), ...(loose ? { loose } : {}) }));

@@ -6,7 +6,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 **The whole order, as the user set it on 1 January** ("After all mcc games are done btw it's the list then all the java features blocks and everything then it's stage 13 report and then stage 14 and 15 I'll send after that"):
 
 1. the seven minigames, all done
-2. this list
+2. this list, with a report of it at the end, point by point (user, 2 Jan: "Also I want a report of the list too")
 3. everything Java has that is still missing, blocks and features (`docs/PARITY.md`)
 4. the Stage 13 report
 5. Stages 14 and 15, which the user sends after that
@@ -42,7 +42,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 
 - [x] 17. The yellow grass of the savanna as a block of its own, and the same for every other kind of grass
 - [x] 18. A place to look at your own inventory in creative mode
-- [ ] 19. Trial chambers much closer to Java: bigger, far more vaults and the rest; chance of an ominous bottle a bit higher
+- [x] 19. Trial chambers much closer to Java: bigger, far more vaults and the rest; chance of an ominous bottle a bit higher
 
 ## Bots, in every mode
 

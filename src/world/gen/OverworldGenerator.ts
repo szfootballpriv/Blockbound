@@ -181,11 +181,11 @@ export class OverworldGenerator implements ChunkGenerator {
     });
     this.geodes = version < 6 ? null : new Geodes(seed, (x, y, z) => y < this.surfaceAt(x, z) && this.openAt(x, y, z, this.surfaceAt(x, z)) < 0 && !this.lakesNear(x, z, 0));
     this.seas = version < 6 ? null : new Seas(seed, { biome: (x, z) => this.climateAt(x, z).biome, floor: (x, z) => this.surfaceAt(x, z) });
-    const known = readExplored(explored);
+    const known = readExplored(explored), older = new Set(explored?.split(' '));
     this.structures = version < 5 && !known ? null : new Structures(KINDS, {
       seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome, ...(this.land && { below: (x: number, y: number, z: number) => this.land!.below(x, y, z) }),
       wet: (x, z) => isWetHeight(this.climateAt(x, z).height), lake: (x, z, margin) => this.lakesNear(x, z, margin) !== null,
-    }, known, (b) => this.ruins?.boxes(b) ?? []);
+    }, known, (b) => this.ruins?.boxes(b) ?? [], version >= 7 ? undefined : version < 5 || explored === undefined ? () => true : (cx, cz) => older.has(`t:${cx},${cz}`));
     this.climate = new Climate(seed);
     this.whole = version >= 4;
     this.deep = new Deep(seed, { surface: (x, z) => this.surfaceAt(x, z), biome: (x, z) => this.climateAt(x, z).biome, ...(this.land && { below: (x: number, y: number, z: number) => this.land!.below(x, y, z) }) }, !this.whole);

@@ -207,7 +207,8 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   trial_reward_common: [
     { rolls: 1, lines: [
       L('arrow', 4, [2, 8]), L('poison_arrow', 4, [2, 8]), L('emerald', 4, [2, 4]), L('wind_charge', 3, [1, 3]), L('iron_ingot', 3, [1, 4]), L('honey_bottle', 3, [1, 2]),
-      L('ominous_bottle', 2, 1, { data: [0, 1] }), L('wind_charge', 1, [4, 12]), L('diamond', 1, [1, 2]),
+      // (Twice as often as in vanilla, where it weighs 2 here and 1 in an ominous vault: the player asked for it.)
+      L('ominous_bottle', 4, 1, { data: [0, 1] }), L('wind_charge', 1, [4, 12]), L('diamond', 1, [1, 2]),
     ] },
   ],
   trial_reward_ominous: [
@@ -216,7 +217,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     { rolls: 1, chance: 0.75, lines: [T('trial_reward_ominous_unique')] },
   ],
   trial_reward_ominous_common: [
-    { rolls: 1, lines: [L('emerald', 5, [4, 10]), L('wind_charge', 4, [8, 12]), L('strong_slowness_arrow', 3, [4, 12]), L('diamond', 2, [2, 3]), L('ominous_bottle', 1, 1, { data: [2, 4] })] },
+    { rolls: 1, lines: [L('emerald', 5, [4, 10]), L('wind_charge', 4, [8, 12]), L('strong_slowness_arrow', 3, [4, 12]), L('diamond', 2, [2, 3]), L('ominous_bottle', 2, 1, { data: [2, 4] })] },
   ],
   trial_reward_ominous_rare: [
     { rolls: 1, lines: [

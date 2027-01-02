@@ -31,7 +31,7 @@ export { OverworldGenerator } from './OverworldGenerator';
 export { LegacyOverworldGenerator } from './legacy/OverworldV1';
 
 /** Generator version used for newly created worlds. */
-export const CURRENT_GENERATOR = 6;
+export const CURRENT_GENERATOR = 7;
 
 const GENERATORS: Record<string, (seed: number, version: number, explored?: string) => ChunkGenerator> = {
   [OVERWORLD.id]: (seed, version, explored) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version, explored)),

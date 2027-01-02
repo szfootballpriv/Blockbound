@@ -2,7 +2,8 @@ import * as B from '../../blocks';
 import type { Horizontal } from '../../blocks';
 import { grow, partsOf, type Grown, type Mold } from './grow';
 import { mixed, turnAt } from './ground';
-import type { Kind, Plan, Start } from './index';
+import { greatChambers } from './chambers';
+import { TRIAL_FIELDS, type Kind, type Plan, type Start } from './index';
 import { Random } from '../random';
 import { block, Brush, Frame, type Page, type Paint } from './page';
 
@@ -11,6 +12,8 @@ import { block, Brush, Frame, type Page, type Paint } from './page';
  * their middle, arenas with trial spawners round it, and behind each arena a
  * vault that opens to a key. Which creatures wait is settled for the whole of
  * one: a kind that comes close, a small one, one that shoots; and breezes.
+ * These are the small ones of worlds from before generator version 7, which
+ * stay where somebody has been; for the others see chambers.ts.
  */
 
 interface Trial { melee: string; small: string; ranged: string }
@@ -156,4 +159,4 @@ function chambers(s: Start): Plan | null {
   return null;
 }
 
-export const TRIALS: Kind[] = [{ name: 'trial_chambers', spacing: 34, separation: 12, salt: 94251327, now: /^(?!deep_dark$)/, deep: -30, reach: 96, lay: chambers }];
+export const TRIALS: Kind[] = [{ name: 'trial_chambers', ...TRIAL_FIELDS, now: /^(?!deep_dark$)/, deep: -30, lay: (s) => (s.older ? chambers(s) : greatChambers(s)) }];

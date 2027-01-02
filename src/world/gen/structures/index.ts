@@ -26,7 +26,7 @@ export interface Land {
   lake(x: number, z: number, margin: number): boolean;
 }
 
-export interface Part { box: Box; draw(page: Page): void; /** Leave this part out, not the whole, where something else stands. */ loose?: boolean; /** The lie of the land about the others: it is in nobody's way. */ ground?: boolean }
+export interface Part { box: Box; /** Which piece it is, for the tests. */ name?: string; draw(page: Page): void; /** Leave this part out, not the whole, where something else stands. */ loose?: boolean; /** The lie of the land about the others: it is in nobody's way. */ ground?: boolean }
 export interface Plan {
   parts: Part[];
   /** Where no tree may stand. */
@@ -38,7 +38,10 @@ export interface Plan {
 }
 export interface Placed extends Plan { kind: Kind; name: string; box: Box; key: string; rank: number }
 
-export interface Start { /** The middle of the chunk it begins in. */ x: number; z: number; biome: string; seed: number; r: Random; land: Land }
+/** How trial chambers are strewn about (vanilla structure_set/trial_chambers), and how far the great ones reach. */
+export const TRIAL_FIELDS = { spacing: 34, separation: 12, salt: 94251327, reach: 132 };
+
+export interface Start { /** The middle of the chunk it begins in. */ x: number; z: number; biome: string; seed: number; r: Random; land: Land; /** In a world from before generator version 7, somewhere somebody has been: what was there stays as it was. */ older: boolean }
 export interface Kind {
   name: string;
   /** In chunks: how large the fields are, and how far apart two are at least. */
@@ -98,8 +101,19 @@ export function writeExplored(chunks: Iterable<readonly [cx: number, cz: number]
 }
 
 /** What a world of its age has to be told about where people have been, or undefined when it was made with structures or cannot have them. */
-export function exploredBy(meta: { generator?: number; dimension: string; explored?: string; inhabited?: Record<string, number>; spawn?: { x: number; z: number } | null }, saved: Iterable<readonly [cx: number, cz: number]>, ...places: ({ x: number; z: number } | null | undefined)[]): string | undefined {
+/** Where trial chambers begin that a saved chunk may be a part of: "t:x,z" of those chunks, joined by blanks. They stay as small as they were. */
+export function writeOlder(seed: number, chunks: Iterable<readonly [cx: number, cz: number]>): string {
+  const out = new Set<string>(), { spacing, separation, salt, reach } = TRIAL_FIELDS, far = reach >> 4;
+  for (const [cx, cz] of chunks) for (let rz = Math.floor((cz - far - 1) / spacing); rz <= Math.floor((cz + far + 1) / spacing); rz++) for (let rx = Math.floor((cx - far - 1) / spacing); rx <= Math.floor((cx + far + 1) / spacing); rx++) {
+    const r = new Random(hashInts(seed, rx, rz, salt)), x = rx * spacing + r.nextInt(spacing - separation), z = rz * spacing + r.nextInt(spacing - separation);
+    if (Math.abs(x - cx) <= far + 1 && Math.abs(z - cz) <= far + 1) out.add(`t:${x},${z}`);
+  }
+  return [...out].sort().join(' ');
+}
+
+export function exploredBy(meta: { seed?: number; generator?: number; dimension: string; explored?: string; inhabited?: Record<string, number>; spawn?: { x: number; z: number } | null }, saved: Iterable<readonly [cx: number, cz: number]>, ...places: ({ x: number; z: number } | null | undefined)[]): string | undefined {
   const v = meta.generator ?? 1;
+  if (meta.explored === undefined && (v === 5 || v === 6) && meta.seed !== undefined && meta.dimension === 'blockbound:overworld') return writeOlder(meta.seed, saved);
   if (meta.explored !== undefined || v < 2 || v >= 5 || meta.dimension !== 'blockbound:overworld') return meta.explored;
   const been: (readonly [number, number])[] = [...saved];
   for (const k of Object.keys(meta.inhabited ?? {})) { const m = /^(-?\d+),(-?\d+)$/.exec(k); if (m) been.push([+m[1], +m[2]]); }
@@ -115,7 +129,7 @@ export class Structures {
   private readonly nearby = new Map<string, Placed[]>();
   private readonly rings = new Map<string, Map<string, number>>();
   /** `others`: boxes of what is placed by other rules (ruined portals), which goes before all of it. */
-  constructor(readonly kinds: readonly Kind[], readonly land: Land, private readonly explored: Set<string> | null, private readonly others: (b: Box) => Box[]) {}
+  constructor(readonly kinds: readonly Kind[], readonly land: Land, private readonly explored: Set<string> | null, private readonly others: (b: Box) => Box[], private readonly older: (cx: number, cz: number) => boolean = () => false) {}
 
   kind(name: string): Kind | undefined { return this.kinds.find((k) => k.name === name); }
 
@@ -152,7 +166,7 @@ export class Structures {
       const x = at[0] * 16 + 8, z = at[1] * 16 + 8, biome = BIO.biomeById(this.land.biome(x, z)).name.slice('blockbound:'.length), { below } = this.land;
       const right = below ? (k.now ?? k.biomes)?.test(k.deep === undefined ? biome : BIO.biomeById(below(x, k.deep, z)).name.slice('blockbound:'.length)) ?? true : k.biomes?.test(biome) ?? true;
       if (right && !(k.shuns && this.shunned(k.shuns, at[0], at[1])) && !this.seen(x, z)) {
-        const r = new Random(hashInts(at[2], 0x1a7)), start = { x, z, biome, seed: at[2], r, land: this.land };
+        const r = new Random(hashInts(at[2], 0x1a7)), start = { x, z, biome, seed: at[2], r, land: this.land, older: this.older(at[0], at[1]) };
         let p = k.lay(start);
         if (!p && below && k.about) search: for (const far of [k.about >> 1, k.about]) for (const [a, b] of ABOUT) {
           const o = { ...start, x: x + a * far, z: z + b * far };
