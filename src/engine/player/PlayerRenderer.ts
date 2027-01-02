@@ -277,7 +277,7 @@ export class PlayerRenderer {
   rodTip(playerId: string, off: boolean, a: number): { x: number; y: number; z: number } | null {
     for (const r of this.players.values()) {
       if (r.playerId !== playerId) continue;
-      const s = Math.sin(r.body), c = Math.cos(r.body), side = off ? -0.35 : 0.35;
+      const s = Math.sin(r.body), c = Math.cos(r.body), side = off !== !!r.look.lefty ? -0.35 : 0.35;
       return { x: r.px + (r.x - r.px) * a + c * side - s * 0.8, y: r.py + (r.y - r.py) * a + (r.flags & PLAYER_SNEAKING ? 0.98 : 1.17), z: r.pz + (r.z - r.pz) * a - s * side - c * 0.8 };
     }
     return null;
@@ -323,6 +323,8 @@ export class PlayerRenderer {
   *targets(): Generator<ArrowTarget> {
     for (const [id, r] of this.players) if (!(r.flags & PLAYER_DEAD)) yield { kind: 'player', id, x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r) };
   }
+
+  yawOf(id: number): number { return this.players.get(id)?.yaw ?? 0; }
 
   /** Living bodies that push the local player (vanilla LivingEntity.pushEntities). */
   *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {
@@ -467,7 +469,7 @@ export class PlayerRenderer {
         const tilt = r.aloft ? Math.min(1, ((r.aloft + a) / 10) ** 2) * (Math.PI / 2 - ease(r.ppitch, r.pitch)) : swim * (Math.PI / 2 - (r.wet ? ease(r.ppitch, r.pitch) : 0));
         posePlayer(r.pose, {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead || r.seated || r.aloft ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), seated: !dead && !!r.seated, helm: !!r.seated?.helm, headYaw: r.seated?.boat ? Math.max(-1.5, Math.min(1.5, wrap(turn(r.pyaw, r.yaw) - body))) : wrap(turn(r.pyaw, r.yaw) - body), pitch: prone ? Math.PI / 4 : ease(r.ppitch, r.pitch),
-          time: r.age + a, swim, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
+          time: r.age + a, swim, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff !== !!r.look.lefty, crouching: sneaking, right: this.armPose(r, r.look.lefty ? 'off' : 'main'), left: this.armPose(r, r.look.lefty ? 'main' : 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).
         r.material.visible = !r.look.invisible || dead;
@@ -494,12 +496,12 @@ export class PlayerRenderer {
   }
 
   private placeHeld(r: Replica, hand: Hand): void {
-    const h = r.held[hand]!, left = hand === 'off', arm = left ? 'armL' : 'armR';
+    const h = r.held[hand]!, left = (hand === 'off') !== !!r.look.lefty, arm = left ? 'armL' : 'armR';
     let kind: HeldKind = heldKind(h.id);
     if (kind === 'shield' && this.usingHand(r) === hand) kind = 'shieldUp';
     if (kind === 'spear' && this.usingHand(r) === hand) kind = 'spearDown';
     const i = r.pose.model.index.get(arm)!;
-    const at = HANDS[`${kind}:${hand}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
+    const at = HANDS[`${kind}:${left}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
     h.mesh.matrix.multiplyMatrices(r.pose.world[i], at);
     h.mesh.matrixWorldNeedsUpdate = true;
   }

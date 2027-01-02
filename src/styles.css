@@ -287,6 +287,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .coords { position: absolute; left: calc(2px + env(safe-area-inset-left)); top: calc(2 * var(--px)); padding: calc(1 * var(--px)) calc(3 * var(--px)); font-size: calc(7 * var(--px)); white-space: pre; background: rgba(0, 0, 0, 0.4); text-shadow: var(--px) var(--px) 0 #3f3f3f; }
 .fps { position: absolute; right: calc(2 * var(--px)); top: calc(2 * var(--px)); font-size: calc(7 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; }
 .toast {
+  white-space: pre-line;
   position: absolute; right: calc(4 * var(--px)); bottom: calc(4 * var(--px));
   font-size: calc(7 * var(--px)); background: rgba(0,0,0,0.6); padding: calc(3 * var(--px)) calc(6 * var(--px)); transition: opacity 0.5s;
 }
@@ -813,6 +814,29 @@ body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + e
 /* --- The other hand ------------------------------------------------------- */
 /* Vanilla draws it 29 pixels left of the hotbar. */
 .hotbar.offhand { left: calc(50% - 107 * var(--px)); }
+.hud.lefty .hotbar.offhand { left: calc(50% + 107 * var(--px)); }
+/* The strength of the next hit beside the hotbar: a sword that fills from below. */
+.attack-beside { position: absolute; left: calc(50% + 97 * var(--px)); bottom: calc(4 * var(--px)); width: calc(18 * var(--px)); height: calc(18 * var(--px)); --sword: polygon(78% 0, 100% 0, 100% 22%, 46% 76%, 60% 90%, 50% 100%, 32% 82%, 12% 100%, 0 88%, 18% 68%, 0 50%, 10% 40%, 24% 54%); }
+.hud.lefty .attack-beside { left: calc(50% - 115 * var(--px)); }
+.attack-beside::before { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); clip-path: var(--sword); }
+.attack-beside { clip-path: var(--sword); }
+.attack-beside > i { position: absolute; left: 0; right: 0; bottom: 0; background: #e8e8e8; }
+.hud.spectator .attack-beside { display: none; }
+/* What is heard, in words (vanilla SubtitleOverlay). */
+.subtitles { position: fixed; right: calc(2 * var(--px) + env(safe-area-inset-right)); bottom: calc(32 * var(--px)); pointer-events: none; z-index: 3; display: flex; flex-direction: column; align-items: stretch; }
+.subtitles.hidden, body:has(.hud.hidden) .subtitles, body:has(.hud.bare) .subtitles { display: none; }
+.subtitles div { display: flex; justify-content: space-between; gap: calc(4 * var(--px)); background: rgba(0, 0, 0, 0.6); color: #fff; font-size: calc(8 * var(--px)); line-height: calc(10 * var(--px)); padding: 0 calc(2 * var(--px)); }
+.subtitles span { flex: 1; text-align: center; }
+.subtitles i { font-style: normal; }
+.mode-switch { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.72); padding: calc(6 * var(--px)) calc(10 * var(--px)); text-align: center; color: #fff; z-index: 6; pointer-events: none; }
+.mode-switch.hidden { display: none; }
+.mode-row { display: flex; gap: calc(5 * var(--px)); justify-content: center; }
+.mode-row .slot { position: relative; width: calc(26 * var(--px)); height: calc(26 * var(--px)); display: grid; place-items: center; background: #555; border: var(--px) solid #222; }
+.mode-row .slot.selected { border-color: #fff; background: #777; }
+.mode-row img { position: static; width: calc(16 * var(--px)); height: calc(16 * var(--px)); image-rendering: pixelated; }
+.mode-name { margin-top: calc(5 * var(--px)); font-size: calc(9 * var(--px)); }
+.mode-hint { color: #55ffff; font-size: calc(7 * var(--px)); margin-top: calc(2 * var(--px)); }
+.faint { color: #555; }
 .hud.touch .hotbar.offhand.hidden { display: flex !important; opacity: 0.55; }
 .hud.spectator .hotbar.offhand.offhand.offhand, .hud.staged .hotbar.offhand.offhand.offhand { display: none !important; }
 body:has(.hud.staged) .touch-controls > :not(.btn-pause):not(.btn-chat) { visibility: hidden; }

@@ -79,6 +79,8 @@ export class ItemEntities {
   }
 
   /** Thrown items draw from their own pool (flat-lit sprites), keyed apart from dropped ones. */
+  /** Where each of them lies. */
+  *places(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) yield r; }
   private static key(r: Replica): string {
     return r.thrown ? 'thrown|' + r.stack.item : r.stack.item;
   }

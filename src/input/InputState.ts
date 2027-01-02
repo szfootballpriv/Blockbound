@@ -4,7 +4,7 @@
  * so none are lost between frames.
  */
 export type PressAction =
-  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll' | 'swapHands' | 'chat' | 'command' | 'clip' | 'waypoints' | 'hunt' | 'perspective' | 'hideHud';
+  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll' | 'swapHands' | 'chat' | 'command' | 'clip' | 'waypoints' | 'hunt' | 'perspective' | 'hideHud' | 'screenshot' | 'pickAll';
 
 export class InputState {
   forward = 0;
@@ -29,6 +29,7 @@ export class InputState {
   hotbarSelect: number | null = null;
   hotbarScroll = 0;
   private presses: { a: PressAction; t: number }[] = [];
+
 
   /**
    * Queue an edge-triggered action. `at` is when it happened: pass the input

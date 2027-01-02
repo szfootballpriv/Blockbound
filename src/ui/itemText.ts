@@ -96,5 +96,15 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def) lines.push(...attributeLines(def));
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);
+  if (s.entity) lines.push('<span class="lore"><i>(With what it holds)</i></span>');
+  if (TIPS.advanced) {
+    // vanilla F3+H.
+    if (def && def.maxDamage > 0 && !s.damage) lines.push(`Durability: ${def.maxDamage} / ${def.maxDamage}`);
+    lines.push(`<span class="faint">${esc(s.item.replace('blockbound:', 'minecraft:'))}</span>`);
+    const parts = Object.keys(s).filter((k) => k !== 'item' && k !== 'count').length;
+    if (parts) lines.push(`<span class="faint">${parts} component(s)</span>`);
+  }
   return lines.join('\n');
 }
+/** More about every thing one points at (F3+H). */
+export const TIPS = { advanced: false };

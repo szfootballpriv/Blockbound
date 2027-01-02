@@ -101,6 +101,9 @@ export class Hud {
     // The crosshair turns the colours behind it round, so it is painted with the world (engine/Sight.ts); here is only what it shows.
     this.sight.className = 'sight';
     this.sight.innerHTML = '<div class="crosshair"></div><div class="attack-indicator hidden" data-testid="attack-indicator"><i></i><b></b></div>';
+    this.beside.className = 'attack-beside hidden';
+    this.beside.innerHTML = '<i></i>';
+    this.root.append(this.beside);
     parent.before(this.sight);
     const hotbar = this.root.querySelector<HTMLDivElement>('.hotbar')!;
     for (let i = 0; i < 9; i++) {
@@ -166,6 +169,17 @@ export class Hud {
     const fill = f < 1 ? Math.min(16, Math.floor(f * 17)) : ready ? 17 : -1;
     if (fill === this.barFill) return;
     this.barFill = fill;
+    this.showStrength();
+  }
+  private readonly beside = document.createElement('div');
+  private where: 'off' | 'crosshair' | 'hotbar' = 'crosshair';
+  /** Where the strength of the next hit is shown (vanilla Attack Indicator), and on which side the other hand is. */
+  setHands(where: 'off' | 'crosshair' | 'hotbar', lefty: boolean): void { this.where = where; this.root.classList.toggle('lefty', lefty); this.showStrength(); }
+  private showStrength(): void {
+    const all = this.barFill, fill = this.where === 'crosshair' ? all : -1;
+    // vanilla hotbar_attack_indicator: a sword that fills from below, 18 pixels high.
+    this.beside.classList.toggle('hidden', this.where !== 'hotbar' || all < 0 || all === 17);
+    (this.beside.firstElementChild as HTMLElement).style.height = `calc(${Math.round(Math.max(0, Math.min(16, all)) / 16 * 18)} * var(--px))`;
     const el = this.sight.querySelector<HTMLDivElement>('.attack-indicator')!;
     el.classList.toggle('hidden', fill < 0);
     el.classList.toggle('ready', fill === 17);

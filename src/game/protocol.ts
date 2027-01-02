@@ -367,7 +367,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; /** Their main hand is the left one. */ lefty?: true; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {
@@ -398,6 +398,8 @@ export type ClientMessage =
    */
   | { t: 'ride'; seen?: number; k?: number; who?: [id: number, k: number]; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean; /** Where they stand, getting off. */ at?: { x: number; y: number; z: number } }
   | { t: 'selectSlot'; slot: number }
+  /** Which hand is the main one. */
+  | { t: 'mainHand'; left: boolean }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
   | { t: 'breakBlock'; x: number; y: number; z: number }
@@ -412,7 +414,9 @@ export type ClientMessage =
   | { t: 'waypoint'; do: 'remove' | 'show' | 'hide' | 'go'; id: number }
   /** From afar: they look at this chest, and may open it in a moment. */
   | { t: 'peek'; x: number; y: number; z: number }
-  | { t: 'pickBlock'; x: number; y: number; z: number }
+  /** `whole`: with what the block holds (Ctrl). */
+  | { t: 'pickBlock'; x: number; y: number; z: number; whole?: boolean }
+  | { t: 'pickEntity'; id: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
   | { t: 'inventoryKey'; slot: number; to: number | 'one' | 'all' }

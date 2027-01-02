@@ -11,7 +11,7 @@ import { BLOCKS } from '../world/blocks';
  * top of the game's own messages (game/protocol.ts). Text frames are JSON of
  * the shapes below; binary frames start with one of the FRAME_* bytes.
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
 /** One player's step: which of their own ticks it was (32 bits), then where they are, packed as other moves. */
@@ -217,7 +217,7 @@ export interface ServerFrame { k: number; m: (ServerMessage | NetMessage)[] }
  * inventory and menu after how many of them it looked like that.
  */
 export const COUNTED: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
-  'breakBlock', 'placeBlock', 'useItem', 'selectSlot', 'swapHands', 'extinguish', 'pickBlock', 'drop', 'startUse', 'stopUse', 'interact',
+  'breakBlock', 'placeBlock', 'useItem', 'selectSlot', 'swapHands', 'extinguish', 'pickBlock', 'pickEntity', 'drop', 'startUse', 'stopUse', 'interact',
   'openInventory', 'closeInventory', 'inventoryClick', 'inventoryKey', 'menuButton', 'placeRecipe', 'creativeSetSlot', 'creativeSetCursor', 'anvilName',
 ]);
 /** One of those that could not be read counts as well: nothing came of it. */

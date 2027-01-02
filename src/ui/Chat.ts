@@ -124,14 +124,20 @@ export class Chat {
 
   add(l: ChatLine): void {
     if (l.asks) this.askedUntil = performance.now() + ASKED_MS;
+    this.onLine?.(`<${l.tag ?? ''}> ${l.text}`, true);
     this.put(this.lineOf(l));
     if (l.asks && this.open) this.drawScope();
   }
+  /** Nothing said before is to be seen any more (F3+D). */
+  clear(): void { this.log.replaceChildren(); }
+  /** Told of every line, for the narrator. */
+  onLine: ((text: string, chat: boolean) => void) | null = null;
   /** Something a command says, or that the game has to tell. */
   addRich(text: Rich, tone?: 'bad' | 'quiet'): void {
     const el = document.createElement('div');
     el.className = `line rich${tone ? ` ${tone}` : ''}`;
     el.innerHTML = richHtml(text);
+    this.onLine?.(el.textContent ?? '', /^</.test(el.textContent ?? ''));
     this.put(el);
   }
   private lineOf(l: ChatLine): HTMLElement {

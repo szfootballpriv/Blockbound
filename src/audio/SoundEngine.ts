@@ -338,6 +338,8 @@ export class SoundEngine {
 
   // ---- Playing ----
 
+  /** Told of everything there is to hear, for the subtitles. */
+  onHeard: ((name: string, at: readonly [number, number, number] | null) => void) | null = null;
   play(name: SoundName, o: PlayOptions = {}): void {
     if (!hasSound(name)) { this.stats.failed++; return; }
     this.played[name] = (this.played[name] ?? 0) + 1;
@@ -349,6 +351,7 @@ export class SoundEngine {
     const placed = o.x !== undefined && o.y !== undefined && o.z !== undefined;
     const near = placed ? heard(volume, Math.hypot(o.x! - this.ears.x, o.y! - this.ears.y, o.z! - this.ears.z)) : Math.min(1, volume);
     if (near < 0.004) { this.stats.faint++; return; }
+    this.onHeard?.(name, placed ? [o.x!, o.y!, o.z!] : null);
     const now = performance.now(), just = (this.burst.get(of) ?? []).filter((t) => now - t < BURST_MS);
     if (just.length >= 2) { this.stats.crowded++; return; }
     just.push(now);

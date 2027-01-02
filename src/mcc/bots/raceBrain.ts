@@ -1,6 +1,6 @@
 import type { BotClient, Player } from '../../bot/BotClient';
 import type { BotLevel } from '../../pvp/kit';
-import { FLUID_KIND } from '../../world/blocks';
+import { FLUID_KIND, getBlock } from '../../world/blocks';
 import { Beats } from '../beats';
 import type { Tgttos } from '../games/tgttos';
 import type { Mark } from '../maps/Canvas';
@@ -186,8 +186,10 @@ export class RaceBrain implements Player {
   }
 
   /** Through a wall of wool with the shears: two blocks high, so many deep, to the north of where it stands. True: it is through that. */
-  private cut(me: BotClient, at: Mark, deep: number): boolean {
-    const p = me.physics, w = me.server.world, x = Math.floor(at.x), y = Math.floor(at.y + 0.01), z = Math.floor(at.z);
+  private cut(me: BotClient, mark: Mark, deep: number): boolean {
+    const p = me.physics, w = me.server.world, y = Math.floor(mark.y + 0.01), z = Math.floor(mark.z);
+    if (this.row.at !== mark || me.ticks > this.row.until) this.row = { at: mark, x: this.column(me, mark, deep), until: me.ticks + 30 };
+    const x = this.row.x, at = { ...mark, x: x + 0.5 };
     for (let i = 1; i <= deep; i++) for (const h of [1, 0]) {
       if (w.getBlock(x, y + h, z - i) === 0) continue;
       const far = Math.hypot(at.x - p.x, at.z - i + 0.5 - p.z);
@@ -201,6 +203,22 @@ export class RaceBrain implements Player {
       return false;
     }
     return true;
+  }
+
+  private row: { at: Mark | null; x: number; until: number } = { at: null, x: 0, until: 0 };
+  /** Where to cut: where there is least left to cut and nobody in the way, as all at one spot only push each other about. */
+  private column(me: BotClient, at: Mark, deep: number): number {
+    const p = me.physics, m = this.match, w = me.server.world, x0 = Math.floor(at.x), y = Math.floor(at.y + 0.01), z = Math.floor(at.z);
+    const near = m.inIt.filter((s) => s !== this.seat && s.up).map((s) => m.body(s)).filter((b) => b && b.z < z + 1.6 && b.z > z - deep - 1 && Math.abs(b.y - at.y) < 2);
+    let best = Infinity, to = x0;
+    for (let x = x0 - 4; x <= x0 + 4; x++) {
+      let left = 0;
+      for (let i = 0; i <= deep && left < 99; i++) for (const h of [0, 1]) { const id = w.getBlock(x, y + h, z - i); if (id !== 0) left += i > 0 && getBlock(id).name.endsWith('_wool') ? 1 : 99; }
+      if (left >= 99 || w.getBlock(x, y - 1, z) === 0) continue;
+      const cost = left + Math.abs(x + 0.5 - p.x) * 0.8 + (x === this.row.x && this.row.at === at ? -1 : 0) + near.filter((b) => Math.abs(b!.x - x - 0.5) < 0.85).length * 5;
+      if (cost < best) { best = cost; to = x; }
+    }
+    return to;
   }
 
   /** Early Birds: one is out near by, and not behind: that one will do. */

@@ -241,9 +241,11 @@ export class InteractionController {
   frame(input: InputState): void {
     if (input.use) this.heldFrames++;
     if (this.ctx.busy?.()) { for (const k of ['tap', 'attack', 'use'] as const) while (input.consume(k)); return; }
-    if (input.consume('pick') && this.target) {
-      const t = this.target;
-      this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z });
+    const whole = input.consume('pickAll');
+    if (whole || input.consume('pick')) {
+      const t = this.target, e = this.entityTarget;
+      if (e) this.ctx.send({ t: 'pickEntity', id: e.id });
+      else if (t) this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z, ...(whole ? { whole } : {}) });
     }
     if (input.consume('tap')) {
       // Touch: a tap on a mob hits it, unless the held item does something to it (shears on a sheep).

@@ -6,6 +6,7 @@ import { modCards } from './Mods';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { SETTING_LIMITS, VIEWS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
 import { variantOf } from '../world/gen/variants';
+import { canNarrate } from './Subtitles';
 import { KIND_NAMES, WorldSetup, type WorldChoice } from './WorldSetup';
 import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
@@ -535,6 +536,11 @@ export class Menus {
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
+    toggle('autoJump', (v) => `Auto-Jump: ${onOff(v)}`, (v) => !v);
+    toggle('mainHand', (v) => `Main Hand: ${v === 'left' ? 'Left' : 'Right'}`, (v) => (v === 'left' ? 'right' : 'left'));
+    toggle('attackIndicator', (v) => `Attack Indicator: ${{ off: 'OFF', crosshair: 'Crosshair', hotbar: 'Hotbar' }[v]}`, (v) => (v === 'crosshair' ? 'hotbar' : v === 'hotbar' ? 'off' : 'crosshair'));
+    toggle('narrator', (v) => `Narrator: ${!canNarrate() ? 'Not Available' : { off: 'OFF', all: 'Narrates All', chat: 'Narrates Chat', system: 'Narrates System' }[v]}`, (v) => (v === 'off' ? 'all' : v === 'all' ? 'chat' : v === 'chat' ? 'system' : 'off'));
+    grid.querySelector<HTMLButtonElement>('[data-setting=narrator]')!.disabled = !canNarrate();
     const diff = inGame ? this.actions.difficulty() : null;
     if (diff) {
       // Vanilla's in-game Options screen carries the world difficulty.
@@ -598,6 +604,7 @@ export class Menus {
     toggle('muted', (v) => `Mute Everything: ${v ? 'ON' : 'OFF'}`, (v) => !v);
     for (const [key, name, of] of LEVELS) slider(key, label(name), 0.01, () => this.actions.previewSound(of));
     toggle('musicFrequency', (v) => `Music Frequency: ${{ constant: 'Constant', frequent: 'Frequent', default: 'Default' }[v]}`, (v) => (v === 'default' ? 'frequent' : v === 'frequent' ? 'constant' : 'default'));
+    toggle('subtitles', (v) => `Show Subtitles: ${v ? 'ON' : 'OFF'}`, (v) => !v);
     link('soundTest', 'Sound Test...', () => this.soundTest(again, inGame));
     link('credits', 'Sound Credits...', () => void this.soundCredits(again, inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);

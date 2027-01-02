@@ -16,6 +16,10 @@ import { KeyboardMouse } from '../input/KeyboardMouse';
 import { TouchControls } from '../input/TouchControls';
 import { Gamepad } from '../input/Gamepad';
 import { Hud } from '../ui/Hud';
+import { Subtitles, narrate } from '../ui/Subtitles';
+import { ModeSwitch } from '../ui/ModeSwitch';
+import { TIPS } from '../ui/itemText';
+import { paintHud } from '../clips/hudPainter';
 import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
@@ -274,6 +278,11 @@ export class App {
       previewSound: (of) => this.preview(of),
       sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
     }, () => this.settings);
+    this.subtitles = new Subtitles(uiRoot);
+    this.sound.onHeard = (name, at) => this.subtitles.heard(name, at);
+    this.modes = new ModeSwitch(uiRoot, (m) => this.game?.send({ t: 'command', text: `gamemode ${m}` }));
+    this.kbm.onDebug = (code) => this.debugKey(code);
+    this.kbm.onDebugUp = () => { if (this.game) this.modes.take(this.game.mode); };
     this.matchHud = new MatchHud(uiRoot);
     this.mccHud = new MccHud(uiRoot);
     this.mccHud.onHunt = () => void this.mcc?.ask({ do: 'hunt' }).then((why) => { if (why) this.hud.toast(why); });
@@ -318,6 +327,7 @@ export class App {
       },
       company: () => !!this.game?.crew?.names.length,
     });
+    this.chat.onLine = (text, chat) => { const n = this.settings.narrator; if (n === 'all' || n === (chat ? 'chat' : 'system')) narrate(text); };
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
       play: (id, password) => this.once(() => this.joinServer(id, password)),
       arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
@@ -441,7 +451,51 @@ export class App {
     } catch (e) { console.error('Saving a clip failed:', e); this.hud.toast('The clip could not be saved.'); } finally { this.saving = false; }
   }
 
-  private setHelpers(s: Settings): void { this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
+  /** A picture of what there is to see, with all that lies over it, to the downloads (vanilla F2). */
+  private snap = false;
+  private screenshot(): void {
+    this.snap = false;
+    const from = this.renderer.canvas, c = document.createElement('canvas'), over = document.createElement('canvas');
+    c.width = over.width = from.width; c.height = over.height = from.height;
+    const x = c.getContext('2d', { alpha: false })!, y = over.getContext('2d')!;
+    x.drawImage(from, 0, 0);
+    paintHud([this.hud.root, this.matchHud.root, this.mccHud.root], y);
+    x.drawImage(over, 0, 0);
+    const d = new Date(), two = (n: number) => String(n).padStart(2, '0'), name = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.png`;
+    c.toBlob((b) => { if (b) { download(new File([b], name, { type: 'image/png' })); this.hud.toast(`Saved screenshot as ${name}`, 3000); } }, 'image/png');
+  }
+
+  private was: GameMode | null = null;
+  /** F3 and another key (vanilla KeyboardHandler.handleDebugKeys). */
+  private debugKey(code: string): boolean {
+    const g = this.game;
+    if (!g || g.state !== 'playing') return false;
+    const tell = (text: string) => this.hud.toast(`[Debug]: ${text}`, 2500), secret = g.told.reduced_debug_info, p = g.physics, copy = (text: string, what: string) => void navigator.clipboard?.writeText(text).then(() => tell(what), () => tell('Nothing could be copied'));
+    const say = (on: boolean) => (on ? 'shown' : 'hidden'), dim = g.world.dimension.id.replace('blockbound:', 'minecraft:'), n = (v: number) => v.toFixed(2);
+    switch (code) {
+      case 'KeyA': g.redraw(); tell('Reloading all chunks'); return true;
+      case 'KeyB': if (secret) return true; tell(`Hitboxes: ${say(g.shapes.hitboxes = !g.shapes.hitboxes)}`); return true;
+      case 'KeyG': if (secret) return true; tell(`Chunk borders: ${say(g.shapes.chunks = !g.shapes.chunks)}`); return true;
+      case 'KeyD': this.chat.clear(); return true;
+      case 'KeyH': tell(`Advanced tooltips: ${say(TIPS.advanced = !TIPS.advanced)}`); return true;
+      case 'KeyC': if (!secret) copy(`/execute in ${dim} run tp @s ${n(p.x)} ${n(p.y)} ${n(p.z)} ${n(((-g.yaw * 180 / Math.PI) % 360 + 540) % 360 - 180)} ${n(-g.pitch * 180 / Math.PI)}`, 'Copied location to clipboard'); return true;
+      case 'KeyI': {
+        const e = g.interaction.entityTarget, t = g.interaction.target, m = e && g.mobs.positionOf(e.id);
+        if (secret) return true;
+        if (m) copy(`/summon minecraft:${m.type} ${n(m.x)} ${n(m.y)} ${n(m.z)}`, 'Copied entity to clipboard');
+        else if (t) copy(`/setblock ${t.x} ${t.y} ${t.z} ${this.registry.blockName(g.world.getBlock(t.x, t.y, t.z)).replace('blockbound:', 'minecraft:')}`, 'Copied block to clipboard');
+        return true;
+      }
+      case 'KeyN': { const to = g.mode === 'spectator' ? this.was ?? 'creative' : 'spectator'; if (g.mode !== 'spectator') this.was = g.mode; g.send({ t: 'command', text: `gamemode ${to}` }); return true; }
+      case 'F4': this.modes.next(g.mode); return true;
+      case 'KeyQ': this.hud.toast(['F3 + A = Reload chunks', 'F3 + B = Show hitboxes', 'F3 + C = Copy location as /tp command', 'F3 + D = Clear chat', 'F3 + F4 = Open game mode switcher', 'F3 + G = Show chunk boundaries', 'F3 + H = Advanced tooltips', 'F3 + I = Copy block or entity to clipboard', 'F3 + N = Cycle previous game mode <-> spectator', 'F3 + Q = Show this list'].join('\n'), 9000); return true;
+      default: return false;
+    }
+  }
+  private readonly subtitles: Subtitles;
+  private readonly modes: ModeSwitch;
+
+  private setHelpers(s: Settings): void { this.hud.setHands(s.attackIndicator, s.mainHand === 'left'); this.subtitles.on = s.subtitles; this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
 
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
@@ -450,7 +504,7 @@ export class App {
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'clips') this.setClips();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
-    if (key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor' || key === 'showCombat') this.setHelpers(s);
+    if (key === 'attackIndicator' || key === 'mainHand' || key === 'subtitles' || key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor' || key === 'showCombat') this.setHelpers(s);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
@@ -1216,6 +1270,8 @@ export class App {
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
     this.music.update(dt);
     if (!g || g.state === 'loading' || g.state === 'closed') return;
+    this.subtitles.update(g.physics.x, g.physics.y + 1.6, g.physics.z, g.yaw);
+    if (this.input.consume('screenshot')) this.snap = true;
     if (this.input.consume('debug')) this.showDebug = !this.showDebug;
     if (this.input.consume('perspective')) { this.settings.view = VIEWS[(VIEWS.indexOf(this.settings.view) + 1) % VIEWS.length]; this.onSettingsChanged(this.settings, 'view'); }
     if (this.input.consume('hideHud')) g.bare = this.hud.root.classList.toggle('bare');
@@ -1250,6 +1306,7 @@ export class App {
     this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.commandEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
+    if (this.snap) this.screenshot();
     if (g.state === 'playing' || (g.link && g.state !== 'dead')) this.clips.frame();
     if (this.input.consume('hunt') && g.state === 'playing' && this.mcc?.view?.match?.hunt) this.mccHud.onHunt();
     if (this.input.consume('clip')) void this.saveClip();

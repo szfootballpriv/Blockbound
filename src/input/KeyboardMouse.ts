@@ -4,7 +4,7 @@ import { keyMap, type BindId, type Keys } from './bindings';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
 /** Things done as a key goes down; the others last for as long as it is held. */
-const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', perspective: 'perspective', hideHud: 'hideHud', clip: 'clip', waypoints: 'waypoints', hunt: 'hunt', chat: 'chat', command: 'command', attack: 'attack', use: 'use', pick: 'pick' };
+const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', perspective: 'perspective', hideHud: 'hideHud', screenshot: 'screenshot', clip: 'clip', waypoints: 'waypoints', hunt: 'hunt', chat: 'chat', command: 'command', attack: 'attack', use: 'use', pick: 'pick' };
 
 /**
  * Keyboard + mouse controller with pointer lock. What each key and button
@@ -132,13 +132,15 @@ export class KeyboardMouse {
 
   private down(code: string, acts: readonly BindId[], ctrl: boolean, at: number, repeat = false): void {
     if (this.onScreen?.(acts, ctrl)) return;
+    // With F3 held, a key does something else, and F3 itself counts when it is let go of (vanilla KeyboardHandler.handleDebugKeys).
+    if (!repeat && !acts.includes('debug') && this.holds('debug') && (this.onDebug?.(code) ?? false)) { this.chorded = true; return; }
     // The drop key goes on while it is held, like vanilla (one item each time).
     if (acts.includes('drop')) this.input.press(ctrl ? 'dropAll' : 'drop');
     if (repeat) return;
     this.keys.add(code);
     for (const a of acts) {
       const press = PRESSES[a];
-      if (press) this.input.press(press);
+      if (press) this.input.press(press === 'pick' && ctrl ? 'pickAll' : press);
       if (a === 'attack') this.input.attack = true;
       else if (a === 'use') this.input.use = true;
       else if (a === 'jump') this.input.press('jump', at);
@@ -150,9 +152,15 @@ export class KeyboardMouse {
     this.sync();
   }
 
+  /** Keys that do something with F3 held: true where this is one. */
+  onDebug: ((code: string) => boolean) | null = null;
+  onDebugUp: (() => void) | null = null;
+  private chorded = false;
+
   private up(code: string): void {
     if (!this.keys.delete(code)) return;
     const acts = this.map.get(code) ?? [];
+    if (acts.includes('debug')) { if (!this.chorded) this.input.press('debug'); this.chorded = false; this.onDebugUp?.(); }
     if (acts.includes('attack')) this.input.attack = this.holds('attack');
     if (acts.includes('use')) this.input.use = this.holds('use');
     if (acts.includes('forward') && !this.holds('forward')) this.sprintLatch = false;

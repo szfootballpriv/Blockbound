@@ -71,7 +71,7 @@ import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { explode, wholeOf, type Blast } from './explosions';
 import { headOf, packMoving, type Moving } from '../world/moving';
-import { BlockEntityManager, type Chest } from './blockEntities';
+import { BlockEntityManager, type Chest, type SavedBlockEntity } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
 import { BeaconMenu, CrafterMenu } from './restMenus';
@@ -191,6 +191,8 @@ export interface ServerPlayer {
   reached?: { x: number; y: number; z: number };
   /** The clothes they chose, online. */
   outfit?: Outfit;
+  /** The main hand is the left one. */
+  lefty?: boolean;
   /** The number attacks name this player by. */
   entityId: number;
   /**
@@ -1025,6 +1027,7 @@ export class GameServer {
         this.sees(p, msg);
         this.handleRide(p, msg);
         return;
+      case 'mainHand': p.lefty = msg.left; return;
       case 'selectSlot':
         p.inventory.select(msg.slot);
         if (p.using?.hand === 'main' && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
@@ -1052,8 +1055,14 @@ export class GameServer {
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
       case 'peek': this.peek(p, msg.x, msg.y, msg.z); return;
       case 'pickBlock':
-        this.pickBlock(p, msg.x, msg.y, msg.z);
+        this.pickBlock(p, msg.x, msg.y, msg.z, msg.whole);
         return;
+      case 'pickEntity': {
+        // vanilla Entity.getPickResult: the egg of a creature, or the thing itself.
+        const m = this.mobs.mobs.get(msg.id), item = m && (getItem(`blockbound:${m.type}_spawn_egg`) ? `blockbound:${m.type}_spawn_egg` : `blockbound:${m.type}`);
+        if (m && item && getItem(item) && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 10) { p.inventory.pick(item, p.gameMode === 'creative'); this.markInv(p); }
+        return;
+      }
       case 'openInventory':
         this.closeMenu(p, false);
         // In the saddle the inventory key opens the mount's (vanilla HasCustomInventoryScreen).
@@ -4275,6 +4284,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     if (B.IS_SHULKER_BOX[def.id]) this.blockEntities.unpack(tx, ty, tz, stack);
+    if (stack.entity) this.blockEntities.putAt(tx, ty, tz, stack.entity as unknown as SavedBlockEntity);
     if (hive && stack.hive) {
       // A hive taken up with its bees is set down with them (vanilla block entity data on the item).
       if (stack.hive.honey) this.world.setBlock(tx, ty, tz, B.hiveBlock({ ...B.HIVE_STATE[def.id]!, honey: stack.hive.honey }));
@@ -4746,11 +4756,12 @@ export class GameServer {
     return spent();
   }
 
-  pickBlock(p: ServerPlayer, x: number, y: number, z: number): void {
+  pickBlock(p: ServerPlayer, x: number, y: number, z: number, whole = false): void {
     const id = this.world.getBlock(x, y, z);
     const item = itemForBlock(id);
     if (!item || !this.inReach(p, x, y, z)) return;
-    p.inventory.pick(item.id, p.gameMode === 'creative');
+    const holds = whole && p.gameMode === 'creative' && (getBlock(id).menu !== 'command' || this.commandBlocks.allowed(p)) ? this.blockEntities.savedAt(x, y, z) : null;
+    p.inventory.pick(item.id, p.gameMode === 'creative', holds ? { item: item.id, count: 1, entity: { ...holds } as ItemStack['entity'] } : undefined);
     this.markInv(p);
   }
 

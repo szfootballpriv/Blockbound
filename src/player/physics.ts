@@ -96,6 +96,10 @@ export function eyeHeight(crouching: boolean, prone = false): number { return pr
 const GRAVITY = 0.08;
 const DRAG = 0.98;
 export const JUMP_VELOCITY = 0.42;
+/** Blocks a level of Jump Boost is worth where a jump is foreseen (vanilla LocalPlayer.updateAutoJump). */
+export const JUMP_BOOST_RISE = 0.75;
+/** With the key held, so many ticks lie between two jumps (vanilla noJumpDelay). */
+export const JUMP_REST = 10;
 const SPRINT_JUMP_BOOST = 0.2;
 const WALK_SPEED = 0.1;
 const SPRINT_MULTIPLIER = 1.3;
@@ -140,6 +144,8 @@ export interface PhysicsState {
   sprinting: boolean;
   /** Jumped off the ground this tick (the server charges hunger for it). */
   jumped: boolean;
+  /** Ticks until a held jump key makes it jump again; letting go of the key ends that. */
+  rest?: number;
   /** Inside a climbable block (vines) this tick. */
   climbing: boolean;
   /** Crouching pose (sneak held, or no room to stand up). */
@@ -646,6 +652,7 @@ export function roomFor(world: BlockSource, s: { x: number; y: number; z: number
 function leap(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.vy = Math.max(s.vy, JUMP_VELOCITY * jumpFactor(world, s) + 0.1 * (input.leap ?? 0));
   s.jumped = true;
+  s.rest = JUMP_REST;
   if (!s.sprinting) return;
   s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
   s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
@@ -677,6 +684,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const runs = (input.sprint && input.forward > 0 && (!creeps || under)) || (s.sprinting && !!input.sprintOn);
   s.sprinting = runs && (s.swimming ? s.inWater && (input.forward > 0 || s.onGround || !!input.sneak) : input.forward > 0 && !(s.inWater && !(under && input.swims)) && (!s.horizontalCollision || !!s.grazes || s.flying));
   s.jumped = s.glided = false;
+  if (s.rest) s.rest = input.jump ? s.rest - 1 : 0;
   s.climbing = !s.flying && isClimbing(world, s);
 
   if (s.noClip) {
@@ -713,7 +721,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   if (s.inWater) {
     // The sneak key goes down in it, and the jump key up; but where it is no deeper than 0.4 one jumps.
     if (input.sneak) s.vy -= 0.04;
-    if (input.jump) { if (s.onGround && fluidDepth(world, s, FLUID_WATER, poseHeight(s.crouching, s.prone)) <= 0.4) leap(s, input, world); else s.vy += 0.04; }
+    if (input.jump) { if (s.onGround && fluidDepth(world, s, FLUID_WATER, poseHeight(s.crouching, s.prone)) <= 0.4) { if (!s.rest) leap(s, input, world); } else s.vy += 0.04; }
     if (s.swimming) {
       // Up and down where it looks, and not out of the water by looking up (vanilla Player.travel).
       const look = Math.sin(input.pitch ?? 0);
@@ -736,7 +744,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   if (s.inLava) {
     // Vanilla lava movement: slow and heavy.
     const shallow = fluidDepth(world, s, FLUID_LAVA, poseHeight(s.crouching, s.prone)) <= 0.4, falling = s.vy <= 0, y = s.y;
-    if (input.jump) { if (s.onGround && shallow) leap(s, input, world); else s.vy += 0.04; }
+    if (input.jump) { if (s.onGround && shallow) { if (!s.rest) leap(s, input, world); } else s.vy += 0.04; }
     moveRelative(s, strafe, forward, LAVA_ACCEL, input.yaw);
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
     s.vx *= 0.5; s.vz *= 0.5;
@@ -757,7 +765,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     return;
   }
 
-  if (input.jump && s.onGround) leap(s, input, world);
+  if (input.jump && s.onGround && !s.rest) leap(s, input, world);
   const slip = s.onGround ? groundSlipperiness(world, s) : 1;
   const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1) * (input.soul && s.onGround && onSouls(world, s) ? soulFactor(input.soul) : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;

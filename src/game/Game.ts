@@ -67,6 +67,8 @@ import { GateShafts, endFlash } from '../engine/EndLight';
 import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import { PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF, mortal } from './protocol';
 import { OwnBody, roomBehind } from './OwnBody';
+import { shouldAutoJump } from '../player/autoJump';
+import { DebugShapes, type ShownBox } from '../engine/DebugShapes';
 import { variantOf } from '../world/gen/variants';
 import { lookFrom } from '../server/playerSync';
 import type { Settings } from './settings';
@@ -236,6 +238,14 @@ export class Game {
   private lastJumpPress = -1e9;
   /** A jump press is latched until the next tick so very short taps are never lost. */
   private jumpQueued = false;
+  /** What the server was told of the main hand. */
+  private lefty = false;
+  /** Mesh everything anew (F3+A). */
+  redraw(): void { this.chunkRenderer.remeshAll(); }
+  /** A step ahead is jumped up by itself in the next tick. */
+  private hop = false;
+  /** Boxes and borders for those who want to see them (F3+B, F3+G). */
+  readonly shapes = new DebugShapes();
   /** Distance walked (vanilla walkDist) and its previous tick's value. */
   private bobPhase = 0;
   private prevBobPhase = 0;
@@ -322,7 +332,7 @@ export class Game {
     };
     this.dimensions = main && new Dimensions(realm(main), otherServers(main, meta.seed, meta.dimensions).map(realm));
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
-    renderer.scene.add(this.chunkRenderer.group);
+    renderer.scene.add(this.chunkRenderer.group, this.shapes.group);
     this.moving = new MovingView(renderer.materials, this.chunkRenderer);
     if (link) this.world.moving.left = this.cutShort;
     renderer.scene.add(this.moving.group);
@@ -840,6 +850,8 @@ export class Game {
     this.renderer.setRenderDistance(this.link ? this.shown : seen);
     this.renderer.setGamma(s.brightness, s.fullbright);
     const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
+    this.hand.lefty = s.mainHand === 'left';
+    if (this.lefty !== this.hand.lefty) { this.lefty = this.hand.lefty; this.send({ t: 'mainHand', left: this.lefty }); }
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
     if (prev && meshChanged) this.chunkRenderer.remeshAll();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
@@ -1605,6 +1617,7 @@ export class Game {
     this.ear.listen(cam.position, this.yaw, this.pitch, this.env.submerged === 'water');
     if (this.state === 'paused' && !this.link) this.ear.hush();
     this.decor.frame(this.partialTick);
+    this.shapes.update(cam.position.x, cam.position.y, cam.position.z, this.world.minY, this.world.maxY, () => this.boxes());
     cam.updateMatrixWorld();
     this.chunkRenderer.aim(cam);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
@@ -1883,7 +1896,7 @@ export class Game {
       this.glide(p);
       among(this.backsUnder(p), () => tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
-        jump: playing && (this.input.jump || this.jumpQueued),
+        jump: playing && (this.input.jump || this.jumpQueued || this.hop),
         // Sneak descends while flying (vanilla); C still works too.
         descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
         sneak: playing && this.input.sneak && !p.flying,
@@ -1900,6 +1913,7 @@ export class Game {
       }, this.world));
     }
     this.jumpQueued = this.toggled = false;
+    this.hop = playing && this.settings().autoJump && shouldAutoJump(this.world, p, this.prev.x, this.prev.z, this.input, this.yaw, 0.1 * (p.sprinting ? 1.3 : 1) * (this.stats.speed ?? 1), this.effects.level('jump_boost'));
     for (const b of this.boosts) b.left--;
     this.prevEyeH = this.eyeH;
     this.eyeH += (eyeHeight(p.crouching, p.prone) - this.eyeH) * 0.5;
@@ -1956,7 +1970,8 @@ export class Game {
   }
 
   /** Where the line leaves this player's own rod, in the first person (vanilla: a point on the near plane, moved by the swing). */
-  private ownRodTip(cam: THREE.PerspectiveCamera, off: boolean, a: number): { x: number; y: number; z: number } {
+  private ownRodTip(cam: THREE.PerspectiveCamera, offhand: boolean, a: number): { x: number; y: number; z: number } {
+    const off = offhand !== this.hand.lefty;
     const swing = Math.sin(Math.sqrt(this.hand.swingAt(a)) * Math.PI), h = Math.tan(cam.fov * Math.PI / 360) * 0.685;
     const v = new THREE.Vector3((off ? -1 : 1) * 0.525 * h * cam.aspect, -0.13 * h, -0.685).applyEuler(new THREE.Euler(-swing * 0.7, (off ? -1 : 1) * swing * 0.5, 0));
     return v.applyMatrix4(cam.matrixWorld);
@@ -2017,7 +2032,7 @@ export class Game {
       id: this.playerId, x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch,
       flags: (p.crouching ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (this.stats.onFire ? PLAYER_ON_FIRE : 0) | (p.onGround ? PLAYER_ON_GROUND : 0) | (use ? PLAYER_USING : 0) | (use === 'off' ? PLAYER_USING_OFF : 0)
         | (this.state === 'dead' ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0),
-      look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId)),
+      look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId), this.hand.lefty),
     };
   }
 
@@ -2325,10 +2340,20 @@ export class Game {
     this.renderer.scene.remove(this.bobbers.group);
     this.bobbers.dispose();
     this.decor.dispose();
+    this.renderer.scene.remove(this.shapes.group);
+    this.shapes.dispose();
     this.particles.dispose();
     this.hand.dispose();
     this.world.clear();
     for (const w of this.streams.keys()) w.clear();
+  }
+
+  /** The boxes of everything that moves. */
+  private *boxes(): Generator<ShownBox> {
+    for (const t of this.mobs.targets()) { const m = this.mobs.positionOf(Number(t.id)); yield { ...t, eye: m ? MOBS[m.type].eyeHeight * (m.baby ? MOBS[m.type].babyScale : 1) : undefined, yaw: m?.yaw, pitch: 0 }; }
+    for (const t of this.others.targets()) yield { ...t, eye: t.height < 1 ? 0.4 : t.height < 1.7 ? 1.27 : 1.62, yaw: this.others.yawOf(Number(t.id)), pitch: 0 };
+    for (const t of this.items.places()) yield { x: t.x, y: t.y, z: t.z, halfWidth: 0.125, height: 0.25 };
+    if (this.outside) { const p = this.physics; yield { x: p.x, y: p.y, z: p.z, halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.crouching, p.prone), eye: eyeHeight(p.crouching, p.prone), yaw: this.yaw, pitch: this.pitch }; }
   }
 
   debugLines(fps: number): string[] {

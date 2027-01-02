@@ -169,6 +169,8 @@ export class HeldItem {
   private t = new THREE.Matrix4();
   /** 1 while posing the right hand, -1 for the left. */
   private side = 1;
+  /** The main hand is the left one (vanilla Options > Skin Customization > Main Hand). */
+  lefty = false;
   visible = true;
 
   /** Where the pictures of maps come from. */
@@ -321,7 +323,7 @@ export class HeldItem {
       const sp = this.prevSwayPitch + (this.swayPitch - this.prevSwayPitch) * a;
       this.rx(-(this.pitch - sp) / DEG * 0.1);
       this.ry(-(this.yaw - sy) / DEG * 0.1);
-      this.side = hand === 'main' ? 1 : -1;
+      this.side = (hand === 'main') !== this.lefty ? 1 : -1;
       if (h.shownMap !== null) { this.mapPose(hand, h, 1 - (h.prevHeight + (h.height - h.prevHeight) * a), this.swingHandIs === hand ? swing : 0, this.prevSwayPitch + (this.pitch - this.prevSwayPitch) * a); continue; }
       this.pose(hand, h, 1 - (h.prevHeight + (h.height - h.prevHeight) * a), this.swingHandIs === hand ? swing : 0, a);
       h.mesh.matrix.copy(this.m);
@@ -361,7 +363,7 @@ export class HeldItem {
     // rotate XYZ, scale; the left hand's is given for the right and mirrored).
     const def = getItem(item), model = itemModel(item);
     const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.use === 'fish' || def?.use === 'lure' ? ROD : def?.tool?.kind === 'mace' ? MACE : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
-    const d = kinds[hand === 'main' ? 0 : 1];
+    const d = kinds[this.side > 0 ? 0 : 1];
     this.tr(d.t[0] / 16, (d.t[1] + (model.thin ? 4.2 : 0)) / 16, d.t[2] / 16); // (vanilla thin_block: plates and carpets are held higher)
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
     this.mul(this.t.makeScale(d.s, d.s, d.s));

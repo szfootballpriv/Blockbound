@@ -38,6 +38,8 @@ export interface ItemStack {
   map?: MapRef;
   /** What is in a shulker box, 27 places; missing = nothing. Never changed in place. */
   contents?: (ItemStack | null)[];
+  /** What the block it was picked from kept, for the one it becomes (vanilla block_entity_data). Never changed in place. */
+  entity?: { type: string; [k: string]: unknown };
   /** How far a firework rocket flies and what it carries; missing = the plainest. */
   rocket?: Rocket;
   star?: FireworkStar;
@@ -51,7 +53,7 @@ export const fitsInBox = (item: string): boolean => !item.endsWith('shulker_box'
 export interface Trim { pattern: string; material: string }
 export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
 /** Fields that are a small thing of their own: alike when they say the same. */
-const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'rocket', 'star'] as const;
+const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'entity', 'rocket', 'star'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket' | `arrow:${PotionId}` | `free:${PotionId}`;
 /** The potion the arrow in a crossbow was dipped in. */
@@ -84,6 +86,7 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
   if (s.contents) c.contents = s.contents;
+  if (s.entity) c.entity = s.entity;
   if (s.rocket) c.rocket = s.rocket;
   if (s.star) c.star = s.star;
   if (s.map) c.map = { ...s.map };
@@ -143,7 +146,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
   const dye = def.armor?.material === 'leather' && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
-  return { item: s.item, count, ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  return { item: s.item, count, ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**
@@ -335,13 +338,14 @@ export class Inventory {
    * creative one comes out of nowhere, else it comes to hand from farther
    * down (vanilla handlePickItemFromBlock).
    */
-  pick(item: string, creative: boolean): void {
-    const found = this.findSlot(item);
+  /** `like`: it has to be just that one, with all it holds. */
+  pick(item: string, creative: boolean, like?: ItemStack): void {
+    const found = like ? this.slots.findIndex((s) => s && sameItem(s, like)) : this.findSlot(item);
     if (found >= 0 && found < HOTBAR_SIZE) this.select(found);
     else if (creative) {
       let slot = this.selectedStack() ? this.slots.findIndex((s, i) => i < HOTBAR_SIZE && !s) : this.selected;
       if (slot < 0) slot = this.selected;
-      this.setSlot(slot, { item, count: 1 });
+      this.setSlot(slot, like ?? { item, count: 1 });
       this.select(slot);
     } else if (found >= HOTBAR_SIZE) [this.slots[this.selected], this.slots[found]] = [this.slots[found], this.slots[this.selected]];
   }

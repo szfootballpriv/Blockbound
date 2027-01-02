@@ -47,6 +47,11 @@ export interface Settings {
   uiVolume: number;
   musicFrequency: MusicFrequency;
   view: View; // from the eyes, from behind, or from ahead (vanilla cameraType)
+  autoJump: boolean; // walking against a step jumps up it (vanilla autoJump, off)
+  mainHand: 'right' | 'left';
+  attackIndicator: 'off' | 'crosshair' | 'hotbar'; // where the strength of the next hit is shown
+  subtitles: boolean; // what is heard, written at the side
+  narrator: 'off' | 'all' | 'chat' | 'system'; // the browser reads out what is written
   toggleSneak: boolean; // a press starts it and another ends it; else while held (vanilla toggleCrouch). On by default on phones and tablets
   toggleSprint: boolean;
   showCoords: boolean;
@@ -100,6 +105,11 @@ export const DEFAULT_SETTINGS: Settings = {
   uiVolume: 1,
   musicFrequency: 'default',
   view: 'first',
+  autoJump: false,
+  mainHand: 'right',
+  attackIndicator: 'crosshair',
+  subtitles: false,
+  narrator: 'off',
   toggleSneak: false,
   toggleSprint: false,
   showCoords: true,
@@ -160,6 +170,9 @@ export function loadSettings(): Settings {
   if (!(CLIP_LENGTHS as readonly number[]).includes(s.clips)) s.clips = 0;
   if (!['beams', 'signs', 'off'].includes(s.waypoints)) s.waypoints = 'beams';
   if (!VIEWS.includes(s.view)) s.view = 'first';
+  if (!['right', 'left'].includes(s.mainHand)) s.mainHand = 'right';
+  if (!['off', 'crosshair', 'hotbar'].includes(s.attackIndicator)) s.attackIndicator = 'crosshair';
+  if (!['off', 'all', 'chat', 'system'].includes(s.narrator)) s.narrator = 'off';
   if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;
