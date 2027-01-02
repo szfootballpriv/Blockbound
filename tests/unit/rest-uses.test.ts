@@ -234,7 +234,7 @@ describe('cauldrons', () => {
     p.inventory.setSlot(0, { ...item('leather_boots'), dye: 0xff0000 });
     use(g, p);
     expect(p.inventory.slots[0]).toEqual(item('leather_boots'));
-    p.inventory.setSlot(0, { ...item('white_banner', 2), patterns: [{ pattern: 'cross', colour: 'red' }, { pattern: 'border', colour: 'blue' }] } as never);
+    p.inventory.setSlot(0, { ...item('white_banner', 2), patterns: [['cross', 'red'], ['border', 'blue']] } as never);
     use(g, p);
     expect(p.inventory.slots[0]!.count).toBe(1);
     expect(p.inventory.slots.find((s, i) => i && s)!.patterns).toHaveLength(1);

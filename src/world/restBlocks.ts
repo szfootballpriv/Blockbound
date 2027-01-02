@@ -288,7 +288,7 @@ export function registerRest(reg: CaveRegistrar & { planes: (CrossedPlanes[] | u
   for (let level = 15; level >= 0; level--) put({ kind: 'light', level }, id({
     ...unbreakable, name: B(level === 15 ? 'light' : `light_${level}`), displayName: 'Light', renderType: 'none', solid: false, opaque: false, ao: false, collisionBox: null, replaceable: true, lightOpacity: 0, lightEmission: level, selectable: false, creative: level === 15, item: B('light'), textures: { all: 'light_item' },
   }));
-  const STRUCTURE_VOID = id({ name: B('structure_void'), displayName: 'Structure Void', renderType: 'none', solid: false, opaque: false, ao: false, collisionBox: null, selectionBox: cell([5, 5, 5, 11, 11, 11]), replaceable: true, lightOpacity: 0, hardness: 0, drops: null, textures: { all: 'structure_void_item' } });
+  const STRUCTURE_VOID = id({ name: B('structure_void'), item: B('structure_void'), displayName: 'Structure Void', renderType: 'none', solid: false, opaque: false, ao: false, collisionBox: null, selectionBox: cell([5, 5, 5, 11, 11, 11]), replaceable: true, lightOpacity: 0, hardness: 0, drops: null, textures: { all: 'structure_void_item' } });
   for (const front of Object.keys(ORIENTATIONS) as Orientation[]) put({ kind: 'jigsaw', front }, id({
     ...unbreakable, name: B(front === 'north_up' ? 'jigsaw' : `jigsaw_${front}`), displayName: 'Jigsaw Block', creative: front === 'north_up', item: B('jigsaw'),
     ...cube({ u: 'jigsaw_lock', d: 'jigsaw_side', n: 'jigsaw_top', s: 'jigsaw_bottom', e: 'jigsaw_side', w: 'jigsaw_side' }, ORIENTATIONS[front]),

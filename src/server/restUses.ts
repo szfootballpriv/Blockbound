@@ -5,6 +5,7 @@ import { craftingResult } from '../inventory/recipes';
 import { BEACON_EVERY, beaconBeam, beaconLevels, beaconPowers, beaconRange, beaconTicks } from '../world/beacon';
 import * as B from '../world/blocks';
 import { AIR, FLUID_KIND, FLUID_WATER, stBlock, stOf, type StState } from '../world/blocks';
+import { sectionBottom } from '../world/constants';
 import { DX, DY, DZ, wayOf } from '../world/signals';
 import { bookPlace, candleOf, shelves } from '../world/uses';
 import type { Kept } from './blockEntities';
@@ -226,9 +227,16 @@ export class RestUses {
     for (const k of this.s.blockEntities.kept.values()) {
       if (k.data.kind !== 'rod') continue;
       const d = (k.x - x) ** 2 + (k.y - y) ** 2 + (k.z - z) ** 2;
-      if (d < near && this.s.world.getHeight(k.x, k.z) === k.y + 1) { best = k; near = d; }
+      if (d < near && this.free(k)) { best = k; near = d; }
     }
     return best ? [best.x, best.y + 1, best.z] : [x, y, z];
+  }
+  /** Nothing at all stands over it (vanilla: it is the top of the world's surface there). */
+  private free(k: Kept): boolean {
+    const w = this.s.world, c = w.getChunk(Math.floor(k.x / 16), Math.floor(k.z / 16));
+    if (!c || w.getHeight(k.x, k.z) > k.y + 1) return false;
+    for (let y = sectionBottom(c.topSection() + 1) - 1; y > k.y; y--) if (w.getBlock(k.x, y, k.z) !== AIR) return false;
+    return true;
   }
   /** It struck above the block here: a rod gives a signal, and green copper about it becomes bright again. */
   struck(x: number, y: number, z: number): void {

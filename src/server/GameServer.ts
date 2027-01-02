@@ -940,6 +940,7 @@ export class GameServer {
       light(x, y, z);
       for (let i = 0; i < 4; i++) light(x + this.rng.nextInt(3) - 1, y + this.rng.nextInt(3) - 1, z + this.rng.nextInt(3) - 1);
     }
+    this.uses.rest.struck(x, y - 1, z);
     const cx = x + 0.5, cz = z + 0.5;
     for (const p of this.players.values()) {
       if (p.stats.dead) continue;
