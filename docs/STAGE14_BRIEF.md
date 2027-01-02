@@ -423,5 +423,120 @@ Stage 15 is Multiplayer Minigames.
 
 # Second message, the same day (verbatim)
 
-BLOCKBOUND — STAGE 14: TOURNAMENT'):]
-i=t.rindex('Do not begin Stage 15 until'); t=t[:t.index('\n',i) if '\n' in t[i:] else len(t)]
+BLOCKBOUND — STAGE 14: TOURNAMENT FLOW ADDITION
+Build a complete MCC-style tournament experience. The tournament must have a clear beginning, middle and ending. Do not just connect seven minigames to a scoreboard.
+1. Tournament lobby
+Support 6–16 participants.
+Allow human players, AI bots or both.
+Include solo mode: one human competing against AI bots, with no other humans needed.
+Select tournament type, participant count and bot difficulty.
+Assign balanced teams and distinct MCC team identities.
+Show teams, participants and readiness.
+Start with an animated countdown.
+2. Opening ceremony
+Introduce the tournament.
+Reveal every team's name, colour and members.
+Explain the tournament format.
+Show the seven-game sequence.
+Announce the first game.
+3. Overall Tournament — exact sequence
+The games must happen in this order:
+Battle Box
+Parkour Tag
+Sky Battle
+Parkour Warrior
+TGTTOS
+Survival Games
+Hole in the Wall
+For EACH game:
+Announce the game.
+Show its map and rules.
+Give participants preparation time.
+Start the game.
+Run all rounds.
+Determine winners and placements.
+Calculate points using the existing Stage 14 scoring rules.
+Display results.
+Update the overall leaderboard.
+Return everyone to the tournament lobby.
+Then proceed to the next game.
+4. Between games
+Show:
+Points earned by each participant.
+Team points.
+Updated team rankings.
+Updated individual rankings.
+Eliminations and achievements.
+Highlights of outstanding performances.
+5. Overall Tournament finale
+After all seven games:
+Calculate final team scores.
+Announce the winning team.
+Show final individual and team rankings.
+Announce MVP and additional awards.
+Run an animated podium ceremony.
+Save tournament results.
+6. Elimination Tournament
+Build a separate complete progression:
+Tournament lobby.
+Participant introductions.
+Fair bracket generation.
+First-round match announcements.
+Matches begin.
+Losing participants are eliminated.
+Bracket updates.
+Subsequent rounds.
+Semifinals.
+Final.
+Champion announcement.
+Final podium ceremony.
+Handle uneven participant counts fairly.
+7. Solo tournament against AI bots
+This is essential.
+One human must be able to play a complete tournament against AI bots.
+No other human players required.
+Bots fill all remaining positions.
+Bots compete in every game.
+Bots earn points using the same scoring rules.
+Bots can win the tournament.
+Bots can eliminate the human in Elimination mode.
+The human can also defeat every bot and become champion.
+Support Easy, Normal, Hard and Expert.
+No unfair bot stat boosts.
+The entire experience must work offline against bots, including the lobby, introductions, games, standings and final ceremony.
+8. MCC presentation
+Include:
+Animated team introductions.
+Team-coloured interfaces.
+Centre-screen elimination notifications.
+Point pop-ups.
+Game announcements.
+Animated leaderboard transitions.
+Tournament progress indicator.
+Winner announcements.
+Podium animations and awards.
+Appropriate sound and visual effects.
+9. Reliability
+Preserve scores between games.
+Prevent duplicate scoring.
+Keep team assignments consistent.
+Handle reconnects and disconnects.
+Handle server restarts fairly.
+Keep tournament inventories separate from survival inventories.
+Save tournament history.
+10. Testing
+Test complete tournaments from beginning to end:
+Both tournament types.
+6–16 participants.
+Solo human-versus-bots tournaments.
+Mixed human-and-bot tournaments.
+Correct game order.
+Scoring after every game.
+Team balancing.
+Bracket progression.
+Ties and uneven participant counts.
+Final rankings and podium.
+Saving and reconnecting.
+Provide genuine test evidence and identify anything incomplete.
+FINAL OBJECTIVE: The player enters a tournament lobby, receives a team, competes through the games in sequence, watches the standings update after every game, and eventually reaches a proper championship ceremony.
+Do not begin Stage 15 until Stage 14 is fully implemented and tested.
