@@ -1,10 +1,11 @@
 import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { OverworldGenerator } from '../src/world/gen/OverworldGenerator';
+import { CURRENT_GENERATOR } from '../src/world/gen/TerrainGenerator';
 import * as B from '../src/world/blocks';
 /** Places for the browser tests to visit in the newest land: villages, dungeons with a chest, trials with a vault. SEED, OUT. */
 test('visits', () => {
-  const g = new OverworldGenerator(Number(process.env.SEED ?? 1234), 6), s = g.structures!, out: string[] = [];
+  const g = new OverworldGenerator(Number(process.env.SEED ?? 1234), Number(process.env.GEN ?? CURRENT_GENERATOR)), s = g.structures!, out: string[] = [];
   const find = (name: string, R: number, want: number, ok: (p: NonNullable<ReturnType<NonNullable<ReturnType<typeof s.fields>>['find']>>) => boolean) => {
     const f = s.fields(name)!; let n = 0;
     for (let r = 0; r <= R && n < want; r++) for (let z = -r; z <= r; z++) for (let x = -r; x <= r; x += Math.abs(z) === r ? 1 : Math.max(1, 2 * r)) { const p = f.find(x, z); if (p && n < want && ok(p)) n++; }

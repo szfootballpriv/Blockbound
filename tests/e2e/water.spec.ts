@@ -86,6 +86,7 @@ test('an axolotl eats from the bucket, rides in one and plays dead; turtle eggs 
   await standOnFlatGround(page);
   await ensurePointerLock(page);
   await pool(page);
+  const edge = await page.evaluate(() => { const p = window.__blockbound!.game!.server.players.get('local')!; return [p.x, p.y, p.z] as const; });
 
   const lotl = await spawn(page, 'axolotl', 0, -0.6, -1.6, true, 'cyan');
   await put(page, 'tropical_fish_bucket');
@@ -113,11 +114,17 @@ test('an axolotl eats from the bucket, rides in one and plays dead; turtle eggs 
   expect(seen).toBe(1);
 
   // Eggs put down by hand, one on another, and hatched.
-  await page.evaluate(() => {
+  // (What was poured out runs over the edge and carries the player along: it is mopped up, and they stand where they stood.)
+  await page.evaluate(([x, y, z]) => {
+    for (const m of [...window.__blockbound!.game!.server.mobs.mobs.values()]) window.__blockbound!.game!.server.mobs.remove(m); // (the axolotl lies where the eggs are to go)
     const g = window.__blockbound!.game!, p = g.server.players.get('local')!, id = (n: string) => window.__blockbound!.registry.blockId(`blockbound:${n}`);
+    for (let dy = 0; dy < 3; dy++) for (let dx = -12; dx <= 12; dx++) for (let dz = -20; dz <= 8; dz++) if (g.world.getBlock(Math.floor(x) + dx, y + dy, Math.floor(z) + dz)) g.world.setBlock(Math.floor(x) + dx, y + dy, Math.floor(z) + dz, 0);
+    g.server.teleport(p, x, y, z);
     for (let x = -3; x <= 3; x++) for (let z = 1; z <= 3; z++) { g.world.setBlock(Math.floor(p.x) + x, 138, Math.floor(p.z) + z - 1, id('stone')); g.world.setBlock(Math.floor(p.x) + x, 139, Math.floor(p.z) + z - 1, id('sand')); }
     p.inventory.setSlot(p.inventory.selected, { item: 'blockbound:turtle_egg', count: 3 }); p.sent.invDirty = true;
-  });
+  }, edge);
+  await expect.poll(() => page.evaluate(([x, , z]) => { const q = window.__blockbound!.game!.physics; return Math.hypot(q.x - x, q.z - z) < 0.05 && q.onGround; }, edge)).toBe(true);
+  await page.waitForTimeout(300); // (being put there sets the eyes back too)
   await look(page, 180, -45);
   await page.waitForTimeout(400);
   await page.mouse.click(640, 360, { button: 'right' });

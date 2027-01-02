@@ -38,7 +38,7 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
   await page.evaluate(() => { const s = window.__blockbound!.game!.server; s.mobs.spawning = false; s.commands.cheats = true; });
 
   // The village: people with beds, their guard, and a bell.
-  // (Places in the land of generator version 6: tools/visits.tool.ts.)
+  // (Places in the land of generator version 7: tools/visits.tool.ts.)
   await go(page, 72.5, 132, 996.5);
   await face(page, [72.5, 132, 1002.5], 72.5, 112, 972.5);
   await expect.poll(() => count(page, 'villager'), { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
@@ -70,7 +70,7 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
   const close = page.locator('[data-close]').first(); await (mobile ? close.tap() : close.click());
 
   // A trial: whoever comes near is noticed, and those it brings are beaten.
-  const trial: Pos = [-263, -21, -297], vault: Pos = [-263, -21, -314];
+  const trial: Pos = [-247, -10, -263], vault: Pos = [-243, -9, -263];
   await go(page, trial[0] + 2.5, trial[1] + 1, trial[2] + 0.5);
   await page.evaluate(() => { const s = window.__blockbound!.game!.server, g = window.__blockbound!.game!; s.commands.typed(s, s.players.get(g.playerId)!, 'gamemode survival'); });
   await page.evaluate(([x, y, z]) => {

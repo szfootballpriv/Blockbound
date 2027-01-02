@@ -114,7 +114,7 @@ test('wildlife, boats and the deep for two, over a reconnect and a restart', asy
   await b.joinByCode(info.id); await b.playing();
   await expect.poll(async () => Math.round((await b.me()).y)).toBe(-58);
   // (Wild animals mend by themselves, one every three seconds: what they see is what it has.)
-  const hurt = (m: { health: number }) => { expect(m.health).toBeGreaterThanOrEqual(41); expect(m.health).toBeLessThan(60); return `${Math.ceil(m.health)}/60`; };
+  const hurt = (m: { health: number }) => { expect(m.health).toBeGreaterThanOrEqual(41); expect(m.health).toBeLessThan(72); return `${Math.ceil(m.health)}/72`; };
   await expect.poll(async () => (await plate(b, bear.id)) === hurt(bear)).toBe(true);
 
   // Stopped and started: animal, boat, torch and players are where they were.

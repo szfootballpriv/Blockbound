@@ -79,8 +79,10 @@ test('structures for two', async () => {
     return d.until;
   }, { timeout: 90_000, intervals: [250] }).toBeGreaterThan(30_000);
   expect(most).toBeGreaterThan(2);
-  const vault = [...s.blockEntities.kept.values()].filter((v) => v.data.kind === 'vault').sort((p, q) => Math.hypot(p.x - k.x, p.z - k.z) - Math.hypot(q.x - k.x, q.z - k.z))[0], lock: Pos = [vault.x, vault.y, vault.z];
-  await go(...stand(lock));
+  const vault = [...s.blockEntities.kept.values()].filter((v) => v.data.kind === 'vault' && !B.BLOCKS[w.getBlock(v.x, v.y, v.z)].name.endsWith('_ominous')).sort((p, q) => Math.hypot(p.x - k.x, p.z - k.z) - Math.hypot(q.x - k.x, q.z - k.z))[0], lock: Pos = [vault.x, vault.y, vault.z];
+  // (Right in front of it, with nothing between: one that is not seen sleeps on.)
+  const shut = B.ST_STATE[w.getBlock(...lock)] as { facing: string }, [fx, fz] = B.FACING_STEP[shut.facing as 'east'], floor = [0, -1, -2].find((dy) => w.getBlock(lock[0] + fx, lock[1] + dy - 1, lock[2] + fz)) ?? 0;
+  await go(lock[0] + fx + 0.5, lock[1] + floor, lock[2] + fz + 0.5);
   for (const p of both) { const q = body(p); q.inventory.slots.fill(null); q.inventory.slots[0] = { item: 'blockbound:trial_key', count: 2 }; q.sent.invDirty = true; }
   const keys = (p: WebPlayer) => body(p).inventory.slots.reduce((t, i) => t + (i?.item === 'blockbound:trial_key' ? i.count : 0), 0);
   await a.page.waitForTimeout(1500);

@@ -56,6 +56,7 @@ it('Parkour Tag online: one hunts, the other runs, a touch counts once for both,
   expect(b.mode).toBe('spectator');
   m.timer = 1;
   await until(() => m.round === 2, 15_000, 'round two');
-  expect(b.mode).not.toBe('spectator');
+  // (Their page hears of it a moment after the server has begun it.)
+  await until(() => b.mode !== 'spectator', 3_000, 'in play again');
   a.close(); b.close();
 }, 100_000);
