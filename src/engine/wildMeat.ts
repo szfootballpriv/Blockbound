@@ -9,7 +9,8 @@ type RGB = [number, number, number];
  * with the hide on, a slice of a giraffe's neck, bison ribs, a hippo's ham,
  * the tail of a crocodile and a shark steak; a round of rhino under its thick
  * hide, a jaguar's haunch, three slices of anaconda, a black-skinned loin of
- * orca and a block of whale with its blubber.
+ * orca, a block of whale with its blubber and a dark seal steak with a
+ * finger of fat round it.
  *
  * One letter a pixel: `o` outline, `l` `m` `d` meat (light, middle, dark),
  * `f` `F` fat, `s` `S` hide, `b` `B` bone.
@@ -99,6 +100,12 @@ const CUTS: Record<MeatAnimal, readonly string[]> = {
     'olmmmlmmmmmlmmdo', 'olmmmmmmmmmmmmdo', 'olmmmmmfmmmmmddo', 'odmmfmmmmmmmmddo',
     'odmmmmmmmmfmmddo', 'oddmmmmmmmmmdddo', '.ooddddddddddoo.', '...oooooooooo...',
   ],
+  elephant_seal: [
+    '................', '.....ooooooo....', '...oosssSssSoo..', '..ossfffffffsSo.',
+    '.osffffFffffFfSo', '.osfflllmmmffFSo', 'osfflmmmmdmmfFSo', 'osflmmfmmmmmdfSo',
+    'oSflmmmmmfmmdfSo', 'osfmmmdmmmmmdfSo', 'osffmmmmmmmddfo.', '.osffdmmmmddfSo.',
+    '.oSsffdddddfSo..', '..ooSsfffffSo...', '....ooooooo.....', '................',
+  ],
 };
 /** Light, middle and dark of the meat, fat and its shade, hide and its shade; then the meat as it comes off the fire. */
 const COLOURS: Record<MeatAnimal, { raw: readonly RGB[]; cooked: readonly RGB[] }> = {
@@ -116,6 +123,7 @@ const COLOURS: Record<MeatAnimal, { raw: readonly RGB[]; cooked: readonly RGB[] 
   anaconda: { raw: [[250, 214, 200], [236, 184, 168], [204, 142, 130], [252, 240, 226], [230, 208, 188], [104, 110, 54], [42, 42, 24]], cooked: [[226, 184, 126], [198, 148, 92], [156, 106, 62], [0, 0, 0], [0, 0, 0]] },
   orca: { raw: [[176, 48, 56], [136, 26, 38], [90, 14, 26], [250, 240, 228], [228, 208, 194], [44, 50, 58], [22, 25, 30]], cooked: [[138, 78, 52], [104, 54, 36], [72, 36, 24], [0, 0, 0], [0, 0, 0]] },
   blue_whale: { raw: [[192, 54, 58], [152, 32, 42], [102, 18, 30], [252, 234, 214], [234, 206, 182], [96, 132, 158], [66, 96, 122]], cooked: [[150, 84, 52], [114, 58, 36], [78, 38, 24], [0, 0, 0], [0, 0, 0]] },
+  elephant_seal: { raw: [[158, 40, 46], [118, 20, 30], [76, 10, 20], [252, 236, 212], [232, 204, 170], [122, 101, 83], [84, 68, 55]], cooked: [[128, 72, 46], [96, 50, 32], [64, 32, 20], [0, 0, 0], [0, 0, 0]] },
 };
 const BROWNED: readonly RGB[] = [[230, 184, 116], [194, 142, 82]], BONE: readonly RGB[] = [[244, 238, 220], [204, 194, 168]];
 const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k].map((v) => Math.max(0, Math.min(255, Math.round(v)))) as RGB;

@@ -67,7 +67,7 @@ hunt('rotten_flesh', 'zombie husk drowned zombie_villager frostbite', 1, 30); hu
 hunt('slime_ball', 'slime', 1, 80); hunt('gunpowder', 'creeper witch ghast', 0.8, 60); hunt('blaze_rod', 'blaze', 0.5, 150); hunt('ghast_tear', 'ghast', 0.5, 250); hunt('ender_pearl', 'enderman', 0.5, 120); hunt('magma_cream', 'magma_cube', 0.5, 90);
 hunt('phantom_membrane', 'phantom', 0.5, 200); hunt('rabbit_hide', 'rabbit', 0.5, 40); hunt('prismarine_shard', 'guardian elder_guardian', 1, 90); hunt('shulker_shell', 'shulker', 0.5, 300);
 for (const c of ['white', 'black', 'gray', 'light_gray', 'brown', 'pink']) hunt(`${c}_wool`, 'sheep', 1, c === 'white' ? 15 : 60);
-for (const a of ['lion', 'tiger', 'bear', 'elephant', 'giraffe', 'bison', 'hippo', 'crocodile', 'shark', 'rhino', 'jaguar', 'anaconda']) hunt(`${a}_meat`, a, 2, 80);
+for (const a of ['lion', 'tiger', 'bear', 'elephant', 'giraffe', 'bison', 'hippo', 'crocodile', 'shark', 'rhino', 'jaguar', 'anaconda', 'elephant_seal']) hunt(`${a}_meat`, a, 2, 80);
 export const digOf = (item: string): Dig | undefined => DIGS.get(item);
 export const huntOf = (item: string): Hunt | undefined => HUNTS.get(item);
 

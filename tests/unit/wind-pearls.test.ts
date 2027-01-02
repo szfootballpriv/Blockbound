@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { BotClient, type Player } from '../../src/bot/BotClient';
+import { GameServer } from '../../src/server/GameServer';
+import { MoveGuard } from '../../src/server/moveGuard';
 import type { Thrown } from '../../src/server/thrown';
 import { S, field } from './fighters';
+import { flatWorld } from './helpers';
 
 const UP = Math.PI / 2 - 0.02;
 
@@ -65,5 +69,47 @@ describe('wind charges and ender pearls (vanilla: MC-268407, works as intended)'
     const n = f.a.of('teleport').length;
     for (let i = 0; i < 120 && f.a.of('teleport').length === n; i++) { const t = thrown(f, 'ender_pearl')!; p.x = t.x; p.z = t.z; f.server.tick(); }
     expect(f.a.of('teleport').at(-1)!.y).toBeGreaterThan(y - 7);
+  });
+});
+
+describe('a charge of wind thrown down at one\'s own feet (higher than in Java: the user\'s wish)', () => {
+  /** How high one comes up that looks straight down, throws in tick 30 and jumps so many ticks from then. */
+  const climb = (jump: number | null, run = false) => {
+    const world = flatWorld(3, 64), server = new GameServer(world, { seed: 3, spawn: { x: 0.5, y: 64, z: 0.5 }, difficulty: 'peaceful' });
+    const guard = server.guard = new MoveGuard(world, () => server.tickCount, () => 0, () => server.tickCount * 50);
+    let t = 0, top = 64;
+    const who: Player = { play(me) {
+      t++;
+      me.pitch = -Math.PI / 2; me.yaw = 0;
+      me.input.forward = run && t > 10 ? 1 : 0; me.input.sprint = run;
+      me.input.jump = jump !== null && t === 30 + jump;
+      if (t === 30) me.input.press('use');
+    } };
+    const c = new BotClient(server, 'a', 'A', who, { x: 0.5, y: 64, z: 30.5, yaw: 0 } as never);
+    const send = c.player.send;
+    c.player.send = (m) => { guard.told(c.player, m as never); send(m); };
+    c.player.inventory.slots[0] = S('wind_charge', 9); c.player.inventory.selected = 0; server.markInv(c.player);
+    for (let i = 0; i < 130; i++) { c.tick(); server.tick(); top = Math.max(top, c.physics.y); }
+    expect(c.player.inventory.slots[0]!.count).toBe(8);
+    expect(guard.total, `${guard.why}`).toBe(0);
+    return top - 64;
+  };
+
+  it('lifts one over eight blocks from the ground, and well over five however the jump was timed', () => {
+    expect(climb(null)).toBeGreaterThan(8.5);
+    const jumped = [-6, -5, -4, -3, -2, -1, 0, 1, 2].map((j) => climb(j));
+    for (const [i, h] of jumped.entries()) { expect(h, `jump ${i - 6}`).toBeGreaterThan(5.5); expect(h).toBeLessThan(16); }
+    expect(Math.max(...jumped)).toBeGreaterThan(12);
+    for (const j of [-3, 0]) expect(climb(j, true), `running, jump ${j}`).toBeGreaterThan(5.5);
+  });
+
+  it('does to others what it always did', () => {
+    const f = field(), c = f.server.entities.spawnThrown('blockbound:wind_charge', 10.5, 64.3, 5.5);
+    Object.assign(f.b.p, { x: 10.5, y: 64, z: 6.5 });
+    c.owner = 'a'; c.fireball = 'wind'; c.strong = true; c.vy = -1.5;
+    f.run(2);
+    const k = f.b.of('knockback').at(-1)!;
+    expect(Math.hypot(k.vx, k.vy, k.vz)).toBeLessThan(1.22);
+    expect(k.own).toBeUndefined();
   });
 });

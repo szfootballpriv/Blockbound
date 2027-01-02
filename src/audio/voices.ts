@@ -14,7 +14,7 @@ const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferf
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
   warden: 4, wither: 4, zombie_horse: 0.8, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
-  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2, rhino: 1.3, jaguar: 1.2, orca: 2, eagle: 2.5, blue_whale: 5,
+  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2, rhino: 1.3, jaguar: 1.2, orca: 2, eagle: 2.5, blue_whale: 5, elephant_seal: 1.8,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */
 const YOUNG: Partial<Record<MobType, SoundName>> = {
@@ -104,7 +104,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
       if (type === 'piglin') return plain('item.crossbow.shoot', 1, 0.9 + r() * 0.1);
       return plain(type === 'drowned' ? 'entity.drowned.shoot' : 'entity.skeleton.shoot', 1, 1 / (r() * 0.4 + 0.8));
     case 'attack':
-      if (MOBS[type].wild) return plain(mine('attack'), 1, own, 0.2);
+      if (MOBS[type].wild) return plain(mine('attack') ?? mine('warning'), 1, own, 0.2);
       if (familyOf(type) === 'slime') return plain('entity.slime.attack', 1, 1, 0.2);
       if (type === 'ghast') return plain('entity.ghast.shoot', 5, 1, 0.2);
       if (type === 'witch') return plain('entity.witch.throw', 1, 0.8 + r() * 0.4);
@@ -163,7 +163,7 @@ export function mobStep(s: Speaker, onWood: boolean): Said | null {
   if (type === 'strider') return { name: 'entity.strider.step', volume: 0.6, pitch: baby ? 1.4 : 1, spread: 0.1 };
   if (type === 'horse' || type === 'donkey' || type === 'mule') return { name: onWood ? 'entity.horse.step_wood' : 'entity.horse.step', volume: 0.3, pitch: baby ? 1.4 : type === 'horse' ? 1 : 1.12, spread: 0.1 };
   const name = mobSound(type, 'step');
-  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'iron_golem' ? 1 : type === 'warden' ? 1.6 : type === 'hippo' || type === 'bison' || type === 'giraffe' || type === 'rhino' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
+  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'iron_golem' ? 1 : type === 'warden' ? 1.6 : type === 'hippo' || type === 'bison' || type === 'giraffe' || type === 'rhino' || type === 'elephant_seal' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
 }
 
 /** Stroke by stroke through the water (vanilla getSwimSound). */

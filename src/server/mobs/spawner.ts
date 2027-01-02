@@ -169,7 +169,7 @@ export function waterLife(category: MobCategory, biome: string): SpawnEntry[] | 
   return category === 'underground_water' ? (biome === 'ice_caves' ? FEW_GLOW : biome === 'sulfur_caves' ? null : GLOW) : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
 }
 /** The most that spawn at once (vanilla getMaxSpawnClusterSize): 4, and a whole school of fish. */
-const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'bison' || type === 'hyena' || type === 'gorilla' ? 6 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
+const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'bison' || type === 'hyena' || type === 'gorilla' || type === 'elephant_seal' ? 6 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
 
 export interface SpawnerHost {
   world: World;
@@ -320,7 +320,7 @@ export class NaturalSpawner {
         if (cave && (this.caveRoom <= 0 || spawned >= CAVE_GROUP || this.crowded(px, y, pz))) return spawned;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
         if (cave) this.caveRoom--;
-        if (m.def.wild) m.variant = wildVariant(type, inGroup, r);
+        if (m.def.wild) { m.variant = wildVariant(type, inGroup, r); m.health = m.maxHealth; }
         else if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);

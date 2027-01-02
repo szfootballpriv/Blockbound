@@ -358,10 +358,10 @@ export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
   // Tigers live in the cold woods too, though fewer than in jungles.
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]],
-  snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3], ['eagle', 2, 1, 2]], jagged_peaks: [['goat', 5, 1, 3], ['eagle', 2, 1, 2]],
-  frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
-  desert: [['rabbit', 12, 2, 3], ['camel', 1, 1, 1]], beach: [['turtle', 5, 2, 5]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['snow_leopard', 3, 1, 2], ['eagle', 4, 1, 2]],
+  snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6], ['snow_leopard', 1, 1, 2]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3], ['snow_leopard', 3, 1, 2], ['eagle', 2, 1, 2]], jagged_peaks: [['goat', 5, 1, 3], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]],
+  frozen_ocean: [['polar_bear', 1, 1, 2], ['elephant_seal', 1, 2, 4]], deep_frozen_ocean: [['polar_bear', 1, 1, 2], ['elephant_seal', 1, 2, 4]],
+  desert: [['rabbit', 12, 2, 3], ['camel', 1, 1, 1]], beach: [['turtle', 5, 2, 5], ['elephant_seal', 2, 3, 5]], snowy_beach: [['elephant_seal', 6, 3, 6], ['polar_bear', 1, 1, 2]], stony_shore: [['elephant_seal', 4, 3, 6]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
   jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3], ['jaguar', 16, 1, 3], ['anaconda', 9, 1, 2]],
@@ -370,8 +370,8 @@ export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   meadow: [['bison', 1, 3, 5], ['eagle', 1, 1, 2], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   // The newer lands (vanilla's lists; the big wild ones as in the land most like each).
   old_growth_pine_taiga: OLD_TAIGA, old_growth_spruce_taiga: OLD_TAIGA, old_growth_birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], sunflower_plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]],
-  dappled_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 4], ['fox', 4, 2, 4], ['bear', 4, 1, 3]], cherry_grove: [['pig', 1, 1, 2], ['rabbit', 2, 2, 6], ['sheep', 2, 2, 4], ['eagle', 1, 1, 2]], grove: [['wolf', 1, 1, 1], ['rabbit', 8, 2, 3], ['fox', 4, 2, 4], ['eagle', 2, 1, 2]],
-  ice_spikes: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], frozen_peaks: [['goat', 5, 1, 3], ['eagle', 2, 1, 2]], mushroom_fields: [['mooshroom', 8, 4, 8]],
+  dappled_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 4], ['fox', 4, 2, 4], ['bear', 4, 1, 3]], cherry_grove: [['pig', 1, 1, 2], ['rabbit', 2, 2, 6], ['sheep', 2, 2, 4], ['eagle', 1, 1, 2]], grove: [['wolf', 1, 1, 1], ['rabbit', 8, 2, 3], ['fox', 4, 2, 4], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]],
+  ice_spikes: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], frozen_peaks: [['goat', 5, 1, 3], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]], mushroom_fields: [['mooshroom', 8, 4, 8]],
   mangrove_swamp: [['frog', 10, 2, 5], ['crocodile', 6, 1, 3], ['anaconda', 5, 1, 2], ['jaguar', 2, 1, 2]], windswept_savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE],
   windswept_forest: WINDSWEPT, windswept_gravelly_hills: WINDSWEPT,
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
@@ -1483,6 +1483,7 @@ export class MobManager implements MobEnv {
     if (type === 'axolotl') { m.variant = AXOLOTL_VARIANTS[Math.floor(this.rand() * 4)]; m.air = AXOLOTL_AIR; }
     if (m.def.wild) {
       m.variant = wildVariant(type, this.rand() < 0.35 ? 0 : 2, () => this.rand());
+      m.health = m.maxHealth;
       m.huntWait = Math.floor(this.rand() * 6000);
       m.rivalWait = rivalPause(m, () => this.rand());
       m.canPickUpLoot = scavenges(type);
@@ -1748,7 +1749,6 @@ export class MobManager implements MobEnv {
     if (m.type === 'goat') this.tickGoat(m);
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
     if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
-    if (m.type === 'polar_bear') this.tickAnger(m);
     if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) { tickWild(m, this); if (m.type === 'eagle') tickEagle(m, this); if (this.spawning) court(m, this); } }
     if (m.fleeing && (--m.fleeing.ticks <= 0 || !this.player(m.fleeing.from))) m.fleeing = null;
     if (m.calm > 0) m.calm--;
@@ -2449,7 +2449,7 @@ export class MobManager implements MobEnv {
     const few = () => 1 + Math.floor(this.rand() * 3);
     if (m.type === 'iron_golem' || m.type === 'snow_golem' || m.type === 'copper_golem' || m.type === 'allay' || m.type === 'creaking' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
     // The stronger one of the wildlife is, the more it leaves: 4 for a hyena, 28 for an elephant.
-    if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.def.maxHealth / 6 + m.def.attack / 3);
+    if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.maxHealth / 6 + m.def.attack / 3);
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
     if (m.type === 'hoglin' && m.baby) return 0;
     let xp = m.def.family === 'slime' ? slimeSize(m.variant) : m.def.xp || (m.baby && m.def.family === 'zombie' ? 12 : 5);
@@ -2587,6 +2587,8 @@ export class MobManager implements MobEnv {
       case 'polar_bear': add(cook(r() < 0.75 ? 'cod' : 'salmon'), upTo(2)); break;
       // Wildlife: hides and meat, by size; bones of the hunters.
       case 'lion': case 'tiger': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); meat(); break;
+      case 'snow_leopard': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(1)); break;
+      case 'elephant_seal': add('blockbound:leather', between(2, 4)); add('blockbound:bone', between(1, 2)); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(2)); meat(); break;
       case 'leopard': case 'cheetah': add('blockbound:leather', upTo(1)); add('blockbound:bone', upTo(1)); break;
       case 'hyena': add('blockbound:bone', upTo(1)); break;
       case 'bear': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(1)); meat(); break;
@@ -3375,7 +3377,7 @@ export class MobManager implements MobEnv {
             if (type === 'horse') m.variant = randomHorseVariant(r, coat ??= m.variant.split(':')[0]); // one colour, own markings
             else if (type === 'llama') m.variant = coat ??= m.variant;
             else if (type === 'parrot') m.variant = PARROT_VARIANTS[Math.floor(r() * PARROT_VARIANTS.length)]; // each its own
-            else if (def.wild) { m.variant = wildVariant(type, inGroup, r); m.huntWait = Math.floor(r() * 6000); }
+            else if (def.wild) { m.variant = wildVariant(type, inGroup, r); m.health = m.maxHealth; m.huntWait = Math.floor(r() * 6000); }
             else if (m.variant && type !== 'goat' && type !== 'panda') m.variant = coat ??= m.variant;
             // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
             if (babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);

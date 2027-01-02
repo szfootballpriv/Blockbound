@@ -13,7 +13,7 @@ import {
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING,
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
-  stretches,
+  stretches, STRONGER,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, fallBy, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
@@ -244,7 +244,7 @@ export const sprintSpeed = (v: number): number => Math.sqrt(v / 20 * 0.454);
 /** Those light enough to walk on powder snow (vanilla #powder_snow_walkable_mobs). */
 const SNOW_FEET: ReadonlySet<string> = new Set(['rabbit', 'endermite', 'silverfish', 'fox']);
 /** Those the cold does nothing to (vanilla #freeze_immune_entity_types). */
-export const COLD_PROOF: ReadonlySet<string> = new Set(['stray', 'polar_bear', 'snow_golem', 'wither', 'frostbite']);
+export const COLD_PROOF: ReadonlySet<string> = new Set(['stray', 'polar_bear', 'snow_golem', 'wither', 'frostbite', 'snow_leopard', 'elephant_seal']);
 /** Those it hurts five times as much. */
 export const COLD_HURTS: ReadonlySet<string> = new Set(['strider', 'blaze', 'magma_cube']);
 export class Mob implements MovingBody {
@@ -688,7 +688,7 @@ export class Mob implements MovingBody {
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus * ((this.def.wild || this.type === 'sulfur_cube') && this.baby ? 0.5 : 1); }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : STRONGER[this.type]?.[this.variant]?.health ?? this.def.maxHealth) * this.healthBonus * ((this.def.wild || this.type === 'sulfur_cube') && this.baby ? 0.5 : 1); }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   /** What messages call it. */
   get displayName(): string { return this.customName ?? this.def.displayName; }
@@ -786,7 +786,7 @@ export class Mob implements MovingBody {
     if (this.thrust > 0) return this.def.attack + this.thrust;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1) * (this.special ? 2 : 1);
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? STRONGER[this.type]?.[this.variant]?.attack ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1) * (this.special ? 2 : 1);
     return Math.max(0, base + weapon + fx);
   }
 

@@ -429,7 +429,7 @@ test('goat and polar bear: a charge throws the player back; a struck bear rears 
     return { up, least };
   }, at);
   expect(bear.up).toBeGreaterThanOrEqual(5);
-  expect(bear.least).toBeLessThanOrEqual(14);
+  expect(bear.least).toBeLessThanOrEqual(0); // as strong as a rhino: nobody without armor takes one of its blows
   expect(errors).toEqual([]);
 });
 

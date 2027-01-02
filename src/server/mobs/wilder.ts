@@ -1,4 +1,4 @@
-import { AIR, FLUID_KIND, FLUID_WATER, IS_SOLID } from '../../world/blocks';
+import { AIR, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, GRAVEL, IS_SOLID, PACKED_ICE, SNOW_BLOCK, STONE } from '../../world/blocks';
 import type { World } from '../../world/World';
 import { SPRINT, type Mob } from './Mob';
 import { Goal, JUMP, LOOK, MOVE, StrollGoal, TARGET, setMobGoals, type MobEnv, type MobPlayer } from './goals';
@@ -11,7 +11,7 @@ import {
 } from './wild';
 
 /**
- * Six more of the wildlife (see wild.ts), none of them in Java Edition:
+ * More of the wildlife (see wild.ts), none of them in Java Edition:
  *
  * - Rhinos (neutral, short of temper) graze the savanna alone or a cow with
  *   her calf; they see badly, and put their head down and charge.
@@ -26,6 +26,10 @@ import {
  *   perch in the treetops; they come down on whoever hurts them too.
  * - Blue whales, the greatest of all animals, cross the deep oceans slowly
  *   and do nothing to anybody, but a blow of the tail is not to be provoked.
+ * - Snow leopards are leopards of the snowy mountains, as strong as jaguars:
+ *   they leap from rock to rock and live on goats.
+ * - Elephant seals lie on cold beaches, one bull among his cows; bulls fight
+ *   each other for them, and roar at whoever comes too close.
  */
 const DEG = Math.PI / 180, TAU = Math.PI * 2;
 const wrap = (a: number): number => a - Math.round(a / TAU) * TAU;
@@ -62,6 +66,48 @@ setMobGoals('jaguar', (m, env, goals, targets) => {
   targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? 13 : 0)));
   targets.add(3, new DefendGoal(m, env));
   targets.add(4, new HuntGoal(m, env));
+});
+
+// --- Snow leopards ---------------------------------------------------------------------------
+
+const CRAG: ReadonlySet<number> = new Set([SNOW_BLOCK, STONE, PACKED_ICE, GRAVEL, GRASS_BLOCK]);
+const CRAG_LEAP = {
+  across: 6, up: 5, pause: (env: Pick<MobEnv, 'rand'>) => 500 + Math.floor(env.rand() * 900),
+  prefer: (w: World, x: number, y: number, z: number) => CRAG.has(w.getBlockOr(x, y - 1, z, AIR)),
+};
+setMobGoals('snow_leopard', (m, env, goals, targets) => {
+  common(m, env, goals, targets);
+  goals.add(1, new ClimbAfterGoal(m, env));
+  goals.add(1, new StalkGoal(m, env, 6, 26));
+  // Nothing of its size jumps farther.
+  goals.add(1, new PounceGoal(m, env, 2, 4.6, 0.5));
+  goals.add(2, new WildAttackGoal(m, env, 200));
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 8 : 4), close: 2, patience: 60, bold: () => true }));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 900 : 1 / 2400), 6));
+  goals.add(10, new class extends LongJumpGoal { canUse(): boolean { return idle(this.m) && !this.m.baby && !this.m.lying && super.canUse(); } }(m, env, CRAG_LEAP));
+  goals.add(11, new StrollGoal(m, env, 0.9, 110));
+  targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? 12 : 0)));
+  targets.add(3, new DefendGoal(m, env));
+  targets.add(4, new HuntGoal(m, env));
+});
+
+// --- Elephant seals --------------------------------------------------------------------------
+
+setMobGoals('elephant_seal', (m, env, goals, targets) => {
+  const bull = (): boolean => m.variant === 'bull';
+  common(m, env, goals, targets);
+  goals.add(1, new WildAttackGoal(m, env, 120));
+  goals.add(2, new WarnGoal(m, env, { range: () => (m.inWater ? 0 : youngBy(m, env) ? 6.5 : bull() ? 5 : 3), close: 2, patience: 70, bold: bull }));
+  goals.add(8, new SlipInGoal(m, env, 0.9, 140));
+  goals.add(8, new HaulOutGoal(m, env, 0.8, 100));
+  goals.add(8, new HerdGoal(m, env, 9));
+  // Most of what it does ashore is lie there.
+  goals.add(9, new RestGoal(m, env, () => (basks(m, env) || !env.isDay() ? 1 / 60 : 1 / 300), 3.5));
+  goals.add(9, new DisplayGoal(m, env, 1500, 55, () => bull() && !m.inWater));
+  goals.add(10, new SwimStrollGoal(m, env, 0.7, 100));
+  goals.add(10, dry(m, env, 0.9, 200));
+  targets.add(3, new DefendGoal(m, env));
+  targets.add(4, new HuntGoal(m, env, () => m.inWater));
 });
 
 // --- Anacondas -------------------------------------------------------------------------------

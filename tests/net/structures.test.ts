@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as B from '../../src/world/blocks';
+import { chunkKey } from '../../src/world/constants';
 import { NETHER, OVERWORLD } from '../../src/world/dimensions';
 import { NetherGenerator } from '../../src/world/gen/NetherGenerator';
 import type { Chest } from '../../src/server/blockEntities';
@@ -65,7 +66,9 @@ describe.each([['SQLite', join(dir, 'w.db')], ...(pg ? [['PostgreSQL', pg]] : []
     await wait(200);
     hell().mobs.spawn('piglin_brute', door.x + 0.5, 101, door.z + 0.5).persistent = true;
     // (Not the blaze's own, nor an enderman: one that came by and picked up a block stays for good too.)
-    const left = structuredClone(items()), folk = () => { const o: Record<string, number> = {}; for (const m of hell().mobs.mobs.values()) if (m.persistent && m.type !== 'blaze' && m.type !== 'enderman') o[m.type] = (o[m.type] ?? 0) + 1; return o; };
+    // (And only in the land there is now: what comes into sight for the first time later brings striders of its own.)
+    const land = new Set([...hell().world.allChunks()].map((c) => chunkKey(c.cx, c.cz))), here = (m: { x: number; z: number }): boolean => land.has(chunkKey(Math.floor(m.x) >> 4, Math.floor(m.z) >> 4));
+    const left = structuredClone(items()), folk = () => { const o: Record<string, number> = {}; for (const m of hell().mobs.mobs.values()) if (m.persistent && m.type !== 'blaze' && m.type !== 'enderman' && here(m)) o[m.type] = (o[m.type] ?? 0) + 1; return o; };
     const people = folk(), cells = [...hell().blockEntities.spawners.keys()].sort();
     const old = [a, b];
     await app.stop();

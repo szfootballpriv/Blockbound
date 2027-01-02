@@ -74,14 +74,14 @@ export const packSize = (m: Mob, env: MobEnv, r = 16): number => { let n = 1; fo
 export function* band(m: Mob, env: MobEnv, r: number): Generator<Mob> { for (const o of kin(m, env, r)) if (env.canSee(o, m.x, m.eyeY, m.z)) yield o; }
 
 /** Who stands by the others of their kind, and who runs when the others run. */
-const GUARDS: ReadonlySet<string> = new Set(['lion', 'elephant', 'gorilla', 'hyena', 'bison', 'orca']);
+const GUARDS: ReadonlySet<string> = new Set(['polar_bear', 'lion', 'elephant', 'gorilla', 'hyena', 'bison', 'orca']);
 const HERDS: ReadonlySet<string> = new Set(['bison', 'elephant', 'giraffe', 'gorilla', 'hyena', 'lion', 'orca']);
 /** Those of the open sea: nothing on land is any business of theirs. */
 const SEA: ReadonlySet<string> = new Set(['shark', 'orca', 'blue_whale']);
 /** How far off it minds people, by difficulty. */
 const daring = (env: MobEnv): number => (env.difficulty() === 'easy' ? 0.7 : env.difficulty() === 'hard' ? 1.3 : 1);
 /** Animals the smaller hunters give way to. */
-const MIGHTY: ReadonlySet<string> = new Set(['lion', 'tiger', 'bear', 'elephant', 'hippo', 'bison', 'gorilla', 'crocodile', 'rhino', 'jaguar', 'orca', 'blue_whale']);
+const MIGHTY: ReadonlySet<string> = new Set(['polar_bear', 'elephant_seal', 'snow_leopard', 'lion', 'tiger', 'bear', 'elephant', 'hippo', 'bison', 'gorilla', 'crocodile', 'rhino', 'jaguar', 'orca', 'blue_whale']);
 
 /** Is it getting the worst of it against `foe`, so that it had better go? What stands its ground to the end never does. */
 export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
@@ -94,12 +94,12 @@ export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
     if (o.type === m.type) return left < 0.5;
   }
   // For its young it fights on long after it would have run for itself.
-  if (m.guarding > 0) return left < 0.12 && !!PREY[m.type as WildType];
+  if (m.guarding > 0) return left < 0.12 && !!PREY[m.type as Beast];
   switch (m.type) {
     case 'lion': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth && packSize(m, env) < 3);
     case 'tiger': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
     // (The smaller cats are no cowards: they fight like tigers, only that they know when something is far too big for them.)
-    case 'jaguar': case 'leopard': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
+    case 'jaguar': case 'leopard': case 'snow_leopard': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
     case 'cheetah': return left < 0.3 || (left < 0.6 && big && foe.mob!.maxHealth > m.maxHealth);
     case 'anaconda': case 'orca': return left < 0.2;
     case 'eagle': return left < 0.4;
@@ -115,26 +115,34 @@ export const toTheDeath = (m: Mob, o: Mob): boolean => m.mortal === `mob:${o.id}
 /** How often a fight is to the death: two in five between two big ones, one in six when they are of a kind. (Never over a troop of gorillas.) */
 const mortal = (m: Mob, o: Mob): number => (!MIGHTY.has(m.type) || !MIGHTY.has(o.type) ? 0 : m.type !== o.type ? 0.4 : m.type === 'gorilla' ? 0 : 1 / 6);
 
+/** The wildlife, the polar bear among them (which is of Java Edition, and moves as there). */
+type Beast = WildType | 'polar_bear';
 /** What each hunter goes after. */
-const PREY: Partial<Record<WildType, ReadonlySet<string>>> = {
+const PREY: Partial<Record<Beast, ReadonlySet<string>>> = {
   lion: new Set(['cow', 'pig', 'sheep', 'goat', 'horse', 'donkey', 'llama', 'giraffe', 'bison']),
   tiger: new Set(['cow', 'pig', 'sheep', 'goat', 'panda', 'horse']),
   leopard: new Set(['pig', 'sheep', 'goat', 'chicken', 'rabbit', 'fox', 'armadillo']),
   cheetah: new Set(['sheep', 'goat', 'chicken', 'rabbit']),
   bear: new Set(['salmon', 'cod', 'rabbit']),
   crocodile: new Set(['cow', 'pig', 'sheep', 'goat', 'chicken', 'horse', 'donkey', 'llama', 'salmon', 'cod', 'frog', 'rabbit']),
-  shark: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'cow', 'pig', 'sheep', 'horse']),
+  shark: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'cow', 'pig', 'sheep', 'horse', 'elephant_seal']),
   hyena: new Set(['chicken', 'rabbit', 'sheep', 'pig']),
+  polar_bear: new Set(['elephant_seal', 'fox', 'salmon', 'cod']),
+  snow_leopard: new Set(['goat', 'sheep', 'rabbit', 'chicken', 'fox', 'llama', 'pig']),
+  elephant_seal: new Set(['cod', 'salmon', 'squid']),
   jaguar: new Set(['cow', 'pig', 'sheep', 'goat', 'chicken', 'turtle', 'armadillo', 'salmon', 'cod', 'frog']),
   anaconda: new Set(['pig', 'sheep', 'goat', 'chicken', 'rabbit', 'cow', 'frog', 'salmon', 'cod']),
-  orca: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'dolphin', 'turtle']),
+  orca: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'dolphin', 'turtle', 'elephant_seal']),
   eagle: new Set(['rabbit', 'chicken', 'salmon', 'cod', 'frog', 'armadillo']),
 };
+/** Too much for one alone while it is grown and well. */
+const GREAT_PREY: ReadonlySet<string> = new Set(['giraffe', 'bison', 'elephant_seal']);
 /** Wild prey only: pets, animals on a lead and those with a name are let be, and so is anything too big for one alone. */
 export function preysOn(m: Mob, o: Mob): boolean {
-  if (!PREY[m.type as WildType]?.has(o.type) || o.owner !== null || o.leash || o.customName || o.isVehicle) return false;
-  if (SEA.has(m.type)) return o.inWater;
-  return (o.type !== 'giraffe' && o.type !== 'bison') || o.baby || o.health < o.maxHealth * 0.5;
+  if (!PREY[m.type as Beast]?.has(o.type) || o.owner !== null || o.leash || o.customName || o.isVehicle) return false;
+  if (SEA.has(m.type)) return o.inWater && (!GREAT_PREY.has(o.type) || o.baby || m.type === 'orca' || o.health < o.maxHealth * 0.5);
+  if (m.type === 'elephant_seal') return o.inWater && m.inWater;
+  return !GREAT_PREY.has(o.type) || o.baby || o.health < o.maxHealth * 0.5;
 }
 
 /**
@@ -142,23 +150,26 @@ export function preysOn(m: Mob, o: Mob): boolean {
  * are hostile to people often and from afar, and they strike first; the
  * others seldom, and only when a rival comes close.
  */
-const RIVALS: Partial<Record<WildType, ReadonlySet<string>>> = {
-  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'rhino', 'jaguar']),
-  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla', 'cheetah', 'elephant', 'giraffe', 'hyena', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino']),
-  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino']),
-  shark: new Set(['crocodile', 'dolphin', 'orca']),
-  leopard: new Set(['cheetah', 'hyena', 'jaguar', 'anaconda', 'gorilla']),
-  cheetah: new Set(['hyena', 'leopard']),
-  hyena: new Set(['cheetah', 'leopard', 'lion']),
-  bear: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'wolf', 'crocodile', 'gorilla', 'bison', 'elephant', 'hippo', 'giraffe', 'jaguar', 'rhino']),
-  hippo: new Set(['crocodile', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'gorilla', 'bison', 'giraffe', 'rhino', 'jaguar']),
-  gorilla: new Set(['leopard', 'tiger', 'lion', 'cheetah', 'hyena', 'bear', 'crocodile', 'hippo', 'bison', 'elephant', 'jaguar', 'anaconda', 'rhino']),
-  elephant: new Set(['lion', 'hyena', 'tiger', 'leopard', 'cheetah', 'bear', 'crocodile', 'hippo', 'gorilla', 'bison', 'rhino', 'jaguar']),
-  bison: new Set(['bear', 'wolf', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'hippo', 'elephant', 'gorilla', 'jaguar', 'rhino']),
-  rhino: new Set(['elephant', 'hippo', 'lion', 'hyena', 'crocodile', 'tiger', 'bison', 'bear', 'gorilla', 'jaguar']),
-  jaguar: new Set(['crocodile', 'anaconda', 'leopard', 'tiger', 'gorilla', 'lion', 'bear', 'cheetah', 'hyena']),
+const RIVALS: Partial<Record<Beast, ReadonlySet<string>>> = {
+  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'rhino', 'jaguar', 'snow_leopard', 'polar_bear', 'elephant_seal']),
+  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla', 'cheetah', 'elephant', 'giraffe', 'hyena', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino', 'snow_leopard', 'polar_bear', 'elephant_seal']),
+  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino', 'snow_leopard', 'polar_bear', 'elephant_seal']),
+  shark: new Set(['crocodile', 'dolphin', 'orca', 'elephant_seal']),
+  leopard: new Set(['cheetah', 'hyena', 'jaguar', 'anaconda', 'gorilla', 'snow_leopard']),
+  cheetah: new Set(['hyena', 'leopard', 'snow_leopard']),
+  hyena: new Set(['cheetah', 'leopard', 'lion', 'snow_leopard']),
+  bear: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'wolf', 'crocodile', 'gorilla', 'bison', 'elephant', 'hippo', 'giraffe', 'jaguar', 'rhino', 'snow_leopard', 'polar_bear', 'elephant_seal']),
+  hippo: new Set(['crocodile', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'gorilla', 'bison', 'giraffe', 'rhino', 'jaguar', 'snow_leopard', 'polar_bear', 'elephant_seal']),
+  gorilla: new Set(['leopard', 'tiger', 'lion', 'cheetah', 'hyena', 'bear', 'crocodile', 'hippo', 'bison', 'elephant', 'jaguar', 'anaconda', 'rhino', 'snow_leopard', 'polar_bear']),
+  elephant: new Set(['lion', 'hyena', 'tiger', 'leopard', 'cheetah', 'bear', 'crocodile', 'hippo', 'gorilla', 'bison', 'rhino', 'jaguar', 'snow_leopard', 'polar_bear']),
+  bison: new Set(['bear', 'wolf', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'hippo', 'elephant', 'gorilla', 'jaguar', 'rhino', 'snow_leopard', 'polar_bear']),
+  rhino: new Set(['elephant', 'hippo', 'lion', 'hyena', 'crocodile', 'tiger', 'bison', 'bear', 'gorilla', 'jaguar', 'snow_leopard', 'polar_bear']),
+  jaguar: new Set(['crocodile', 'anaconda', 'leopard', 'tiger', 'gorilla', 'lion', 'bear', 'cheetah', 'hyena', 'snow_leopard']),
   anaconda: new Set(['jaguar', 'crocodile', 'leopard', 'tiger', 'gorilla']),
-  orca: new Set(['shark', 'blue_whale']),
+  orca: new Set(['shark', 'blue_whale', 'elephant_seal']),
+  polar_bear: new Set(['bear', 'tiger', 'lion', 'rhino', 'elephant', 'hippo', 'bison', 'gorilla', 'crocodile', 'jaguar', 'leopard', 'snow_leopard', 'hyena', 'wolf', 'elephant_seal']),
+  snow_leopard: new Set(['leopard', 'jaguar', 'cheetah', 'hyena', 'wolf', 'tiger', 'lion', 'bear', 'polar_bear', 'gorilla', 'eagle']),
+  elephant_seal: new Set(['polar_bear', 'shark', 'orca', 'crocodile', 'hippo', 'lion', 'tiger', 'bear']),
 };
 /** Those that eat no meat: the hunters mostly let them be, unless they are hungry or somebody set them down together. */
 const GRAZERS: ReadonlySet<string> = new Set(['elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'rhino', 'blue_whale']);
@@ -181,10 +192,10 @@ function duel(m: Mob, o: Mob): boolean {
   if (o.type !== m.type || isParent(m, o) || isParent(o, m) || o.health < o.maxHealth * 0.7 || m.health < m.maxHealth * 0.7 || !idle(o) || o.lying) return false;
   switch (m.type) {
     case 'lion': return m.variant === 'male' && o.variant === 'male';
-    case 'elephant': return m.variant === 'bull' && o.variant === 'bull';
+    case 'elephant': case 'elephant_seal': return m.variant === 'bull' && o.variant === 'bull';
     // The males challenge whoever leads, and leaders each other.
     case 'gorilla': return m.variant !== 'black' && leads(o);
-    case 'tiger': case 'leopard': case 'bear': case 'bison': case 'hippo': case 'crocodile': case 'shark': case 'rhino': case 'jaguar': case 'cheetah': return true;
+    case 'tiger': case 'leopard': case 'bear': case 'bison': case 'hippo': case 'crocodile': case 'shark': case 'rhino': case 'jaguar': case 'cheetah': case 'snow_leopard': case 'polar_bear': return true;
     default: return false;
   }
 }
@@ -192,7 +203,7 @@ function duel(m: Mob, o: Mob): boolean {
 export function rivals(m: Mob, o: Mob, env: MobEnv): boolean {
   if (o === m || !o.alive || o.baby || o.owner !== null || o.leash || o.customName || o.isVehicle || o.inLove > 0 || Math.abs(o.y - m.y) > 4) return false;
   if (o.inWater ? !m.def.swimmer : SEA.has(m.type)) return false;
-  if (!(o.type === m.type ? duel(m, o) : RIVALS[m.type as WildType]?.has(o.type) && o.health >= o.maxHealth * 0.5)) return false;
+  if (!(o.type === m.type ? duel(m, o) : RIVALS[m.type as Beast]?.has(o.type) && o.health >= o.maxHealth * 0.5)) return false;
   // Hyenas take a lion on only as a whole pack.
   return m.type !== 'hyena' || o.type !== 'lion' || packSize(m, env) >= 5;
 }
@@ -204,10 +215,10 @@ export function rivals(m: Mob, o: Mob, env: MobEnv): boolean {
  * hunt, and for their young, they do all they can.
  */
 export const spars = (m: Mob, o: Mob): boolean => !!m.def.wild && m.guarding <= 0 && o.guarding <= 0 && !m.baby && !o.baby && !preysOn(m, o) && !preysOn(o, m)
-  && (o.type === m.type || !!RIVALS[m.type as WildType]?.has(o.type) || !!RIVALS[o.type as WildType]?.has(m.type));
+  && (o.type === m.type || !!RIVALS[m.type as Beast]?.has(o.type) || !!RIVALS[o.type as Beast]?.has(m.type));
 
 /** Those that eat meat they find lying about. */
-const SCAVENGERS: ReadonlySet<string> = new Set(['bear', 'hyena', 'lion', 'tiger', 'leopard', 'cheetah', 'crocodile', 'shark', 'jaguar', 'anaconda', 'orca', 'eagle']);
+const SCAVENGERS: ReadonlySet<string> = new Set(['snow_leopard', 'bear', 'hyena', 'lion', 'tiger', 'leopard', 'cheetah', 'crocodile', 'shark', 'jaguar', 'anaconda', 'orca', 'eagle']);
 export const scavenges = (type: string): boolean => SCAVENGERS.has(type);
 /** Bears and hyenas never say no; the others when they are hungry or have wounds to mend. */
 export const wantsFood = (m: Mob): boolean => m.type === 'bear' || m.type === 'hyena' || hungry(m) || (m.health < m.maxHealth && m.healing <= 0);
@@ -312,7 +323,7 @@ export function comeDown(m: Mob, p: MobPlayer, env: MobEnv): void {
   m.special = false;
 }
 /** Those that hold on, or take the legs away, leave their victim slow for so many ticks. */
-export const SPECIAL_HOLD: Partial<Record<WildType, number>> = { lion: 30, tiger: 40, cheetah: 40, gorilla: 30, hyena: 30, crocodile: 40, jaguar: 40, anaconda: 80 };
+export const SPECIAL_HOLD: Partial<Record<Beast, number>> = { lion: 30, tiger: 40, cheetah: 40, gorilla: 30, hyena: 30, crocodile: 40, jaguar: 40, anaconda: 80, snow_leopard: 40 };
 
 /** It has struck: how long until it can again, however it strikes. The young are slower at it. */
 export const struck = (m: Mob, more = 0): number => { const wait = more + (m.baby ? Math.max(30, m.def.attackEvery) : m.def.attackEvery); m.blowAt = m.age + wait; return wait; };
@@ -324,7 +335,7 @@ export const struck = (m: Mob, more = 0): number => { const wait = more + (m.bab
 export class WildAttackGoal extends MeleeAttackGoal {
   private ran = 0;
   /** Ticks until the special attack it has begun comes down; 0 when there is none. */
-  private windup = 0;
+  protected windup = 0;
   constructor(m: Mob, env: MobEnv, private wind = 400) { super(m, env, SPRINT, true); }
   canUse(): boolean { return !this.m.baby && !this.m.crouching && super.canUse(); }
   start(): void { this.m.lying = this.m.eating = false; this.ran = this.windup = 0; super.start(); }
@@ -374,7 +385,7 @@ export class WildAttackGoal extends MeleeAttackGoal {
 }
 
 /** Bears rear up as the blow comes, like polar bears. */
-class MaulGoal extends WildAttackGoal {
+export class MaulGoal extends WildAttackGoal {
   protected blow(p: MobPlayer, sees: boolean, d2: number): void {
     const m = this.m;
     if (this.cooldown <= 0 && this.inReach(p) && sees) { this.hit(p); m.standing = false; return; }
@@ -1030,7 +1041,7 @@ export function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSe
   goals.add(13, new RandomLookAroundGoal(m, env));
   goals.add(4, new RoarGoal(m, env));
   if (m.type !== 'bear' && scavenges(m.type)) goals.add(8, new ScavengeGoal(m, env));
-  if (RIVALS[m.type as WildType]) targets.add(5, new RivalGoal(m, env));
+  if (RIVALS[m.type as Beast]) targets.add(5, new RivalGoal(m, env));
   if (!revenge) return;
   targets.add(1, new WildHurtByGoal(m, env, GUARDS.has(m.type)));
   targets.add(2, new AngryAtPlayerGoal(m, env));
@@ -1359,15 +1370,15 @@ export function tickWild(m: Mob, env: MobEnv): void {
 }
 
 /** How a blow from a big animal sends its victim flying: out by the first, up by the second, in blocks a tick. */
-const THROW: Partial<Record<WildType, readonly [number, number]>> = { elephant: [0.9, 0.5], bison: [0.7, 0.35], giraffe: [0.7, 0.3], gorilla: [0.55, 0.25], hippo: [0.4, 0.15], bear: [0.3, 0.1], crocodile: [0.3, 0.1], shark: [0.25, 0.2], rhino: [0.85, 0.45], orca: [0.3, 0.45], blue_whale: [1.3, 0.75] };
+const THROW: Partial<Record<Beast, readonly [number, number]>> = { elephant: [0.9, 0.5], bison: [0.7, 0.35], giraffe: [0.7, 0.3], gorilla: [0.55, 0.25], hippo: [0.4, 0.15], bear: [0.3, 0.1], crocodile: [0.3, 0.1], shark: [0.25, 0.2], rhino: [0.85, 0.45], orca: [0.3, 0.45], blue_whale: [1.3, 0.75], polar_bear: [0.5, 0.2], elephant_seal: [0.6, 0.25] };
 /** The same for a special attack, as a multiple of that. */
-const SPECIAL_THROW: Partial<Record<WildType, readonly [number, number]>> = { bison: [0.6, 2.4], giraffe: [1.7, 1.4], bear: [1.6, 1.5], elephant: [0.7, 0.4], gorilla: [0, 0], hippo: [0.5, 1], crocodile: [-1.5, 1], shark: [0.8, 3], rhino: [0.9, 1.9], orca: [0.5, 2.6], blue_whale: [1.3, 1.4] };
+const SPECIAL_THROW: Partial<Record<Beast, readonly [number, number]>> = { bison: [0.6, 2.4], giraffe: [1.7, 1.4], bear: [1.6, 1.5], elephant: [0.7, 0.4], gorilla: [0, 0], hippo: [0.5, 1], crocodile: [-1.5, 1], shark: [0.8, 3], rhino: [0.9, 1.9], orca: [0.5, 2.6], blue_whale: [1.3, 1.4], polar_bear: [1.5, 1.6], elephant_seal: [1.4, 1.3] };
 export function wildThrow(m: Mob, x: number, z: number, steady: number): [number, number, number] | null {
-  const t = THROW[m.type as WildType], k = 1 - steady;
+  const t = THROW[m.type as Beast], k = 1 - steady;
   if (!t || m.baby || k <= 0) return null;
   const dx = x - m.x, dz = z - m.z, l = Math.hypot(dx, dz) || 1;
   // Special: a crocodile drags its victim to it, a shark and a bison toss it up, a giraffe kicks it away, those that hold on do neither.
-  const sp = m.special ? SPECIAL_THROW[m.type as WildType] ?? [1, 1] : [1, 1];
+  const sp = m.special ? SPECIAL_THROW[m.type as Beast] ?? [1, 1] : [1, 1];
   return [dx / l * t[0] * k * sp[0], t[1] * k * sp[1], dz / l * t[0] * k * sp[0]];
 }
 
@@ -1378,6 +1389,7 @@ export function wildVariant(type: string, nth: number, rand: () => number): stri
   if (type === 'lion') return nth === 0 || (nth > 1 && rand() < 0.2) ? 'male' : 'female';
   if (type === 'gorilla') return nth === 0 ? 'silverback' : nth === 1 || rand() < 0.65 ? 'black' : 'blackback';
   if (type === 'elephant') return nth !== 0 && rand() < 0.4 ? 'bull' : 'cow';
+  if (type === 'elephant_seal') return nth === 0 || (nth > 1 && rand() < 0.15) ? 'bull' : 'cow'; // one to a beach and his cows, and now and then one who would like to be him
   if (type === 'jaguar') return rand() < BLACK_JAGUAR ? 'black' : 'spotted';
   return '';
 }
@@ -1388,23 +1400,25 @@ export const BLACK_JAGUAR = 1 / 50;
 export const wildYoungOf = (a: Mob, b: Mob, rand: () => number): string => ((a.variant === 'black' || b.variant === 'black') && a.type === 'jaguar' && rand() < 0.5 ? 'black' : wildVariant(a.type, 2, rand));
 
 /** How likely each after the first of a group is young: of those that live alone, only a mother has company. */
-export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, crocodile: 0.3, shark: 0.3, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8, rhino: 0.6, jaguar: 1, anaconda: 0.4, orca: 0.25, eagle: 0.3, blue_whale: 1 };
+export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, crocodile: 0.3, shark: 0.3, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8, rhino: 0.6, jaguar: 1, anaconda: 0.4, orca: 0.25, eagle: 0.3, blue_whale: 1, snow_leopard: 1, elephant_seal: 0.3 };
 
 const WARM = /savanna|jungle|swamp|desert/;
 /**
  * Is this a place for one of the wildlife, over and above its biome and the
- * ground? Hippos want water within a few steps, and in rivers only where
- * they run through warm country.
+ * ground? Hippos and elephant seals want water within a few steps, and in rivers only where
+ * they run through warm country; the seals on sandy beaches only where no
+ * warm country is near.
  */
 export function wildPlace(type: string, w: World, x: number, y: number, z: number, biomeAt: (x: number, z: number) => string | null): boolean {
-  if (type !== 'hippo' && type !== 'crocodile' && type !== 'anaconda') return true;
+  if (type !== 'hippo' && type !== 'crocodile' && type !== 'anaconda' && type !== 'elephant_seal') return true;
   let wet = false;
   for (let dz = -6; dz <= 6 && !wet; dz += 2) for (let dx = -6; dx <= 6 && !wet; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] === FLUID_WATER) { wet = true; break; }
   if (!wet) return false;
-  if (biomeAt(x, z) !== 'river') return true;
+  const beach = type === 'elephant_seal';
+  if (biomeAt(x, z) !== (beach ? 'beach' : 'river')) return true;
   for (let i = 0; i < 16; i++) {
     const a = i * Math.PI / 8, r = i % 2 ? 24 : 44, b = biomeAt(Math.floor(x + Math.cos(a) * r), Math.floor(z + Math.sin(a) * r));
-    if (b && WARM.test(b)) return true;
+    if (b && WARM.test(b)) return !beach;
   }
-  return false;
+  return beach;
 }

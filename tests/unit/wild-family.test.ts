@@ -246,7 +246,7 @@ describe('protecting them', () => {
 describe('experience', () => {
   it('the stronger the animal, the more; nothing for its young', () => {
     const s = setup(), xp = (t: WildType) => s.server.mobs.xpReward(s.add(t, 0.5));
-    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 14, tiger: 16, leopard: 9, cheetah: 8, bear: 18, elephant: 28, giraffe: 11, gorilla: 19, hyena: 4, bison: 19, hippo: 20, crocodile: 18, shark: 18, rhino: 25, jaguar: 13, anaconda: 13, orca: 30, eagle: 6, blue_whale: 63 });
+    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 15, tiger: 16, leopard: 9, cheetah: 8, bear: 21, elephant: 28, giraffe: 11, gorilla: 16, hyena: 4, bison: 19, hippo: 20, crocodile: 18, shark: 18, rhino: 25, jaguar: 13, anaconda: 13, orca: 30, eagle: 6, blue_whale: 63, snow_leopard: 13, elephant_seal: 22 });
     expect(s.server.mobs.xpReward(s.family('lion').child)).toBe(0);
     for (let i = 0; i < 40; i++) expect(s.server.mobs.xpReward(s.add('cow', 9.5))).toBeLessThanOrEqual(3);
   });

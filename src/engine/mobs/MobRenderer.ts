@@ -37,9 +37,10 @@ import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { BEAR, BISON, HYENA, gorillaModel } from './wild/beasts';
-import { CHEETAH, LEOPARD, TIGER, jaguarModel, lionModel } from './wild/cats';
+import { CHEETAH, LEOPARD, SNOW_LEOPARD, TIGER, jaguarModel, lionModel } from './wild/cats';
 import { ANACONDA, BLUE_WHALE, ORCA, RHINO, eagleModel } from './wild/wilder';
 import { GIRAFFE, HIPPO, elephantModel } from './wild/giants';
+import { sealModel } from './wild/seal';
 import { CROCODILE, SHARK } from './wild/swimmers';
 import { CART_MODEL } from './cart';
 import { CRAFT_MODELS, CRAFT_WELLS } from './craft/models';
@@ -75,7 +76,7 @@ import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { wornModel } from '../player/playerModel';
 import { blockModel, createItemMaterial, itemModel, lightPerObject } from '../itemModels';
-import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_VARIANTS, sizeFactor, stretches, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_TYPES, WILD_VARIANTS, sizeFactor, stretches, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
 import { AIR, BLOCKS, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, ST_STATE, type DyeColour } from '../../world/blocks';
@@ -88,7 +89,7 @@ const DEG = Math.PI / 180;
 const SHADOW_RADIUS: Record<MobType, number> = {
   ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
-  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4,
+  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4, snow_leopard: 0.65, elephant_seal: 1.25,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   camel_husk: 0.7, zombie_horse: 0.7, illusioner: 0.5, giant: 3,
   iron_golem: 0.7, pillager: 0.5, vindicator: 0.5, evoker: 0.5, vex: 0.3, guardian: 0.5, elder_guardian: 0.51, warden: 0.9, breeze: 0.5,
@@ -351,7 +352,7 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
   if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
   if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
-  if (flags & MOB_BABY && (type === 'lion' || type === 'elephant')) return type === 'lion' ? 'cub' : 'calf'; // no mane, no tusks yet
+  if (flags & MOB_BABY && (type === 'lion' || type === 'elephant' || type === 'elephant_seal')) return type === 'lion' ? 'cub' : type === 'elephant' ? 'calf' : 'pup'; // no mane, no tusks yet
   if (flags & MOB_BABY && type === 'gorilla') return 'black';
   if (type === 'eagle') return flags & MOB_BABY ? 'young' : '';
 
@@ -390,7 +391,7 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'ghast' ? ghastModel(skin === 'shooting')
             : type === 'strider' ? striderModel(skin === 'cold')
             : type === 'lion' ? lionModel(skin) : type === 'gorilla' ? gorillaModel(skin) : type === 'elephant' ? elephantModel(skin)
-            : type === 'jaguar' ? jaguarModel(skin) : type === 'eagle' ? eagleModel(skin)
+            : type === 'jaguar' ? jaguarModel(skin) : type === 'elephant_seal' ? sealModel(skin) : type === 'eagle' ? eagleModel(skin)
             : type === 'zombie_nautilus' ? zombieNautilus(skin === 'warm') : type === 'mooshroom' ? mooshroomModel(skin === 'brown') : type === 'copper_golem' ? copperGolemModel(Number(skin) || 0) : type === 'creaking' ? creakingModel(skin === 'awake') : type === 'wither' ? witherModel(skin === 'blue')
             : type === 'iron_golem' ? ironGolemModel(Number(skin || 0)) : type === 'vex' ? vexModel(skin === 'charging')
             : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
@@ -405,7 +406,7 @@ const MODELS: Record<MobType, ModelDef> = {
   ender_dragon: ENDER_DRAGON, end_crystal: END_CRYSTAL, shulker: SHULKER, shulker_bullet: SHULKER_BULLET,
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
   minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL,
-  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO,
+  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO, snow_leopard: SNOW_LEOPARD, elephant_seal: sealModel('cow'),
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
@@ -424,7 +425,9 @@ const MODELS: Record<MobType, ModelDef> = {
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { hoglin: [8, 6, 1.58], pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['mooshroom', 'zombie_nautilus', 'creaking', 'copper_golem', 'wither', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'jaguar', 'eagle', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
+/** The wildlife, which wild/pose.ts moves. (A polar bear is one of them, but stands and walks as in Java Edition.) */
+const POSED: ReadonlySet<string> = new Set(WILD_TYPES);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['mooshroom', 'zombie_nautilus', 'creaking', 'copper_golem', 'wither', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'elephant_seal', 'jaguar', 'eagle', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 /** A hoglin throws its head up for ten (vanilla attackAnimationRemainingTicks). */
@@ -709,7 +712,7 @@ export class MobRenderer {
       moveDist: 0, nextStep: 1, wet: false, fell: 0, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
-      sit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: MOBS[s.mob].wild ? newMotion(s.flags) : null,
+      sit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: POSED.has(s.mob) ? newMotion(s.flags) : null,
       sway: MOBS[s.mob].craft ? newSway() : null, under: false, act: '', dragon: s.mob === 'ender_dragon' ? new DragonLook() : null, wither: s.mob === 'wither' ? new WitherLook() : null, cart: cartOf(s.mob), fuse: s.extra?.lit ?? -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];

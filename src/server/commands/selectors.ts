@@ -49,7 +49,7 @@ const TYPE_TAGS: Record<string, (t: string) => boolean> = {
   undead: (t) => TYPE_TAGS.skeletons(t) || TYPE_TAGS.zombies(t) || t === 'phantom',
   minecarts: (t) => t.endsWith('minecart'),
   boats: (t) => t.endsWith('_boat') || t === 'submarine',
-  big_cats: (t) => /^(lion|tiger|leopard|cheetah|jaguar)$/.test(t),
+  big_cats: (t) => /^(lion|tiger|leopard|cheetah|jaguar|snow_leopard)$/.test(t),
 };
 const KINDS = { p: 'Nearest player', a: 'All players', r: 'Random player', s: 'Current entity', e: 'All entities', n: 'Nearest entity' } as const;
 const SORTS: readonly Sort[] = ['nearest', 'furthest', 'random', 'arbitrary'];

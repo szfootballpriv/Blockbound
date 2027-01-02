@@ -6,6 +6,7 @@ import { CATS } from './cats';
 import { ELEPHANT_RIG, GIRAFFE_RIG, HIPPO_RIG } from './giants';
 import { CROCODILE_RIG, poseShark } from './swimmers';
 import { RHINO_RIG, poseAnaconda, poseEagle, poseWhale } from './wilder';
+import { poseSeal } from './seal';
 import { hipHeight, type LegSpec, type Rig } from './rig';
 
 /**
@@ -37,7 +38,9 @@ const specialTicks = (type: WildType): number => (type === 'crocodile' ? 28 : ty
  * shark: up from below with its jaws open (poseShark); rhino: horn under and
  * up; jaguar: leaps and bites through; anaconda: winds itself round and
  * squeezes; orca: up from below, and tosses; eagle: talons first out of a
- * stoop; blue whale: brings its fluke down (see wilder.ts for these four).
+ * stoop; blue whale: brings its fluke down (see wilder.ts for these four);
+ * snow leopard: leaps from afar and holds on with broad paws; elephant seal:
+ * rears up and drops its whole weight (seal.ts).
  */
 interface Special { rear: number; hold: number; crouch: number; lunge: number; fore?: 'maul' | 'grasp' | 'rake' | 'sweep' | 'stamp' | 'kick' }
 export const SPECIAL: Record<WildType, Special> = {
@@ -49,6 +52,7 @@ export const SPECIAL: Record<WildType, Special> = {
   crocodile: { rear: 0, hold: 0, crouch: 0.1, lunge: 7 }, shark: { rear: 0, hold: 0, crouch: 0, lunge: 0 },
   rhino: { rear: -9, hold: -1.7, crouch: 0.1, lunge: 7 }, jaguar: { rear: 10, hold: 1.4, crouch: 0.34, lunge: 9, fore: 'grasp' },
   anaconda: { rear: 0, hold: 0, crouch: 0, lunge: 0 }, orca: { rear: 0, hold: 0, crouch: 0, lunge: 0 }, eagle: { rear: 0, hold: 0, crouch: 0, lunge: 0 }, blue_whale: { rear: 0, hold: 0, crouch: 0, lunge: 0 },
+  snow_leopard: { rear: 16, hold: 1.3, crouch: 0.3, lunge: 8, fore: 'grasp' }, elephant_seal: { rear: 0, hold: 0, crouch: 0, lunge: 0 },
 };
 type Strike = 'paw' | 'slam' | 'toss' | 'swing' | 'bite' | 'gape';
 interface Manner {
@@ -88,7 +92,9 @@ export const MANNER: Record<WildType, Manner> = {
   shark: { rig: CROCODILE_RIG, belly: 0, duty: [0.6, 0.6], reach: [1, 1], lift: 0, run: 'trot', feed: [0, 0, 0], tail: [0, 0, 1], strike: 'bite', big: [0, 0, 0], baby: 1.1 },
   rhino: { rig: RHINO_RIG, belly: 9, duty: [0.67, 0.36], reach: [0.34, 0.6], lift: 0.17, run: 'gallop', feed: [-4, -20, -6], tail: [-70, 35, 1], strike: 'toss', big: [-3, -10, -10], baby: 1.25, prop: 0.2 },
   jaguar: cat('jaguar', { duty: [0.62, 0.33], tail: [-48, -8, 1.2] }),
-  // (These four are not posed on legs; what counts here is the size of their young's heads.)
+  snow_leopard: cat('snow_leopard', { tail: [-52, -6, 1.1], lift: 0.2 }),
+  // (These five are not posed on legs; what counts here is the size of their young's heads.)
+  elephant_seal: { rig: CROCODILE_RIG, belly: 0, duty: [0.6, 0.6], reach: [1, 1], lift: 0, run: 'trot', feed: [0, 0, 0], tail: [0, 0, 1], strike: 'bite', big: [0, 0, 0], baby: 1.25 },
   anaconda: { rig: CROCODILE_RIG, belly: 0, duty: [0.6, 0.6], reach: [1, 1], lift: 0, run: 'trot', feed: [0, 0, 0], tail: [0, 0, 1], strike: 'bite', big: [0, 0, 0], baby: 1.2 },
   orca: { rig: CROCODILE_RIG, belly: 0, duty: [0.6, 0.6], reach: [1, 1], lift: 0, run: 'trot', feed: [0, 0, 0], tail: [0, 0, 1], strike: 'bite', big: [0, 0, 0], baby: 1.12 },
   eagle: { rig: CROCODILE_RIG, belly: 0, duty: [0.6, 0.6], reach: [1, 1], lift: 0, run: 'trot', feed: [0, 0, 0], tail: [0, 0, 1], strike: 'bite', big: [0, 0, 0], baby: 1.35 },
@@ -133,6 +139,15 @@ export function tickWild(m: Motion, type: WildType, s: { flags: number; dist: nu
     to('go', s.dist > 0.004 || turn > 0.02 ? 1 : 0, 0.2); to('lie', f & MOB_LYING && s.dist < 0.03 ? 1 : 0, 0.07); to('float', s.wet && !s.ground ? 1 : 0, 0.2);
     to('feed', f & MOB_EATING || s.eat > 4 ? 1 : 0, 0.2); to('cross', s.angry ? 1 : 0, 0.15);
     now.gait -= 0.004 + s.dist * 0.42 / s.size + turn * 0.12;
+    tickBlows(m);
+    return;
+  }
+  if (type === 'elephant_seal') {
+    const moves = s.dist > 0.006 || turn > 0.03;
+    to('go', moves ? 1 : 0, 0.25); to('lie', f & MOB_LYING && s.dist < 0.03 ? 1 : 0, 0.07); to('float', s.wet && !s.ground ? 1 : 0, 0.16); to('big', f & MOB_STANDING && !(f & MOB_LYING) ? 1 : 0, 0.2);
+    to('feed', f & MOB_EATING || s.eat > 4 ? 1 : 0, 0.2); to('cross', s.angry ? 1 : 0, 0.15);
+    // One heave to a good block of ground; a stroke to two blocks of sea.
+    now.gait += s.wet && !s.ground ? s.dist * 0.12 / s.size : moves ? 0.012 + s.dist * 0.62 / s.size + turn * 0.1 : 0;
     tickBlows(m);
     return;
   }
@@ -216,7 +231,7 @@ export function poseWild(p: Pose, type: WildType, m: Motion, s: WildLook): void 
     if (s.flags & MOB_BABY) p.get('head').scale = w.baby;
     return;
   }
-  if (type === 'anaconda' || type === 'orca' || type === 'blue_whale' || type === 'eagle') {
+  if (type === 'anaconda' || type === 'orca' || type === 'blue_whale' || type === 'eagle' || type === 'elephant_seal') {
     const k = s.dying ? -1 : throughSpecial(m, type, s.a), t = s.age + s.a + s.id * 17;
     const rise = k < 0 ? 0 : k < 0.27 ? ease(k / 0.27) : k < 0.4 ? 1 - ease((k - 0.27) / 0.13) : 0, fall = k < 0.27 ? 0 : k < 0.4 ? ease((k - 0.27) / 0.13) : k < 0.8 ? 1 : 1 - ease((k - 0.8) / 0.2);
     const look = {
@@ -224,6 +239,7 @@ export function poseWild(p: Pose, type: WildType, m: Motion, s: WildLook): void 
       warn: Math.max(at('cross') * 0.12, m.warn >= 0 && !s.dying ? Math.sin(Math.min(1, (m.warn + s.a) / 44) * Math.PI) : 0),
     };
     if (type === 'anaconda') poseAnaconda(p, { ...look, wave: at('gait'), go: s.dying ? 0 : at('go'), coil: s.dying ? 0.35 : ease(at('lie')) * (1 - Math.max(rise, fall)), float: at('float'), feed: at('feed'), pitch: s.pitch });
+    else if (type === 'elephant_seal') poseSeal(p, { ...look, gait: at('gait'), go: s.dying ? 0 : at('go'), big: s.dying ? 0 : Math.max(at('big'), at('cross') * 0.25), lie: s.dying ? 1 : ease(at('lie')) * (1 - Math.max(rise, fall)), float: at('float'), feed: at('feed'), pitch: s.pitch });
     else if (type === 'eagle') poseEagle(p, { ...look, air: at('float'), stoop: at('leap'), beat: at('gait'), flap: at('run'), bank: at('bank'), pitch: Math.max(-0.7, Math.min(1.2, s.pitch)), gait: at('gait'), go: at('go'), lie: at('lie'), feed: at('feed'), big: Math.max(at('big'), look.warn) * (1 - at('float')) });
     else poseWhale(p, { ...look, stroke: at('gait'), effort: at('go'), gulp: at('feed'), great: type === 'blue_whale' });
     if (s.flags & MOB_BABY) p.get('head').scale = w.baby;
@@ -423,7 +439,7 @@ function specialHead(type: WildType, k: number, rise: number, fall: number, t: n
   switch (type) {
     case 'lion': neck.rx += rise * 0.2 - fall * 0.4; head.rx -= fall * 0.15; head.rz += fall * 0.22 * side; jaw.rx -= gape * 0.95 + fall * 0.12; break;
     case 'tiger': neck.rx += fall * 0.12 - rise * 0.25; head.rx += rise * 0.35; head.rz += fall * 0.75 * side; neck.ry += shake * 0.16; jaw.rx -= gape * 1.05 + fall * 0.15; break;
-    case 'jaguar': neck.rx += fall * 0.16 - rise * 0.2; head.rx += rise * 0.35 - fall * 0.1; head.rz -= fall * 0.5 * side; neck.ry += shake * 0.2; jaw.rx -= gape * 1.15 + fall * 0.1; break;
+    case 'jaguar': case 'snow_leopard': neck.rx += fall * 0.16 - rise * 0.2; head.rx += rise * 0.35 - fall * 0.1; head.rz -= fall * 0.5 * side; neck.ry += shake * 0.2; jaw.rx -= gape * 1.15 + fall * 0.1; break;
     case 'leopard': head.rx += rise * 0.1; jaw.rx -= Math.max(rise, fall) * 0.6; break;
     case 'cheetah': neck.rx -= rise * 0.35 + fall * 0.1; head.rx += rise * 0.3; jaw.rx -= fall * 0.35; break;
     case 'bear': neck.rx += rise * 0.1 - fall * 0.3; jaw.rx -= Math.max(rise, fall) * 0.85; break;

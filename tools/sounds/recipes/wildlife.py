@@ -299,3 +299,64 @@ V('eagle', 'hurt', 3, lambda i: _kleek(i, 2, .09, .09, 2700, 1330), 'og:crow-caw
 V('eagle', 'death', 2, lambda i: _kleek(i, 4, .16, .26, 2300, 1340), 'og:crow-caw/crow_caw g=-6 r=.95 lp=5000', d=1.0, f=0.3, hp=250)
 V('eagle', 'fly', 4, 'og:dragon-flap-0/dragonflap #1-2 r=1.55 d=.22 dr=2', 'kr:cloth4 g=-4 r=1.1 d=.2', d=0.24, L=-19)
 V('eagle', 'step', 3, 'mw:wood_cracking_0* r=1.5 d=.05 lp=5000', d=0.06, f=0.03, L=-22)
+
+
+# ---- Elephant seals ----
+def _drum(beats, every, f0, seed, rough=.8):
+    """A bull's call: no roar but a row of wet, hollow claps that come up out of his chest and ring in the trunk."""
+    def make(i):
+        rng = np.random.default_rng(seed + i)
+        d = beats * every + .5
+        x = np.zeros(int(d * SR))
+        for b in range(beats):
+            n = int(.34 * SR)
+            t = np.arange(n) / SR
+            f = f0 * (1 + .12 * rng.uniform(-1, 1)) * np.exp(-t * 2.2)
+            ph = 2 * np.pi * np.cumsum(f) / SR
+            y = sum(np.sin(ph * h + h) / h ** .6 for h in range(1, 12)) * (1 - rough * .5 * (1 + np.sin(ph / 3)))
+            y = filt(y, 'band', (90, 900)) + filt(noise(.34, seed + 20 * i + b), 'band', (250, 1700)) * 1.1 * np.exp(-t * 26)
+            y *= np.minimum(1, t / .008) * np.exp(-t * 11)
+            at0 = int((b * every + rng.uniform(0, .04)) * SR)
+            x[at0:at0 + n] += y[:max(0, len(x) - at0)] * (.55 + .45 * np.sin(np.pi * (b + .7) / beats))
+        return mix(x * .22, at(filt(x, 'low', 900) * .07, .11))
+    return make
+
+
+V('elephant_seal', 'ambient', 4, _drum(3, .36, 118, 1410), 'oc:HMNBrth_MaleBreathing_OS_01 #2-5 g=-8 r=.6 d=.8 lp=2200', d=1.5, f=0.35, hp=45, L=-17)
+V('elephant_seal', 'warning', 3, _drum(6, .3, 128, 1420), _roar(66, 118, 1.9, .9, 1430), d=2.2, f=0.5, hp=45, L=-11)
+V('elephant_seal', 'attack', 3, _drum(1, .3, 140, 1440), 'oc:FGHTImpt_PunchHarder_OS_0* g=-3 r=.55 d=.45 hp=50', 'og:dog-o-sfx/chomp g=-6 r=.62 rj=.06', d=0.6, f=0.2, hp=45, L=-12)
+V('elephant_seal', 'hurt', 3, _roar(150, 105, .55, .9, 1450), 'an:animalia_pig_hurt g=-5 r=.48 d=.5 lp=2000', d=0.6, f=0.2, hp=50)
+V('elephant_seal', 'death', 2, _roar(120, 44, 1.9, .9, 1460), 'an:animalia_pig_death g=-6 r=.4 lp=1700', d=2, f=0.8, hp=42)
+
+
+def _heave(i):
+    """A ton of blubber that drops on its belly and slides a little."""
+    d = .5
+    n = int(d * SR)
+    t = np.arange(n) / SR
+    thump = np.sin(2 * np.pi * np.cumsum(70 * np.exp(-t * 7)) / SR) * np.exp(-t * 13)
+    drag = filt(noise(d, 1470 + i), 'band', (350, 2600)) * np.interp(t, [0, .09, .2, d], [0, .2, .5, 0])
+    return fades(thump * .5 + drag * .22, .004, .2)
+
+
+V('elephant_seal', 'step', 4, _heave, d=0.5, f=0.15, L=-17, hp=40)
+
+
+# ---- Snow leopards ----
+# They cannot roar: they puff through the nose at each other, and yowl over the valleys.
+def _chuff(i):
+    """Short soft snorts in a row, the lips fluttering."""
+    d = .62
+    n = int(d * SR)
+    t = np.arange(n) / SR
+    x = filt(noise(d, 1480 + i), 'band', (180, 1500)) * (1 + np.sin(2 * np.pi * (26 + 2 * i) * t))
+    env = sum(np.exp(-((t - c) / .045) ** 2) for c in (.08, .24, .41))
+    return fades(x * env, .01, .1) * .35
+
+
+V('snow_leopard', 'ambient', 4, _chuff, 'og:cat-purr-meow/cat_purractive_loop g=-9 @.5-3 r=1.3 d=1', d=1.05, f=0.25, hp=70, L=-17)
+V('snow_leopard', 'warning', 3, 'og:monster-snarls/monsters-snarls-3_0 #1-3 r=1.22 d=1 lp=5600', 'vl:mobs_mc_cat_hiss g=-2 r=.82', d=1.1, f=0.35, L=-13, hp=90)
+V('snow_leopard', 'attack', 3, 'og:monster-snarls/monsters-snarls-3_0 #4-6 r=1.32 d=.45 lp=6000', 'og:dog-o-sfx/chomp g=-8 r=1.05 rj=.06', d=0.5, f=0.18, L=-13, hp=90)
+V('snow_leopard', 'hurt', 3, 'og:monster-snarls/monster-snarl-5 #4-6 r=1.36 d=.4 lp=6000', 'vl:mobs_mc_ocelot_hurt g=-5 r=.82 lp=5500', d=0.45, hp=90)
+V('snow_leopard', 'death', 2, 'og:monster-snarls/monster-snarl-5 #7-8 r=1 d=1 lp=5000', 'vl:mobs_mc_ocelot_hurt g=-6 r=.66 lp=4500', d=1.0, f=0.4, hp=80)
+paws('snow_leopard', r=.95, soft=6, L=-19)

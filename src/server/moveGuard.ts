@@ -14,6 +14,7 @@ import { heading, type Moving } from '../world/moving';
 import { slide } from '../player/shove';
 import { DX, DY, DZ } from '../world/signals';
 import type { ServerPlayer } from './GameServer';
+import { OWN_PUSH } from './wind';
 
 type Move = Extract<ClientMessage, { t: 'move' }>;
 type Vec = { vx: number; vy: number; vz: number };
@@ -28,7 +29,7 @@ const SILENCE = 6;
 /** A push, or an effect that ended, may still show in moves this much later. */
 const LATE_TICKS = 40;
 /** The most a charge of wind can add to somebody's speed (see wind.ts). */
-const GUST = 1.22;
+const GUST = OWN_PUSH;
 const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
 
 interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; weaves: boolean; feather: boolean; soul: boolean; /** Levels of Levitation; wings that carry them. */ lift: number; wings: boolean }
@@ -368,7 +369,11 @@ export class MoveGuard {
         break;
       }
       const c = drag < 0 ? this.charge(p) : null;
-      if (c !== null && c !== s.gust && (drag = explains(s.vh + GUST, Math.max(0, s.vv) + GUST, extra)) >= 0) s.gust = c;
+      if (c !== null && c !== s.gust && (drag = explains(s.vh + GUST, Math.max(0, s.vv) + GUST, extra)) >= 0) {
+        s.gust = c;
+        // (It bursts here only once they are long gone from it; they were carried by it all the same, and land softly.)
+        p.liftedFrom = { y: p.y, tick: t };
+      }
       if (drag < 0 && this.changedNear(p, m)) {
         // Something under or around them went, or came, that they had not heard of: a web, water, the ground.
         const pushed = s.pushes.reduce((v, q) => (q.until < t ? v : Math.max(v, Math.hypot(q.v.vx, q.v.vz))), s.vh);

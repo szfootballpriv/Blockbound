@@ -12,9 +12,9 @@ import type { MobEnv } from './goals';
  */
 
 /** The most in one litter; the others have one at a time. */
-const LITTER: Partial<Record<MobType, number>> = { lion: 3, tiger: 3, cheetah: 3, leopard: 2, hyena: 2, bear: 2, crocodile: 3, shark: 2, jaguar: 2, anaconda: 4, eagle: 2 };
+const LITTER: Partial<Record<MobType, number>> = { lion: 3, tiger: 3, cheetah: 3, leopard: 2, hyena: 2, bear: 2, crocodile: 3, shark: 2, jaguar: 2, anaconda: 4, eagle: 2, snow_leopard: 2, polar_bear: 2 };
 /** Lives in a herd, a pride, a troop or a pack: more of a kind in one place, and nobody's young are left alone. */
-const SOCIAL: ReadonlySet<string> = new Set(['lion', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'orca']);
+const SOCIAL: ReadonlySet<string> = new Set(['lion', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'orca', 'elephant_seal']);
 /** How many of a kind there may be about before no more are born by themselves. */
 const CROWD = { social: 9, alone: 4 };
 /** Ticks before a pair that had young by itself may again: two days at least. */
@@ -24,7 +24,7 @@ export const FAMILY_RANGE = 24;
 
 export const isSocial = (m: Mob): boolean => SOCIAL.has(m.type);
 /** Which it is, where one can tell: a mane, long tusks, a grey back. */
-const sexOf = (m: Mob): 'male' | 'female' | null => (m.type === 'lion' ? (m.variant === 'male' ? 'male' : 'female') : m.type === 'gorilla' ? (m.variant === 'black' ? 'female' : 'male') : m.type === 'elephant' ? (m.variant === 'bull' ? 'male' : 'female') : null);
+const sexOf = (m: Mob): 'male' | 'female' | null => (m.type === 'lion' ? (m.variant === 'male' ? 'male' : 'female') : m.type === 'gorilla' ? (m.variant === 'black' ? 'female' : 'male') : m.type === 'elephant' || m.type === 'elephant_seal' ? (m.variant === 'bull' ? 'male' : 'female') : null);
 /** Does this one lead its troop? The silverback, unless he was driven out of it. */
 export const leads = (m: Mob): boolean => m.type === 'gorilla' && m.variant === 'silverback' && !m.outcast && !m.baby;
 /** Whom a gorilla keeps to: the nearest silverback that leads. */

@@ -3,9 +3,11 @@ import { grain, hash3, mix, mul, noise3, shade } from '../animals';
 import { around, clamp01, hipHeight, legs, rgb, side, spots, type P3, type Rig } from './rig';
 
 /**
- * The five big cats: one build in five sets of proportions. The lion is
+ * The six big cats: one build in six sets of proportions. The lion is
  * heavy in front, the male with a mane; the tiger the longest, striped and
  * bearded; the leopard low and stocky with rosettes and a long tail; the
+ * snow leopard the same in a thick smoky coat, with broad paws and a tail
+ * as thick as an arm and nearly as long as the rest of it; the
  * jaguar heavier, its head and jaws broad, now and then black; the
  * cheetah all legs, chest and waist, small-headed, with tear lines.
  */
@@ -25,12 +27,16 @@ const LION_RIG: Rig = {
   front: { x: 3, z: -8.5, upper: [6, 4, 5], lower: [5, 3, 3], foot: [2, 4, 5], over: 3, toe: 1, bend: 1 },
   back: { x: 2.8, z: 8.5, upper: [6, 4, 6], lower: [5, 3, 3], foot: [2, 4, 5], over: 4, toe: 1, bend: -1 },
 };
-export const CATS: Record<'lion' | 'tiger' | 'leopard' | 'cheetah' | 'jaguar', Cat> = {
+export const CATS: Record<'lion' | 'tiger' | 'leopard' | 'snow_leopard' | 'cheetah' | 'jaguar', Cat> = {
   lion: { rig: LION_RIG, chest: [9, 10, 12], loins: [8, 9, 12], back: 19, neck: [6, 7, 6], head: [7, 7, 7], muzzle: [5, 3, 4], carry: 2, tail: [1, 8, 7], tuft: true, ear: [3, 3], round: true },
   tiger: { rig: { front: { ...LION_RIG.front, x: 3.2, z: -9.5 }, back: { ...LION_RIG.back, x: 3, z: 9.5 } }, chest: [10, 10, 13], loins: [9, 9, 14], back: 19, neck: [7, 7, 5], head: [8, 7, 7], muzzle: [5, 3, 4], carry: 1, tail: [2, 8, 8], tuft: false, ear: [3, 2], round: true },
   leopard: {
     rig: { front: { x: 2.4, z: -7, upper: [5, 3, 4], lower: [4, 3, 3], foot: [2, 3, 4], over: 3, toe: 0.5, bend: 1 }, back: { x: 2.2, z: 7, upper: [5, 3, 5], lower: [4, 2, 3], foot: [2, 3, 4], over: 3, toe: 0.5, bend: -1 } },
     chest: [7, 8, 10], loins: [6, 7, 10], back: 16, neck: [5, 6, 4], head: [6, 6, 6], muzzle: [4, 3, 3], carry: 1, tail: [1, 9, 9], tuft: false, ear: [2, 2], round: true,
+  },
+  snow_leopard: {
+    rig: { front: { x: 2.7, z: -7, upper: [5, 4, 5], lower: [3, 4, 4], foot: [2, 5, 5], over: 3, toe: 0.5, bend: 1 }, back: { x: 2.5, z: 7, upper: [5, 4, 6], lower: [3, 4, 4], foot: [2, 5, 5], over: 4, toe: 0.5, bend: -1 } },
+    chest: [8, 9, 10], loins: [7, 8, 10], back: 16, neck: [6, 7, 4], head: [7, 6, 6], muzzle: [4, 3, 2], carry: 0, tail: [3, 11, 10], tuft: false, ear: [2, 2], round: true,
   },
   jaguar: {
     rig: { front: { x: 3, z: -7.5, upper: [5, 4, 5], lower: [4, 3, 3], foot: [2, 4, 5], over: 3, toe: 1, bend: 1 }, back: { x: 2.8, z: 7.5, upper: [5, 4, 6], lower: [4, 3, 3], foot: [2, 4, 5], over: 4, toe: 1, bend: -1 } },
@@ -189,6 +195,26 @@ const leopardCoat: Coat = (part, face, p) => {
   return c;
 };
 export const LEOPARD = feline(CATS.leopard, leopardCoat, null, rgb(0xb9c65a));
+
+const SMOKE = rgb(0x3b3a3c);
+const snowCoat: Coat = (part, face, p) => {
+  const n = noise3(p[0], p[1], p[2], 3.5, 971), [a, b] = around(face, p, 16, 4);
+  // Pale smoke over cream, white below, longer hair at the belly and the throat.
+  const c = mix(mix(rgb(0xcbc7bd), rgb(0xaeaaa2), n), rgb(0xf6f3ea), pale(part, face, p, 9.5) * 0.95 + (part === 'head' && p[2] < -16.4 && p[1] < 16 ? 0.85 : 0) + (face === 'front' && part === 'body' ? 0.7 : 0));
+  if (part === 'body' || part === 'neck') {
+    // Wide, open, blurred rings, in rows; along the spine they run into two dark lines.
+    if (face === 'top' && Math.abs(Math.abs(p[0]) - 1.2) < 0.55 && hash3(Math.floor(p[2] * 0.7), 1, 2, 972) > 0.25) return mix(SMOKE, c, 0.25);
+    const s = spots(a + side(p) * 4.7, b, 4.1, 973);
+    if (s.d < 0.95) return mix(c, rgb(0x8d8a85), 0.55);
+    if (s.d < 1.75 && hash3(p[0] * 2, p[1] * 2, p[2] * 2, 974) > 0.24) return mix(SMOKE, c, 0.2 + (b < 10 ? 0.35 : 0));
+    return c;
+  }
+  if (part.startsWith('tail')) return Math.floor(p[2] * 0.42) % 2 === 0 && hash3(p[0] * 3, p[1] * 3, p[2] * 3, 975) > 0.14 ? mix(SMOKE, c, 0.12) : c;
+  const [q, r] = part === 'head' ? around(face, p, 20, 3.5) : [p[2] + p[0] * 1.3, p[1]];
+  if (part !== 'jaw' && !part.endsWith('3') && !(part === 'head' && p[2] < -16.4 && p[1] < 18) && spots(q, r, 2.2, 976).d < 0.6 && hash3(Math.floor(q), Math.floor(r), 3, 977) > 0.15) return mix(SMOKE, c, 0.12);
+  return c;
+};
+export const SNOW_LEOPARD = feline(CATS.snow_leopard, snowCoat, null, rgb(0xa9c9b8));
 
 const jaguarCoat = (dark: boolean): Coat => (part, face, p) => {
   const n = noise3(p[0], p[1], p[2], 3.5, 961), [a, b] = around(face, p, 17, 4.5);

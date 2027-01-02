@@ -8,13 +8,14 @@ import { SPRINT, type Mob } from '../../src/server/mobs/Mob';
 import { flatWorld } from './helpers';
 
 /** The most each may do, in blocks a second. */
-const SPRINTS: Record<WildType, number> = { lion: 8, tiger: 7, leopard: 6, cheetah: 10, bear: 5, elephant: 4, giraffe: 6, gorilla: 5, hyena: 7, bison: 6, hippo: 4, crocodile: 5, shark: 8, rhino: 7, jaguar: 7, anaconda: 4, orca: 9, eagle: 3, blue_whale: 5.5 };
+const SPRINTS: Record<WildType, number> = { lion: 8, tiger: 7, leopard: 6, cheetah: 10, bear: 5, elephant: 4, giraffe: 6, gorilla: 5, hyena: 7, bison: 6, hippo: 4, crocodile: 5, shark: 8, rhino: 7, jaguar: 7, anaconda: 4, orca: 9, eagle: 3, blue_whale: 5.5, snow_leopard: 7, elephant_seal: 3.2 };
 
-/** The brief's table: health and attack damage (from the crocodile on: my own, but for the whale's 300 health). */
+/** The brief's table, and what was asked for since: health and attack damage (from the crocodile on: my own, but for the whale's 300 health). */
 const TABLE: Record<WildType, [number, number]> = {
-  lion: [50, 14], tiger: [54, 17], leopard: [26, 10], cheetah: [22, 9], bear: [60, 20], elephant: [100, 30],
-  giraffe: [30, 16], gorilla: [60, 25], hyena: [12, 3], bison: [85, 10], hippo: [70, 21], crocodile: [65, 18], shark: [60, 20],
+  lion: [52, 15], tiger: [54, 17], leopard: [26, 10], cheetah: [22, 9], bear: [72, 23], elephant: [100, 30],
+  giraffe: [30, 16], gorilla: [50, 20], hyena: [12, 3], bison: [85, 10], hippo: [70, 21], crocodile: [65, 18], shark: [60, 20],
   rhino: [90, 28], jaguar: [40, 15], anaconda: [45, 12], orca: [120, 26], eagle: [16, 8], blue_whale: [300, 36],
+  snow_leopard: [40, 15], elephant_seal: [80, 22],
 };
 
 /** All but those of the sea, which have no business on land. */
@@ -44,7 +45,7 @@ const wild = (s: GameServer, type: WildType, x: number, z = 0.5, hungry = false)
 };
 const NIGHT = 18000;
 
-describe('all nineteen', () => {
+describe('all twenty-one', () => {
   it('have the health and the attack asked for, and are the only new kinds', () => {
     expect([...WILD_TYPES].sort()).toEqual(Object.keys(TABLE).sort());
     for (const t of WILD_TYPES) {
@@ -53,7 +54,9 @@ describe('all nineteen', () => {
       expect(MOBS[t]).toMatchObject({ wild: true, category: SEA.includes(t) ? 'water_creature' : 'creature' });
     }
     for (const no of ['moose', 'kangaroo']) expect(MOB_TYPES).not.toContain(no);
-    for (const t of MOB_TYPES) if (!(WILD_TYPES as readonly string[]).includes(t)) expect(MOBS[t].wild, t).toBe(false);
+    // (Java Edition's polar bear is one of them too: as strong as a rhino, and stronger than any other bear.)
+    for (const t of MOB_TYPES) if (!(WILD_TYPES as readonly string[]).includes(t)) expect(MOBS[t].wild, t).toBe(t === 'polar_bear');
+    for (const k of ['maxHealth', 'attack', 'attackEvery'] as const) expect(MOBS.polar_bear[k], k).toBe(MOBS.rhino[k]);
   });
 
   it.each(WILD_TYPES)('%s: takes that many points to kill, and deals that many to a player without armor', (type) => {
@@ -73,7 +76,7 @@ describe('all nineteen', () => {
 
   it('the big cats strike fastest, elephants, bison and bears slowest', () => {
     const every = (t: WildType) => MOBS[t].attackEvery;
-    const cats = ['lion', 'tiger', 'leopard', 'cheetah', 'jaguar'] as const, heavy = ['elephant', 'bison', 'bear', 'rhino', 'blue_whale'] as const, rest = WILD_TYPES.filter((t) => !(cats as readonly string[]).includes(t) && !(heavy as readonly string[]).includes(t));
+    const cats = ['lion', 'tiger', 'leopard', 'cheetah', 'jaguar', 'snow_leopard'] as const, heavy = ['elephant', 'elephant_seal', 'bison', 'bear', 'rhino', 'blue_whale'] as const, rest = WILD_TYPES.filter((t) => !(cats as readonly string[]).includes(t) && !(heavy as readonly string[]).includes(t));
     expect(every('tiger')).toBe(18); // 0.9 seconds
     expect(Math.max(...cats.map(every))).toBeLessThan(Math.min(...rest.map(every)));
     expect(Math.min(...heavy.map(every))).toBeGreaterThan(Math.max(...rest.map(every)));
@@ -112,7 +115,7 @@ describe('all nineteen', () => {
       m.special = true;
       server.mobs.attack(m, server.mobs.player('p')!);
       expect(140 - p.stats.health, type).toBeCloseTo(TABLE[type][1] * 2, 5);
-      expect(p.stats.effects.has('slowness'), type).toBe(['lion', 'tiger', 'cheetah', 'gorilla', 'hyena', 'crocodile', 'jaguar', 'anaconda'].includes(type));
+      expect(p.stats.effects.has('slowness'), type).toBe(['lion', 'tiger', 'cheetah', 'gorilla', 'hyena', 'crocodile', 'jaguar', 'anaconda', 'snow_leopard'].includes(type));
     }
     const { server, p } = setup({ x: 2.3, time: NIGHT }), m = wild(server, 'tiger', 0.5);
     p.stats.addEffect('health_boost', 1e6, 29); p.stats.health = 140;
@@ -128,7 +131,7 @@ describe('all nineteen', () => {
   });
 
   it('hit harder on Hard and softer on Easy, like any other animal', () => {
-    for (const [d, want] of [['easy', 8], ['normal', 14], ['hard', 21]] as const) {
+    for (const [d, want] of [['easy', 8.5], ['normal', 15], ['hard', 22.5]] as const) {
       const { server, p } = setup({ x: 1.5, difficulty: d });
       const m = wild(server, 'lion', 0.5);
       p.stats.addEffect('health_boost', 1e6, 9); p.stats.health = 60;
@@ -221,7 +224,7 @@ describe('all nineteen', () => {
       expect(m.calm).toBeGreaterThan(0);
       const o = wild(server, t, 2.5); server.mobs.feed(o, 'p');
       // (Where one can tell them apart it takes a male and a female.)
-      const pair = ({ lion: ['male', 'female'], elephant: ['bull', 'cow'], gorilla: ['silverback', 'black'] } as Partial<Record<WildType, [string, string]>>)[t];
+      const pair = ({ lion: ['male', 'female'], elephant: ['bull', 'cow'], elephant_seal: ['bull', 'cow'], gorilla: ['silverback', 'black'] } as Partial<Record<WildType, [string, string]>>)[t];
       if (pair) [m.variant, o.variant] = pair;
       expect(server.mobs.breed(m, o)?.baby, t).toBe(true);
       for (const x of [...server.mobs.mobs.values()]) server.mobs.remove(x);

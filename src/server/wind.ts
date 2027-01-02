@@ -24,6 +24,14 @@ export interface Gust {
   spares?: Fighter;
 }
 
+/**
+ * What one's own charge does to oneself is more than in Java (the user's
+ * wish): it pushes harder, and hardly less from a jump away, so a charge
+ * thrown down lifts one well whenever exactly it was thrown.
+ */
+export const OWN_PUSH = 1.42;
+const OWN_FADE = 0.45;
+
 /** Cells the wind gets to: it goes through all but the hardest things (vanilla #blocks_wind_charge_explosions). */
 function reached(s: GameServer, g: Gust): [number, number, number][] {
   const w = s.world, out = new Map<string, [number, number, number]>();
@@ -57,22 +65,22 @@ function stir(s: GameServer, x: number, y: number, z: number, done: Set<string>)
 
 export function gust(s: GameServer, g: Gust): void {
   const reach = g.radius * 2, mult = g.push ?? 1;
-  const push = (x: number, y: number, z: number, eye: number, half: number, height: number): [number, number, number] | null => {
+  const push = (x: number, y: number, z: number, eye: number, half: number, height: number, own = false): [number, number, number] | null => {
     const far = Math.hypot(x - g.x, y - g.y, z - g.z) / reach;
     if (far > 1) return null;
     const dx = x - g.x, dy = y + eye - g.y, dz = z - g.z, d = Math.hypot(dx, dy, dz);
     if (d < 1e-6) return null;
-    const k = (1 - far) * exposure(s, g, x, y, z, half, height) * mult / d;
+    const k = (own ? (1 - far * OWN_FADE) * OWN_PUSH : (1 - far) * mult) * exposure(s, g, x, y, z, half, height) / d;
     return k > 0 ? [dx * k, dy * k, dz * k] : null;
   };
   const steady = (f: Fighter) => Math.max(0, 1 - 0.15 * wornBy(f).reduce((n, i) => n + enchantLevel(i, 'blast_protection'), 0));
   for (const p of s.players.values()) {
     if (p === g.spares || p.stats.dead || p.gameMode === 'spectator' || p.riding !== null || (p.flying && p.gameMode === 'creative')) continue;
     if (g.by && g.by !== p && 'inventory' in g.by && (!s.pvp || s.rules?.allied?.(g.by.id, p.id))) continue;
-    const v = push(p.x, p.y, p.z, eyeHeight(p.sneaking, p.prone), PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
+    const own = !!g.kind && g.by === p, v = push(p.x, p.y, p.z, eyeHeight(p.sneaking, p.prone), PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), own);
     if (!v) continue;
     const k = steady(p);
-    s.fling(p, v[0] * k, v[1] * k, v[2] * k, g.kind && g.by === p);
+    s.fling(p, v[0] * k, v[1] * k, v[2] * k, own);
     if (g.kind) carried(s, p);
     if (g.by && g.by !== p && 'inventory' in g.by) s.fought(p, g.by);
   }

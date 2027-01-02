@@ -13,30 +13,30 @@ Written down from the user's messages. **Order the user set: first the stage (al
 
 ## Now, before the list (part of Stage 13)
 
-- [ ] Parkour Tag maps **much** bigger ("look at real mcc it is massive these maps are tiny") and bots that are good on them
-- [ ] Maps of all games cooler: Battle Box has variety but no depth; much more diversity in maps for Battle Box and the others
+- [x] Parkour Tag maps **much** bigger ("look at real mcc it is massive these maps are tiny") and bots that are good on them
+- [x] Maps of all games cooler: Battle Box has variety but no depth; much more diversity in maps for Battle Box and the others
 
 ## Fixes
 
 - [ ] 1. Clips have no sound ("clipping still doesn't have sound")
-- [ ] 2. Stun slam training: the shield comes back after 1 second
-- [ ] 3. Signs hold water back (Java: water does not flow into a sign, and does not break it)
-- [ ] 4. Water pushes mobs
-- [ ] 5. Mobs see a trapdoor as a full block
+- [x] 2. Stun slam training: the shield comes back after 1 second
+- [x] 3. Signs hold water back (Java: water does not flow into a sign, and does not break it)
+- [x] 4. Water pushes mobs
+- [x] 5. Mobs see a trapdoor as a full block
 - [ ] 6. Iron sword looks like stone in the hand
 - [ ] 7. Sounds are sometimes late
-- [ ] 8. Mob spawner (monster farm) much, much faster; once the group it spawned is dead, the next one comes at once
-- [ ] 9. Skin does not show to the friend online (written, commit 51c975a, browser test still to pass)
-- [ ] 10. The player's wind charges throw higher
+- [x] 8. Mob spawner (monster farm) much, much faster; once the group it spawned is dead, the next one comes at once
+- [x] 9. Skin does not show to the friend online (live since Update 13.0)
+- [x] 10. The player's wind charges throw higher
 
 ## Animals
 
-- [ ] 11. Snow leopard: a variant of the leopard, as strong as the jaguar
-- [ ] 12. Black jaguar as strong as a lion
-- [ ] 13. Lion a bit stronger: 52 HP; the tiger stays stronger
-- [ ] 14. Bear stronger, gorilla weaker
-- [ ] 15. Polar bear stronger than the other bears: as strong as a rhino
-- [ ] 16. Elephant seal (new)
+- [x] 11. Snow leopard: a variant of the leopard, as strong as the jaguar
+- [x] 12. Black jaguar as strong as a lion
+- [x] 13. Lion a bit stronger: 52 HP; the tiger stays stronger
+- [x] 14. Bear stronger, gorilla weaker
+- [x] 15. Polar bear stronger than the other bears: as strong as a rhino
+- [x] 16. Elephant seal (new)
 
 ## World and menus
 
