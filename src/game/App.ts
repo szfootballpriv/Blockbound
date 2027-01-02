@@ -1168,6 +1168,7 @@ export class App {
   /** Since when one sits in a boat (0: one does not). */
   private readonly pad: Gamepad;
   private boarded = 0;
+  private sitsOn: number | null = null;
   private craft: 'boat' | 'submarine' | null = null;
   /** How a boat is steered, in the words of whatever one plays with. */
   private boatHelp(b: { type: CraftType; helm: boolean }): string {
@@ -1258,7 +1259,10 @@ export class App {
     const boat = g.craftHud();
     if (!boat) this.boarded = 0; else if (!this.boarded) this.boarded = now;
     this.hud.setCraft(boat && { ...boat, name: getItem(craftItem(boat.type))!.displayName }, boat && now - this.boarded < 12000 ? this.boatHelp(boat) : '');
-    this.craft = boat ? (boat.type === 'submarine' && boat.helm ? 'submarine' : 'boat') : null;
+    this.craft = boat ? (boat.type === 'submarine' && boat.helm ? 'submarine' : 'boat') : g.boating ? 'boat' : null;
+    // vanilla mount.onboard, which every mount tells.
+    const on = g.mount?.id ?? null;
+    if (on !== this.sitsOn) { this.sitsOn = on; if (on !== null && !boat) this.hud.toast(this.touchMode ? 'Tap the middle of the arrows to get off' : `Press ${this.pad.active ? this.pad.name('b') : keyName(keyOf(this.settings.keys, 'sneak'))} to get off`, 3000); }
     this.touch.setCraft(this.craft);
     this.hud.setCooldowns(g.cooling());
     this.hud.setDrawn(g.interaction.usingHand, g.drawnLook());

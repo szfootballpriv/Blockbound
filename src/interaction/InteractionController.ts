@@ -23,6 +23,8 @@ export interface InteractionContext {
   send(msg: ClientMessage): void;
   mode(): GameMode;
   onGround(): boolean;
+  /** Both hands are at the oars (vanilla isHandsBusy). */
+  busy?(): boolean;
   /** Are the eyes under water (it slows digging down)? */
   eyesInWater(): boolean;
   inventory(): InventorySnapshot;
@@ -238,6 +240,7 @@ export class InteractionController {
   /** Edge-triggered actions, handled every frame for minimum latency. */
   frame(input: InputState): void {
     if (input.use) this.heldFrames++;
+    if (this.ctx.busy?.()) { for (const k of ['tap', 'attack', 'use'] as const) while (input.consume(k)); return; }
     if (input.consume('pick') && this.target) {
       const t = this.target;
       this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z });
@@ -437,7 +440,7 @@ export class InteractionController {
    * twice, for the tick and for itself.
    */
   tick(input: InputState): void {
-    const attack = input.attack && !input.waiting?.('attack'), use = input.use && !input.waiting?.('use');
+    const busy = !!this.ctx.busy?.(), attack = input.attack && !busy && !input.waiting?.('attack'), use = input.use && !busy && !input.waiting?.('use');
     if (this.attackCooldown > 0) this.attackCooldown--;
     if (!input.attack) this.missTime = 0; // vanilla continueAttack: a click of its own is never held up
     else if (this.missTime > 0) this.missTime--;

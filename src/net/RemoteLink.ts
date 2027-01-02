@@ -51,6 +51,8 @@ export interface LinkGame {
   facing?(): { x: number; y: number; z: number } | null;
   /** A mob as it is shown. */
   mob?(id: number): ShownMob | null;
+  /** How many mobs sit in a boat. */
+  crew?(id: number): number;
 }
 
 interface Guess { x: number; y: number; z: number; /** What the server last said is there. */ truth: number; n: number }
@@ -126,7 +128,7 @@ export class RemoteLink implements FrameSink {
   private kinds = new Map<number, MobType>();
   /** Getting on and off. */
   private boarding = new Boarding({
-    world: () => this.game!.world, mob: (id) => this.game!.mob?.(id) ?? null, player: () => this.game!.player(),
+    world: () => this.game!.world, mob: (id) => this.game!.mob?.(id) ?? null, crew: (id) => this.game!.crew?.(id) ?? 0, player: () => this.game!.player(),
     held: () => { const inv = this.game!.inventory(); return inv.slots[inv.selected]?.item ?? null; },
     able: () => !this.frozen && this.game!.mode() !== 'spectator' && !this.game!.stats?.()?.dead,
     acked: () => this.acked, ping: () => this.conn.ping,

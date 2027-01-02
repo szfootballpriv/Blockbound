@@ -8,7 +8,7 @@ import { DRAGON_HEALTH } from './dragon';
 import { STEW_FLOWERS } from '../inventory/stew';
 import { cookedWildMeat, rawWildMeat } from '../inventory/wildMeat';
 import { CARTS, CART_HEIGHT, CART_SEAT, CART_TYPES, CART_WIDTH, type CartDef, type CartType } from './carts';
-import { CRAFTS, CRAFT_TYPES, type CraftDef, type CraftType } from './crafts';
+import { BOAT_TYPES, CRAFTS, CRAFT_TYPES, boatOf, type BoatType, type CraftDef, type CraftType } from './crafts';
 /** What horse armor is made of (vanilla horse armor items). */
 export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond', 'netherite'] as const;
 export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
@@ -43,7 +43,7 @@ export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illu
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
 export const STRAYS: ReadonlySet<MobType> = new Set<MobType>(['camel_husk', 'zombie_horse']);
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
-export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
+export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...BOAT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'camel' | 'nautilus' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
@@ -80,10 +80,11 @@ export const KNEEL_DROP = 1.43;
  * positionRider), down with a kneeling camel, which has room for a second
  * rider behind the hump.
  */
-export function seatOffset(type: MobType, seat: number, rear: number, kneel: number): { back: number; up: number; /** To the right. */ side?: number } {
+export function seatOffset(type: MobType, seat: number, rear: number, kneel: number, aboard = 1): { back: number; up: number; /** To the right. */ side?: number } {
   const d = MOBS[type];
   if (type === 'happy_ghast') return { back: [-1.7, 0, 1.7, 0][seat] ?? 0, up: d.seatHeight, side: [0, -1.7, 0, 1.7][seat] ?? 0 };
-  if (d.craft) { const [side, up, back] = d.craft.seats[seat] ?? d.craft.seats[0]; return { side, up, back }; }
+  // (In a boat one alone sits in the middle, and moves forward for a second: vanilla AbstractBoat.getPassengerAttachmentPoint.)
+  if (d.craft) { const [side, up, back] = d.craft.seats[seat] ?? d.craft.seats[0]; return { side, up, back: d.craft.rows && aboard > 1 && seat === 0 ? back - 0.2 : back }; }
   if (type === 'camel' || type === 'camel_husk') return { back: seat === 0 ? -0.5 : 0.7, up: d.seatHeight - KNEEL_DROP * kneel };
   return { back: d.seatBack + 0.7 * rear, up: d.seatHeight + 0.15 * rear };
 }
@@ -721,6 +722,7 @@ export const MOBS: Record<MobType, MobDef> = {
   illusioner: def({ type: 'illusioner', eggColours: [0x135d9b, 0x959b9b], displayName: 'Illusioner', category: 'monster', maxHealth: 32, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.5, followRange: 18 }),
   giant: def({ type: 'giant', eggColours: [0x00afaf, 0x799c65], displayName: 'Giant', category: 'monster', maxHealth: 100, width: 3.6, height: 12, eyeHeight: 10.44, speed: 0.5, attack: 50, scale: 6 }),
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => { const b = boatOf(t)!, w = b.wood.split('_').map((s) => s[0].toUpperCase() + s.slice(1)).join(' '); return [t, craft(t, `${w} ${b.raft ? 'Raft' : 'Boat'}${b.chest ? ' with Chest' : ''}`)]; })) as Record<BoatType, MobDef>),
   minecart: cart('minecart', 'Minecart'), chest_minecart: cart('chest_minecart', 'Minecart with Chest'), furnace_minecart: cart('furnace_minecart', 'Minecart with Furnace'),
   tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'),
 };

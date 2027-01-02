@@ -1,11 +1,23 @@
 /**
- * The three watercraft: a motor boat, an iron expedition boat and a
- * submarine. This game's own, not in Java Edition. Measures in blocks,
- * speeds in blocks a tick; the server moves them (server/mobs/craft.ts), the
- * client draws them (engine/mobs/craft).
+ * Everything that floats: Java's boats and rafts, which are rowed, and three
+ * with engines, this game's own: a motor boat, an iron expedition boat and a
+ * submarine. Measures in blocks, speeds in blocks a tick; the server moves
+ * them (server/mobs/craft.ts), the client draws them (engine/mobs/craft).
  */
 export const CRAFT_TYPES = ['motor_boat', 'expedition_boat', 'submarine'] as const;
-export type CraftType = (typeof CRAFT_TYPES)[number];
+export type EngineType = (typeof CRAFT_TYPES)[number];
+/** The woods boats are made of; of bamboo it is a raft. */
+export const BOAT_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'poplar', 'bamboo'] as const;
+export type BoatWood = (typeof BOAT_WOODS)[number];
+export type BoatType = `${BoatWood}_boat` | `${BoatWood}_chest_boat` | 'bamboo_raft' | 'bamboo_chest_raft';
+export type CraftType = EngineType | BoatType;
+export const boatType = (wood: BoatWood, chest: boolean): BoatType => `${wood}${chest ? '_chest' : ''}_${wood === 'bamboo' ? 'raft' : 'boat'}` as BoatType;
+export const BOAT_TYPES: readonly BoatType[] = BOAT_WOODS.flatMap((w) => [boatType(w, false), boatType(w, true)]);
+/** What a boat is made of, and whether it carries a chest; null for what has an engine. */
+export function boatOf(type: string): { wood: BoatWood; chest: boolean; raft: boolean } | null {
+  const m = type.match(/^(\w+?)(_chest)?_(boat|raft)$/), wood = m?.[1] as BoatWood;
+  return m && BOAT_WOODS.includes(wood) ? { wood, chest: !!m[2], raft: m[3] === 'raft' } : null;
+}
 
 export interface CraftDef {
   length: number;
@@ -32,10 +44,18 @@ export interface CraftDef {
   hold: number;
   /** Breaks through thin ice. */
   ice: boolean;
+  /** Rowed, as Java's boats are (see `row` in server/mobs/craft.ts); how far forward the first one moves for a second (vanilla 0.2). */
+  rows?: boolean;
 }
 
 const DEG = Math.PI / 180;
+/** A boat of Java's (vanilla AbstractBoat, Boat, Raft and ChestBoat): 1.375 wide either way. It floats with 65% of its height under. */
+const boat = (raft: boolean, chest: boolean): CraftDef => ({
+  length: 1.375, beam: 1.375, height: 0.5625, draft: 0.5625 * 0.65, deck: 0.5625, seats: chest ? [[0, raft ? 0.5 : 0.1875, -0.15]] : [[0, raft ? 0.5 : 0.1875, 0], [0, raft ? 0.5 : 0.1875, 0.6]],
+  top: 0.4, astern: 0.05, glide: 0.9, turn: 10 * DEG, pivot: 1, dives: 0, hull: 40, hold: chest ? 27 : 0, ice: false, rows: true,
+});
 export const CRAFTS: Record<CraftType, CraftDef> = {
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, boat(boatOf(t)!.raft, boatOf(t)!.chest)])) as Record<BoatType, CraftDef>),
   motor_boat: {
     length: 3.1, beam: 1.5, height: 0.8, draft: 0.3, deck: 0.62, seats: [[0, 0.6, 0], [0, 0.6, 0.85]],
     top: 0.7, astern: 0.2, glide: 0.95, turn: 3.4 * DEG, pivot: 0.3, dives: 0, hull: 60, hold: 0, ice: false,
@@ -56,6 +76,8 @@ export const craftItem = (type: string): string => `blockbound:${type}`;
 
 /** How far ahead of its middle each of the boxes lies that make up its hull, bow to stern: as wide as it is, so they turn with it. */
 export function hullSpots(d: CraftDef): number[] {
-  const reach = (d.length - d.beam) / 2, n = Math.max(2, Math.ceil(d.length / d.beam) + 1);
+  const reach = (d.length - d.beam) / 2;
+  if (reach <= 0) return [0];
+  const n = Math.max(2, Math.ceil(d.length / d.beam) + 1);
   return Array.from({ length: n }, (_, i) => reach - i * 2 * reach / (n - 1));
 }

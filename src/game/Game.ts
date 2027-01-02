@@ -357,6 +357,7 @@ export class Game {
     renderer.scene.add(this.curse.group);
     this.mobs.onMove = (m, what, force) => this.ear.moves(m, what, force);
     this.mobs.onSail = (m, at) => this.sailed(m, at);
+    this.mobs.onOar = (m, side) => { const s = side ? 1 : -1, x = m.x + Math.cos(m.yaw) * s * 1.3, z = m.z - Math.sin(m.yaw) * s * 1.3; this.ear.oar(x, m.y, z, m.wet); if (m.wet) for (let i = 0; i < 5; i++) this.particles.spray(x + (Math.random() - 0.5) * 0.3, m.y + 0.38, z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.06, 0.06 + Math.random() * 0.07, (Math.random() - 0.5) * 0.06); };
     this.mobs.onGone = (id) => this.ear.forget(id);
     this.mobs.onTurn = (m, was, puffWas) => this.ear.turns(m, was, puffWas);
     this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
@@ -452,6 +453,7 @@ export class Game {
         this.send(m);
       },
       mode: () => this.mode,
+      busy: () => !!this.oars,
       onGround: () => this.physics.onGround,
       eyesInWater: () => this.env.submerged === 'water',
       inventory: () => this.inventory,
@@ -937,7 +939,7 @@ export class Game {
       pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, levels: () => this.stats.level, mode: () => this.mode, others: () => this.others.bodies(),
       player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching, prone: p.prone, gliding: p.gliding }),
       blow: (id) => this.blow(id), nameOf: (id) => this.others.nameOf(id),
-      stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), facing: () => this.interaction.target,
+      stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), crew: (id) => this.mobs.crewOf(id), facing: () => this.interaction.target,
     });
   }
 
@@ -1538,6 +1540,7 @@ export class Game {
     this.bobbers.update(a, cam, (owner, off) => (owner === this.playerId ? this.ownRodTip(cam, off, a) : this.others.rodTip(owner, off, a)));
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering && !this.rises, yaw: this.yaw, pitch: this.pitch };
+    this.mobs.pull = this.oars;
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
     this.others.update(a, cam.position.x, cam.position.y, cam.position.z, this.mobs.guests);
     {
@@ -1566,7 +1569,7 @@ export class Game {
       if (this.storage) void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
     // First-person hand (hidden in bed, like vanilla).
-    this.hand.visible = !dead && !bed && !stage && !this.spectating;
+    this.hand.visible = !dead && !bed && !stage && !this.spectating && !this.oars;
     this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
@@ -1977,10 +1980,21 @@ export class Game {
     return at && craftOf(at.type) ? { type: at.type as CraftType, at } : null;
   }
 
+  /** In a boat of any kind. */
+  get boating(): boolean { return !this.spectating && !!this.aboard; }
+  /** Which oars the player pulls (MobExtra.oars); null when they have none (vanilla AbstractBoat.controlBoat). */
+  get oars(): number | null {
+    const b = this.mount?.seat === 0 ? this.aboard : null;
+    if (!b || !CRAFTS[b.type].rows) return null;
+    if (this.state !== 'playing') return 0;
+    const { forward, strafe } = this.input, up = forward > 0.2, left = strafe > 0.2, right = strafe < -0.2;
+    return ((right && !left) || up ? 1 : 0) | ((left && !right) || up ? 2 : 0);
+  }
+
   /** What its instruments show. */
   craftHud(): { type: CraftType; helm: boolean; speed: number; heading: number; depth: number | null; below: number | null } | null {
     const b = !this.spectating && this.mount ? this.aboard : null;
-    if (!b) return null;
+    if (!b || CRAFTS[b.type].rows) return null;
     let depth: number | null = null, below: number | null = null;
     if (b.type === 'submarine') {
       const { x, y, z } = b.at, bx = Math.floor(x), bz = Math.floor(z), wet = (yy: number) => B.FLUID_KIND[this.world.getBlockOr(bx, yy, bz, B.AIR)] === B.FLUID_WATER;

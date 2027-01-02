@@ -1,7 +1,8 @@
 import { Random } from '../world/gen/random';
 import { DYE_COLOURS } from '../world/blocks';
 import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
-import { CLOTH, art } from './craftTiles';
+import { CLOTH, WOOD_TONES, art } from './craftTiles';
+import { BOAT_TYPES, boatOf } from '../mobs/crafts';
 import { TONES, WOOD, arrowAt, type ToolMaterial } from './weaponTiles';
 
 /** Stage 8.5 textures: compasses and clocks, spears, discs, templates, banner patterns, fishing rods, harnesses. */
@@ -15,6 +16,21 @@ function boats(make: Make): void {
     s: [150, 160, 168], S: [110, 120, 130], b: [98, 118, 130], B: [72, 90, 100], a: [220, 142, 46], m: [128, 50, 42], M: [96, 36, 32], y: [238, 180, 50], Y: [196, 138, 28], t: [46, 116, 130], T: [32, 84, 96], p: [196, 148, 64], P: [240, 200, 110], l: [255, 246, 190], d: [120, 84, 50],
   };
   const r = new Random(8600);
+  // Java's boats: a hull seen from the side with its oar, and a chest in it.
+  for (const type of BOAT_TYPES) {
+    const { wood, chest, raft } = boatOf(type)!, { plank, heart } = WOOD_TONES[wood], k = raft ? 6 : 7;
+    const P: Record<string, RGB> = {
+      o: scale(heart[0], 0.45), d: scale(plank, 0.72), p: plank, l: scale(heart[2], 1.04), h: scale(plank, 0.55), a: [126, 92, 48], A: [168, 126, 68], x: [92, 64, 30], k: [60, 40, 18], s: [214, 220, 224],
+    };
+    const hull = raft
+      ? ['................', '................', '................', '.............oo.', '............oAo.', '...........oAo..', 'ooooooooooooAooo', 'olplplplplplAplo', 'opdpdpdpdpdAdpdo', 'olplplplplAaplpo', '.ooooooooaAooooo', '..ohdhdhoAAodho.', '..oooooooaaoooo.', '................', '................', '................']
+      : ['................', '................', '................', '.............oo.', '............oAo.', '...........oAo..', 'oo........oAo.oo', 'oloooooooooAoolo', 'olllllllllAallpo', 'oppppppppAappppo', '.oddddddoAodddo.', '.opppppoaAoppdo.', '..oddddoAaoddo..', '...oooooaooooo..', '................', '................'];
+    const load = ['..kkkkkkk.......', '..kaAAAak.......', '..kkkskkk.......', '..kaAsAak.......', '..kaAAAak.......'];
+    make(type, (t) => {
+      art(t, r, hull, P);
+      if (chest) load.forEach((row, y) => [...row].forEach((c, x) => { if (P[c]) t.set(x, y + k - 4, P[c]); }));
+    });
+  }
   make('motor_boat', (t) => art(t, r, [
     '................', '................', '................', '................',
     '.........sG.....', '..oo.....sGg....', '.okko.ddd.sGgo..', '.orro.dd..osswo.', 'okkkowwwwwwwwwwo', 'oKkkorrrrrrrrro.', '.okoRRRRRRRRRo..', '.oooonnnnnnno...', '..po.oooooooo...', '.pop............', '..o.............', '................',

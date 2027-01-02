@@ -5,7 +5,7 @@ import { fxSounds } from '../audio/effects';
 import { ALWAYS, soundsOfBlock, soundsOfItem } from '../audio/foresee';
 import { mobCategory, mobSays, mobSound, mobStep, mobSwim, mobTurns, type Speaker } from '../audio/voices';
 import type { SoundName } from '../audio/names';
-import { CRAFTS, type CraftType } from '../mobs/crafts';
+import { CRAFTS, type CraftType, type EngineType } from '../mobs/crafts';
 import { MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOBS, familyOf, slimeSize, type MobType } from '../mobs/defs';
 import { biomeById, isColdAt } from '../world/biomes';
 import * as B from '../world/blocks';
@@ -160,6 +160,8 @@ export class GameSounds {
     if (s.dived) { say('entity.submarine.dive', 0.8); this.ping = 100; }
     if (sub && s.mine && m.wet && this.ping-- <= 0) { this.ping = 280; say('entity.submarine.ping', 0.25); }
   }
+  /** An oar comes down in the water, or on land (vanilla AbstractBoat.getPaddleSound). */
+  oar(x: number, y: number, z: number, wet: boolean): void { this.play(wet ? 'entity.boat.paddle_water' : 'entity.boat.paddle_land', { x, y, z, volume: 1, pitch: 0.8 + Math.random() * 0.4 }); }
   private ping = 60;
   forget(id: number): void { this.manned.delete(id); }
   /** How fast each engine turns, smoothed (0 to 1). */
@@ -175,7 +177,7 @@ export class GameSounds {
     const top = CRAFTS[best.type as CraftType].top;
     this.revs += (Math.min(1, Math.hypot(best.x - best.px, best.z - best.pz) / top) - this.revs) * 0.12;
     const loud = near < 0 ? 0.5 : Math.max(0, 1 - near / 40) ** 1.6 * 0.6;
-    this.snd?.setLoop('engine', `entity.${best.type as CraftType}.engine`, loud * (0.55 + 0.45 * this.revs), 0.5, 0.72 + 0.55 * Math.round(this.revs * 40) / 40);
+    this.snd?.setLoop('engine', `entity.${best.type as EngineType}.engine`, loud * (0.55 + 0.45 * this.revs), 0.5, 0.72 + 0.55 * Math.round(this.revs * 40) / 40);
   }
 
   private rolls = 0;

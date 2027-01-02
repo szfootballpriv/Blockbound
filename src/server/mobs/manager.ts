@@ -26,7 +26,7 @@ import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { eachStep, wouldLead } from './reins';
 import { fullness } from '../../inventory/fullness';
-import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
+import { bubbled, craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { blowUp, cartDrops, couple, lightCart, loadCart, newCart, nudge, tickCart, type CartEnv } from './cart';
 import type { CartType } from '../../mobs/carts';
@@ -301,6 +301,8 @@ export interface MobDamage {
 /** Harm wolf armor does not take in the wolf's stead (vanilla #bypasses_wolf_armor). */
 const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
 /** What a boat can be broken by. */
+/** Those no boat takes in (vanilla #cannot_be_pushed_onto_boats). */
+const LANDLUBBERS: ReadonlySet<MobType> = new Set<MobType>(['elder_guardian', 'cod', 'pufferfish', 'salmon', 'tropical_fish', 'dolphin', 'squid', 'glow_squid', 'tadpole', 'creaking', 'nautilus', 'zombie_nautilus', 'sulfur_cube', 'shark', 'orca']);
 const CRAFT_FEELS: ReadonlySet<MobDamage['cause']> = new Set(['player', 'arrow', 'explosion', 'fireball', 'lava', 'mob', 'fallingAnvil', 'lightning']);
 const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'sonicBoom', 'freeze']);
 
@@ -1843,7 +1845,9 @@ export class MobManager implements MobEnv {
     if (m.vehicle) {
       // vanilla Mob.rideTick: sit on the vehicle, body turned with it.
       m.positionOnVehicle();
-      if (!m.vehicle.cart) m.yaw = m.vehicle.yaw;
+      // (Two in a boat lie across it: vanilla AbstractBoat.positionRider.)
+      const v = m.vehicle;
+      if (!v.cart) m.yaw = v.yaw + (v.def.craft?.rows && m.isAnimal && v.riders.length + v.passengers.length === v.def.mount!.seats && v.def.mount!.seats > 1 ? (m.id % 2 ? -1 : 1) * Math.PI / 2 : 0);
       m.turnBody(0, 0);
       return;
     }
@@ -1951,6 +1955,30 @@ export class MobManager implements MobEnv {
     eachStep(m, () => tickCraft(m, this.craftEnv));
     if (m.y < MIN_Y - 64) { m.craft!.gone = true; this.wreck(m); return; }
     if (m.inLava && m.age % 10 === 0) this.hurt(m, 4, { cause: 'lava' });
+    if (!m.def.craft!.rows || m.removed) return;
+    // vanilla AbstractBoat.tick: three seconds under water, or a column of bubbles that goes down, and everybody is out.
+    if (bubbled(m, this.world) || m.craft!.sunk >= 60) { this.host.unseat(m); for (const r of [...m.passengers]) r.dismount(); }
+    this.takeIn(m);
+  }
+  /** Whatever a boat runs into gets in, if nobody steers it and there is room (vanilla AbstractBoat.tick); the rest it pushes. */
+  private takeIn(m: Mob): void {
+    const h = m.width / 2 + 0.2, seats = m.def.mount!.seats;
+    for (const o of this.touching(m.x - h, m.y + 0.01, m.z - h, m.x + h, m.y + m.height - 0.01, m.z + h)) {
+      if (o === m || o.vehicle || o.noAi || o.cart || o.def.thing || o.type === 'bat' || o.dragon || o.shell || (o.sleeping && o.trader)) continue;
+      if (o.craft) { if (o.id > m.id) this.fend(m, o); continue; }
+      if (!m.riders.length && m.passengers.length < seats && !o.isVehicle && o.width < m.width && !LANDLUBBERS.has(o.type) && !o.leash) o.mount(m);
+      else this.fend(m, o);
+    }
+  }
+  /** vanilla Entity.push: two that touch go apart a little. */
+  private fend(a: Mob, b: Mob): void {
+    let dx = b.x - a.x, dz = b.z - a.z, d = Math.max(Math.abs(dx), Math.abs(dz));
+    if (d < 0.01) return;
+    d = Math.sqrt(d);
+    const k = Math.min(1, 1 / d) / d * 0.05;
+    dx *= k; dz *= k;
+    if (!a.isVehicle) { a.vx -= dx; a.vz -= dz; }
+    if (!b.isVehicle) { b.vx += dx; b.vz += dz; }
   }
   private readonly craftEnv: CraftEnv = ((self: MobManager): CraftEnv => ({
     get world() { return self.world; },
@@ -2055,7 +2083,7 @@ export class MobManager implements MobEnv {
     if (!m.alive || amount <= 0 || !CRAFT_FEELS.has(src.cause)) return 0;
     const c = m.craft!;
     if (src.player && src.cause === 'player' && this.host.creative?.(src.player.id)) { c.gone = true; this.wreck(m); return amount; }
-    c.hull += amount * (src.cause === 'player' ? 10 : 5);
+    c.hull += amount * (src.cause === 'player' || m.def.craft!.rows ? 10 : 5);
     m.hurtTime = 10;
     this.event(m, 'hurt');
     if (c.hull > craftOf(m.type)!.hull) this.wreck(m);
@@ -3419,7 +3447,7 @@ export class MobManager implements MobEnv {
       m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
       this.add(m);
       if (Array.isArray(s.riders)) this.host.reseat(m, s.riders.filter((r): r is string => typeof r === 'string').slice(0, m.def.mount?.seats ?? 0));
-      if (m.type === 'minecart') for (const ps of Array.isArray(s.passengers) ? s.passengers.slice(0, 1) : []) this.load({ ...ps, x: m.x, y: m.y, z: m.z })?.mount(m);
+      if (m.type === 'minecart' || m.def.craft?.rows) for (const ps of Array.isArray(s.passengers) ? s.passengers.slice(0, m.def.mount!.seats) : []) this.load({ ...ps, x: m.x, y: m.y, z: m.z })?.mount(m);
       return m;
     }
     if (m.def.mount) {

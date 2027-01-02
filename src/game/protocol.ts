@@ -316,6 +316,8 @@ export interface MobExtra {
   beam?: string;
   /** Camels: ticks until the next dash. */
   dashWait?: number;
+  /** Rowing boats: the left oar moves (1), the right one (2). */
+  oars?: number;
   /** Minecarts: the furnace burns, or the fuse (this many ticks were left of it). */
   lit?: number;
 }

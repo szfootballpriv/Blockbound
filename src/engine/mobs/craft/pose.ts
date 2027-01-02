@@ -1,4 +1,4 @@
-import type { CraftDef, CraftType } from '../../../mobs/crafts';
+import { boatOf, type CraftDef, type CraftType } from '../../../mobs/crafts';
 import type { Pose } from '../model';
 
 /** How a craft moves on the screen besides where it goes: heel, trim, helm, propeller, and the shudder of a blow. */
@@ -7,8 +7,10 @@ export interface Sway {
   o: { prop: number; helm: number; heel: number; trim: number; radar: number; dry: number; dive: number };
   /** Way made last tick, ahead (astern: negative). */
   was: number;
+  /** How far each oar has come round, left and right, and a tick ago. */
+  oar: [number, number]; oOar: [number, number];
 }
-export const newSway = (): Sway => ({ prop: 0, helm: 0, heel: 0, trim: 0, speed: 0, radar: 0, dry: 0, dive: 0, was: 0, o: { prop: 0, helm: 0, heel: 0, trim: 0, radar: 0, dry: 0, dive: 0 } });
+export const newSway = (): Sway => ({ prop: 0, helm: 0, heel: 0, trim: 0, speed: 0, radar: 0, dry: 0, dive: 0, was: 0, oar: [0, 0], oOar: [0, 0], o: { prop: 0, helm: 0, heel: 0, trim: 0, radar: 0, dry: 0, dive: 0 } });
 
 /** Once a tick: `ahead` is the way made along the bow, `spin` how far it turned, both this tick. */
 export function tickSway(s: Sway, d: CraftDef, at: { ahead: number; spin: number; rise: number; wet: boolean; crewed: boolean }): void {
@@ -28,7 +30,31 @@ export function tickSway(s: Sway, d: CraftDef, at: { ahead: number; spin: number
   s.dry = ease(s.dry, at.wet ? 0 : 1, 0.2);
 }
 
+/** A tick of the oars (vanilla AbstractBoat.tick): an eighth of half a turn while they move, and back to rest. `stroke`: one of them goes into the water. */
+export function tickOars(s: Sway, oars: number, stroke: (side: 0 | 1) => void): void {
+  for (const i of [0, 1] as const) {
+    s.oOar[i] = s.oar[i];
+    if (!(oars >> i & 1)) { s.oar[i] = s.oOar[i] = 0; continue; }
+    const at = s.oar[i] % (Math.PI * 2);
+    if (at <= Math.PI / 4 && at + Math.PI / 8 >= Math.PI / 4) stroke(i);
+    s.oar[i] += Math.PI / 8;
+  }
+}
+
+/** vanilla AbstractBoatModel.animatePaddle and AbstractBoatRenderer: how the oars lie, and the shudder of a blow. */
+function poseRowed(p: Pose, s: Sway, at: { a: number; hurt: number; hull?: number; way?: number }): void {
+  const body = p.get('body');
+  if (at.hurt > 0) body.rz = Math.sin(at.hurt) * at.hurt * Math.min(40, at.hull ?? 12) / 10 * (at.way ?? 1) * Math.PI / 180;
+  for (const i of [0, 1] as const) {
+    const f = s.oOar[i] + (s.oar[i] - s.oOar[i]) * at.a, e = p.get(i ? 'right' : 'left'), out = i ? 1 : -1;
+    const dip = Math.PI / 3 - (Math.PI / 3 - Math.PI / 12) * (Math.sin(-f) + 1) / 2, sweep = -Math.PI / 4 + Math.PI / 2 * (Math.sin(-f + 1) + 1) / 2;
+    e.rz = -out * dip;
+    e.ry = out * sweep;
+  }
+}
+
 export function poseCraft(p: Pose, type: CraftType, s: Sway, at: { a: number; age: number; id: number; hurt: number; wet: boolean; under: boolean }): void {
+  if (boatOf(type)) { poseRowed(p, s, at); return; }
   const m = (k: keyof Sway['o']) => s.o[k] + (s[k] - s.o[k]) * at.a, t = at.age + at.id * 13, body = p.get('body');
   const helm = m('helm'), calm = 1 - m('dry'), big = type === 'expedition_boat' ? 0.5 : 1;
   // The swell under it: slow, and less for the heavy one.

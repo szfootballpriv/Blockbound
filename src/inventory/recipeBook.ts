@@ -70,7 +70,7 @@ export const RECIPE_TABS: readonly RecipeTab[] = ['all', 'equipment', 'building'
 
 const MISC_THOUGH_BLOCK = /copper_chest$|_(sign|shelf|fence|wall|carpet|banner|bed)$|^(crafting_table|furnace|snow|beehive|honeycomb_block|chest|barrel|composter|loom|fletching_table|smithing_table|smoker|blast_furnace|cauldron|stonecutter|grindstone|enchanting_table|anvil|brewing_stand|respawn_anchor|(soul_)?(torch|lantern|campfire)|iron_chain|lodestone|jukebox|rail|(powered|detector|activator)_rail)$/;
 const REDSTONE = /_(door|fence_gate|trapdoor|button|pressure_plate)$|^(lectern|tripwire_hook|redstone|redstone_(block|torch|lamp)|lever|repeater|comparator|observer|target|daylight_detector|note_block|tnt|(sticky_)?piston|slime_block|honey_block|dispenser|dropper|hopper|trapped_chest)$/;
-const EQUIPMENT = /_harness$|^(saddle|lead|name_tag|compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$/;
+const EQUIPMENT = /_harness$|^(saddle|lead|name_tag|compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$|_(boat|raft)$/;
 
 /** The page of the book it is on (vanilla: the category of its recipe). */
 export function tabOf(r: CraftingRecipe): RecipeTab {

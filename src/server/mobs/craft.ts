@@ -1,7 +1,7 @@
 import type { ItemStack } from '../../inventory/Inventory';
 import { CRAFTS, craftItem, hullSpots, type CraftDef, type CraftType } from '../../mobs/crafts';
 import { collectCollisions, fluidSurface, groundSlipperiness, isInLava, moveBox, type BlockSource, type MovingBody } from '../../player/physics';
-import { AIR, FLUID_KIND, FLUID_WATER, ICE, LILY_PAD, WATER } from '../../world/blocks';
+import { AIR, BUBBLES_DOWN, BUBBLES_UP, COLLISION, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, ICE, LILY_PAD, SLIPPERINESS, WATER } from '../../world/blocks';
 import type { World } from '../../world/World';
 import type { Mob, SavedMob } from './Mob';
 
@@ -20,6 +20,12 @@ export interface CraftState {
   bumpWait: number;
   /** The last player's hand on it was in creative mode: nothing is left of it. */
   gone: boolean;
+  /** Rowed ones: which oars move (1 left, 2 right), whether nothing held it a tick ago, and for how long it has been out of hand under water. */
+  oars: number;
+  aloft: boolean;
+  sunk: number;
+  /** Ticks over a bubble column, and which way that goes. */
+  bubbles: number;
 }
 
 /** What a craft needs of the world it is in. */
@@ -32,7 +38,7 @@ export interface CraftEnv {
 
 export const newCraft = (type: CraftType): CraftState => ({
   hull: 0, hold: CRAFTS[type].hold ? { items: Array.from({ length: CRAFTS[type].hold }, () => null), version: 0, removed: false } : null,
-  spin: 0, afloat: false, under: false, bumpWait: 0, gone: false,
+  spin: 0, afloat: false, under: false, bumpWait: 0, gone: false, oars: 0, aloft: false, sunk: 0, bubbles: 0,
 });
 
 export type SavedCraft = { hull?: number; hold?: (ItemStack | null)[] };
@@ -119,6 +125,89 @@ function clearWay(m: Mob, env: CraftEnv, d: CraftDef, pace: number): void {
 
 const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
+/** Everything in the layer of cells from `y0` to `y1` under a boat's box. */
+function* under(w: World, m: Mob, h: number, y0: number, y1: number): Generator<{ id: number; x: number; y: number; z: number }> {
+  for (let y = Math.floor(y0); y < Math.ceil(y1); y++) for (let z = Math.floor(m.z - h); z < Math.ceil(m.z + h); z++) for (let x = Math.floor(m.x - h); x < Math.ceil(m.x + h); x++) yield { id: w.getBlockOr(x, y, z, AIR), x, y, z };
+}
+
+/**
+ * One tick of a boat that is rowed (vanilla AbstractBoat.tick, floatBoat and
+ * controlBoat): on water it keeps nine tenths of its way, on land what the
+ * ground leaves it, which on ice is nearly all. An oar on one side turns it.
+ */
+function row(m: Mob, env: CraftEnv, d: CraftDef): void {
+  const w = env.world, c = m.craft!, h = d.beam / 2;
+  const surface = (b: { id: number; x: number; y: number; z: number }) => (FLUID_KIND[b.id] === FLUID_WATER ? b.y + (FLUID_KIND[w.getBlockOr(b.x, b.y + 1, b.z, AIR)] === FLUID_WATER ? 1 : fluidSurface(b.id)) : -Infinity);
+  let lie: 'under' | 'flowing' | 'water' | 'land' | 'air' = 'air', level = -Infinity, slip = 0;
+  const top = m.y + d.height;
+  for (const b of under(w, m, h, top, top + 0.001)) if (top + 0.001 < surface(b)) { if (FLUID_LEVEL[b.id] !== 0) { lie = 'flowing'; break; } lie = 'under'; }
+  if (lie === 'air') { for (const b of under(w, m, h, m.y, m.y + 0.001)) level = Math.max(level, surface(b)); if (m.y < level) lie = 'water'; }
+  if (lie === 'air') {
+    // vanilla getGroundFriction: what it lies on, all of it taken together.
+    let n = 0;
+    for (const b of under(w, m, h, m.y - 0.001, m.y)) {
+      const o = b.id * 6;
+      if (b.id === LILY_PAD || Number.isNaN(COLLISION[o]) || b.y + COLLISION[o + 4] < m.y - 0.001 || b.y + COLLISION[o + 1] > m.y) continue;
+      slip += SLIPPERINESS[b.id]; n++;
+    }
+    if (n) { slip /= n; lie = 'land'; }
+  }
+  c.afloat = m.inWater = lie === 'water' || lie === 'under' || lie === 'flowing';
+  c.under = m.underWater = lie === 'under' || lie === 'flowing';
+  c.sunk = c.under ? c.sunk + 1 : 0;
+  const r = m.riders.length ? m.rideInput : null;
+  let keeps = 0.05;
+  if (c.aloft && lie !== 'air' && lie !== 'land') {
+    // It came down on the water: it lies on top of it at once.
+    let on = -Infinity;
+    for (const b of under(w, m, h, m.y, top)) on = Math.max(on, surface(b));
+    const y = on - d.height + 0.101;
+    if (on > -Infinity && y > m.y && hullFits(w, d, m.x, y, m.z, m.yaw)) m.y = y;
+    m.vy = 0; keeps = 1;
+  } else {
+    const lift = lie === 'water' ? (level - m.y) / d.height : lie === 'under' ? 0.01 : 0;
+    keeps = lie === 'under' ? 0.45 : lie === 'land' ? slip : 0.9;
+    m.vx *= keeps; m.vz *= keeps; c.spin *= keeps;
+    m.vy += lie === 'flowing' ? -0.0007 : -0.04;
+    if (lift > 0) m.vy = (m.vy + lift * (0.04 / 0.65)) * 0.75;
+  }
+  c.aloft = lie === 'air';
+  let oars = 0;
+  if (r) {
+    const helm = r.strafe, ahead = r.forward, left = helm > 0.2, right = helm < -0.2, up = ahead > 0.2, down = ahead < -0.2;
+    c.spin += helm * Math.PI / 180;
+    let push = left !== right && !up && !down ? 0.005 : 0;
+    if (up) push += 0.04 * ahead;
+    if (down) push += 0.005 * ahead;
+    m.yaw = wrap(m.yaw + c.spin);
+    m.vx -= Math.sin(m.yaw) * push; m.vz -= Math.cos(m.yaw) * push;
+    oars = ((right && !left) || up ? 1 : 0) | ((left && !right) || up ? 2 : 0);
+  } else m.yaw = wrap(m.yaw + c.spin);
+  if (Math.abs(c.spin) < 1e-4) c.spin = 0;
+  if (oars !== c.oars) { c.oars = oars; m.extraVersion++; }
+  m.headYaw = m.yaw;
+  m.pitch = 0;
+  clearWay(m, env, d, 0);
+  const b: MovingBody = { x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, onGround: false, horizontalCollision: false };
+  moveBox(b, h, d.height, w, m.vx, m.vy, m.vz, false);
+  m.x = b.x; m.y = b.y; m.z = b.z; m.vx = b.vx; m.vy = b.vy; m.vz = b.vz;
+  if (Math.abs(m.vx) < 1e-5) m.vx = 0;
+  if (Math.abs(m.vz) < 1e-5) m.vz = 0;
+  m.onGround = b.onGround; m.horizontalCollision = b.horizontalCollision;
+}
+
+/** What bubbles under a boat do to it (vanilla onAboveBubbleColumn and tickBubbleColumn): after three seconds it goes down and throws all out, or up. */
+export function bubbled(m: Mob, w: World): boolean {
+  const c = m.craft!;
+  if (!CRAFTS[m.type as CraftType].rows || !c.afloat) { c.bubbles = 0; return false; }
+  const x = Math.floor(m.x), z = Math.floor(m.z), at = [0.1, -0.6].map((dy) => w.getBlockOr(x, Math.floor(m.y + dy), z, AIR)), down = at.includes(BUBBLES_DOWN);
+  if (!down && !at.includes(BUBBLES_UP)) { c.bubbles = Math.max(0, c.bubbles - 1); return false; }
+  if (++c.bubbles < 60) return false;
+  c.bubbles = 0;
+  if (down) m.vy -= 0.7; else m.vy = m.riders.length ? 2.7 : 0.6;
+  return down;
+}
+
 /** One tick of a craft: water under it, engine, helm, and what is in the way. */
 export function tickCraft(m: Mob, env: CraftEnv): void {
   const w = env.world, d = CRAFTS[m.type as CraftType], c = m.craft!;
@@ -126,6 +215,7 @@ export function tickCraft(m: Mob, env: CraftEnv): void {
   if (c.bumpWait > 0) c.bumpWait--;
   m.fire = 0; m.fallDistance = 0;
   m.inLava = isInLava(w, m, d.beam / 2);
+  if (d.rows) { row(m, env, d); return; }
   // How high the water stands, bow to stern.
   let level = 0, wet = 0;
   const spots = hullSpots(d);

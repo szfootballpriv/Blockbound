@@ -12,7 +12,7 @@ import { END_ITEMS } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { POTIONS, POTION_IDS, arrowItem, arrowName, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
-import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
+import { BOAT_TYPES, CRAFT_TYPES, type CraftType } from '../mobs/crafts';
 import { EGG_TYPES, HORSE_ARMOR_MATERIALS, MOBS, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
@@ -538,7 +538,7 @@ for (const kind of [...WOOD_KINDS, ...NETHER_WOODS, 'bamboo']) ITEMS.get(`blockb
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
 // The three watercraft of Stage 8.6.
 for (const t of CART_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
-for (const t of CRAFT_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
+for (const t of [...CRAFT_TYPES, ...BOAT_TYPES]) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
 for (const t of EGG_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
@@ -547,6 +547,7 @@ const FUELS: [string, number][] = [
   ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:chiseled_bookshelf', 300], ['blockbound:scaffolding', 50], ['blockbound:straw_bed', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
+for (const t of BOAT_TYPES) ITEMS.get(`blockbound:${t}`)!.fuel = 1200;
 for (const kind of [...WOOD_KINDS, 'bamboo']) { ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200; ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300; }
 const WOOD_FUEL: [string, number][] = [['_hanging_sign', 800], ['_sign', 200], ['_slab', 150], ['_button', 100], ['_log', 300], ['_wood', 300], ['_planks', 300], ['_stairs', 300], ['_fence_gate', 300], ['_trapdoor', 300], ['_pressure_plate', 300], ['_shelf', 300]];
 for (const item of ITEMS.values()) {

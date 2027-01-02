@@ -871,7 +871,8 @@ export class Mob implements MovingBody {
     const v = this.vehicle;
     if (!v) return;
     if ((v.def.mount?.seats ?? 1) > 1) {
-      const s = v.seatAt(Math.max(0, v.passengers.indexOf(this)));
+      // (Players sit in front of whatever else is aboard.)
+      const s = v.seatAt(v.riders.length + Math.max(0, v.passengers.indexOf(this)));
       this.x = s.x; this.y = s.y + this.def.ridingOffset * (this.baby ? 0.5 : 1); this.z = s.z;
       this.vx = v.vx; this.vy = v.vy; this.vz = v.vz; this.onGround = v.onGround; this.fallDistance = 0;
       return;
@@ -893,7 +894,7 @@ export class Mob implements MovingBody {
    * AbstractHorse.positionRider): slid back and up a little as it rears.
    */
   seatAt(seat: number): { x: number; y: number; z: number } {
-    const o = seatOffset(this.type, seat, this.rear, this.kneel);
+    const o = seatOffset(this.type, seat, this.rear, this.kneel, this.riders.length + this.passengers.length);
     const s = o.side ?? 0;
     return { x: this.x + Math.sin(this.yaw) * o.back + Math.cos(this.yaw) * s, y: this.y + o.up, z: this.z + Math.cos(this.yaw) * o.back - Math.sin(this.yaw) * s };
   }
@@ -937,6 +938,7 @@ export class Mob implements MovingBody {
     if (crack > 0) { e.armorCrack = crack; any = true; }
     if (this.riders.length) { e.riders = [...this.riders]; any = true; }
     if (this.steed?.saddle) { e.saddle = true; any = true; }
+    if (this.craft?.oars) { e.oars = this.craft.oars; any = true; }
     if (this.cart && (this.cart.fuel > 0 || this.cart.fuse >= 0)) { e.lit = Math.max(0, this.cart.fuse); any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
     if (this.puff) { e.puff = this.puff; any = true; }

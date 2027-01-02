@@ -44,8 +44,8 @@ import { sealModel } from './wild/seal';
 import { CROCODILE, SHARK } from './wild/swimmers';
 import { CART_MODEL } from './cart';
 import { CRAFT_MODELS, CRAFT_WELLS } from './craft/models';
-import { newSway, poseCraft, tickSway, type Sway } from './craft/pose';
-import { CRAFTS, craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
+import { newSway, poseCraft, tickOars, tickSway, type Sway } from './craft/pose';
+import { BOAT_TYPES, CRAFTS, craftOf, hullSpots, type BoatType, type CraftType } from '../../mobs/crafts';
 import { cartOf, type CartDef } from '../../mobs/carts';
 import { alongTrack, onTrack } from '../../world/rails';
 import { STRIKE_TICKS, beginSpecial, rollOf, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
@@ -88,6 +88,7 @@ const DEG = Math.PI / 180;
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
   ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, 0.8])) as Record<BoatType, number>),
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
   lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4, snow_leopard: 0.65, elephant_seal: 1.25,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
@@ -404,6 +405,7 @@ interface TypeAssets {
 
 const MODELS: Record<MobType, ModelDef> = {
   ender_dragon: ENDER_DRAGON, end_crystal: END_CRYSTAL, shulker: SHULKER, shulker_bullet: SHULKER_BULLET,
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, CRAFT_MODELS[t].model])) as Record<BoatType, ModelDef>),
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
   minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL,
   lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO, snow_leopard: SNOW_LEOPARD, elephant_seal: sealModel('cow'),
@@ -832,15 +834,20 @@ export class MobRenderer {
 
   /** The mob the local player rides; while they steer it, it faces where they look at once. */
   mount: { id: number; steer: boolean; yaw: number; pitch: number } | null = null;
+  /** Which oars of the boat they sit in they pull just now, as MobExtra.oars. */
+  pull: number | null = null;
 
   /** Where the seat of a mount is at tick fraction `a` (1 = now), as the server works it out (Mob.seatAt); null when it is not here. */
   seatOf(id: number, seat: number, a = 1): { x: number; y: number; z: number } | null {
     const r = this.mobs.get(id);
     if (!r) return null;
     if (r.cart) { const c = this.lay(r, a); return { x: c.x, y: c.y + MOBS[r.type].seatHeight, z: c.z }; }
-    const o = seatOffset(r.type, seat, r.oCrouch + (r.crouch - r.oCrouch) * a, r.oSit + (r.sit - r.oSit) * a), yaw = lerpAngle(r.pyaw, r.yaw, a);
+    const o = seatOffset(r.type, seat, r.oCrouch + (r.crouch - r.oCrouch) * a, r.oSit + (r.sit - r.oSit) * a, craftOf(r.type)?.rows ? (r.extra?.riders?.length ?? 0) + this.crewOf(id) : 1), yaw = lerpAngle(r.pyaw, r.yaw, a);
     return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * o.back + Math.cos(yaw) * (o.side ?? 0), y: r.py + (r.y - r.py) * a + o.up, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * o.back - Math.sin(yaw) * (o.side ?? 0) };
   }
+
+  /** How many mobs sit in a boat. */
+  crewOf(id: number): number { let n = 0; for (const r of this.mobs.values()) if (r.extra?.vehicle === id) n++; return n; }
 
   /** Which way a mob lies at tick fraction `a`. */
   layOf(id: number, a: number): number | null { const r = this.mobs.get(id); return r ? lerpAngle(r.pyaw, r.yaw, a) : null; }
@@ -885,12 +892,14 @@ export class MobRenderer {
     if (r.type === 'sulfur_cube') { this.wear(r, 1, 'sulfur:jelly', () => SULFUR_JELLY, true); if (r.extra?.lit === undefined) r.fuse = -1; else if (r.fuse < 0) r.fuse = r.extra.lit; this.syncOff(r); return; }
     if (r.sway) {
       const type = r.type as CraftType;
-      this.wear(r, 1, `${type}:glass`, () => CRAFT_MODELS[type].glass, true);
-      // Seen through from both sides of what is behind it: the water, and whoever sits within.
-      const glass = r.armor[1]!;
-      (glass.material as THREE.Material).depthWrite = false;
-      glass.renderOrder = 2;
-      if (!r.off) { r.off = this.well(type); r.mesh.add(r.off); }
+      if (CRAFT_MODELS[type].glass) {
+        this.wear(r, 1, `${type}:glass`, () => CRAFT_MODELS[type].glass!, true);
+        // Seen through from both sides of what is behind it: the water, and whoever sits within.
+        const glass = r.armor[1]!;
+        (glass.material as THREE.Material).depthWrite = false;
+        glass.renderOrder = 2;
+      }
+      if (!r.off && CRAFT_WELLS[type].length) { r.off = this.well(type); r.mesh.add(r.off); }
       return;
     }
     if (r.cart) {
@@ -1433,17 +1442,20 @@ export class MobRenderer {
   private sail(r: Replica, dx: number, dy: number, dz: number, turned: number): void {
     const d = CRAFTS[r.type as CraftType], ahead = -dx * Math.sin(r.yaw) - dz * Math.cos(r.yaw);
     const wet = (y: number) => FLUID_KIND[this.world.getBlockOr(Math.floor(r.x), Math.floor(y), Math.floor(r.z), AIR)] === FLUID_WATER;
+    if (d.rows) { tickOars(r.sway!, r.id === this.mount?.id && this.pull !== null ? this.pull : r.extra?.oars ?? 0, (side) => this.onOar?.(r, side)); r.wet = wet(r.y + 0.05); r.under = false; return; }
     const was = r.under;
     r.wet = wet(r.y + 0.05); r.under = r.wet && wet(r.y + d.height + 0.1);
     tickSway(r.sway!, d, { ahead, spin: turned, rise: dy, wet: r.wet, crewed: !!r.extra?.riders?.length });
     this.onSail?.(r, { ahead, rise: dy, spin: turned, dived: r.under && !was && r.age > 2 });
   }
+  /** An oar of a boat comes down: 0 the left one, 1 the right. */
+  onOar: ((r: Readonly<Replica>, side: 0 | 1) => void) | null = null;
   onSail: ((r: Readonly<Replica>, at: { ahead: number; rise: number; spin: number; dived: boolean }) => void) | null = null;
 
   onGone: ((id: number) => void) | null = null;
 
   /** Boats of any kind with someone aboard. */
-  *crewed(): Generator<Readonly<Replica>> { for (const r of this.mobs.values()) if (r.sway && r.extra?.riders?.length) yield r; }
+  *crewed(): Generator<Readonly<Replica>> { for (const r of this.mobs.values()) if (r.sway && !craftOf(r.type)!.rows && r.extra?.riders?.length) yield r; }
 
   /** The carts that roll, for the ear. */
   *rolling(): Generator<Readonly<Replica>> { for (const r of this.mobs.values()) if (r.cart) yield r; }

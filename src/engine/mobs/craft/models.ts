@@ -1,4 +1,5 @@
-import type { CraftType } from '../../../mobs/crafts';
+import { BOAT_TYPES, boatOf, type BoatType, type BoatWood, type CraftType } from '../../../mobs/crafts';
+import { WOOD_TONES } from '../../craftTiles';
 import { hash3, mix, mul, noise3, shade } from '../animals';
 import { GLOW, type CubeDef, type Face, type ModelDef, type PartDef, type RGB, type RGBA } from '../model';
 import { rgb } from '../wild/rig';
@@ -198,12 +199,57 @@ const SUB_GLASS = assemble([{ name: 'body', pivot: [0, 15, 0], boxes: [
 
 /** The opening of each hull, as rectangles [x0, z0, x1, z1, height] in pixels: below them there is no sea (MobRenderer.well). */
 export const CRAFT_WELLS: Record<CraftType, [number, number, number, number, number][]> = {
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, boatOf(t)!.raft ? [] : [[-8, -14, 8, 14, 9]]])) as unknown as Record<BoatType, [number, number, number, number, number][]>),
   motor_boat: [[-9.2, -10, 9.2, 20.5, 9.6]],
   expedition_boat: [[-15.2, -22, 15.2, 33.4, 15.6]],
   submarine: [[-11.4, -21.6, 11.4, 18.4, 16]],
 };
 
-export const CRAFT_MODELS: Record<CraftType, { model: ModelDef; glass: ModelDef }> = {
+// --- Java's boats and rafts ------------------------------------------------------------------------
+
+/** What a boat is made of: boards of its wood along it, a chest like any other. */
+function timber(wood: BoatWood, what: 'hull' | 'oar' | 'chest' | 'lock', face: Face, u: number, v: number, w: number, h: number, p: [number, number, number]): RGB {
+  const { plank, heart } = WOOD_TONES[wood], fine = hash3(Math.round(p[0] * 2) + 90, Math.round(p[1] * 2) + 90, Math.round(p[2] * 2) + 90, 91);
+  const edge = Math.min(u, v, w - 1 - u, h - 1 - v);
+  if (what === 'lock') return shade(mix(rgb(0xb9bec2), rgb(0xe8ecee), v < h / 2 ? 0.8 : 0.2), face, u, v, w, h, 0.05);
+  if (what === 'chest') {
+    const rim = edge === 0 || (face === 'top' ? edge <= 1 : false);
+    return mul(shade(rim ? rgb(0x5f4220) : mix(rgb(0xa6762f), rgb(0xb98a3e), hash3(Math.floor(p[1] / 2) + 40, 0, 0, 92)), face, u, v, w, h, 0.06), 0.95 + fine * 0.1);
+  }
+  if (what === 'oar') return mul(shade(mix(plank, heart[2], 0.35), face, u, v, w, h, 0.1), 0.93 + fine * 0.14);
+  const along = face === 'front' || face === 'back' ? p[0] + 64 : p[2] + 64, across = face === 'top' || face === 'bottom' ? p[0] + 64 : p[1] + 64;
+  if (wood === 'bamboo') {
+    // Canes lashed side by side, with a knot now and then.
+    const cane = Math.floor(along / 4), at = ((along % 4) + 4) % 4, knot = Math.abs((((across + cane * 5) % 11) + 11) % 11) < 1;
+    const c = knot ? heart[0] : mix(plank, heart[2], at > 1 && at < 2.6 ? 0.9 : 0.25);
+    return mul(shade(at < 0.9 ? mul(c, 0.72) : c, face, u, v, w, h, 0.05), 0.95 + fine * 0.1);
+  }
+  const board = Math.floor(across / 3), seam = ((across % 3) + 3) % 3 < 1, joint = Math.abs((((along + board * 7) % 15) + 15) % 15) < 1;
+  let c = mix(plank, heart[2], hash3(board, Math.floor((along + board * 7) / 15), 3, 93) * 0.35);
+  if (seam && edge !== 0) c = mul(c, 0.74); else if (joint) c = mul(c, 0.8);
+  if (face === 'top' && edge === 0) c = mix(c, heart[2], 0.5);
+  return mul(shade(c, face, u, v, w, h, 0.08), 0.94 + fine * 0.12);
+}
+
+/** vanilla BoatModel, RaftModel and their chests: the bow towards -Z. */
+function woodenBoat(type: BoatType): ModelDef {
+  const { wood, chest, raft } = boatOf(type)!, up = raft ? 5.1 : 0;
+  const hull: CubeDef[] = raft
+    ? [{ from: [-10, 4.1, -14], size: [20, 4, 28] }, { from: [-8, 0.1, -14], size: [16, 4, 28] }]
+    : [{ from: [-8, 0, -14], size: [16, 3, 28] }, { from: [-10, 3, -14], size: [2, 6, 28] }, { from: [8, 3, -14], size: [2, 6, 28] }, { from: [-8, 3, -16], size: [16, 6, 2] }, { from: [-9, 3, 14], size: [18, 6, 2] }];
+  if (chest) hull.push({ from: [-6, 3 + up, 2], size: [12, 8, 12] }, { from: [-6, 11 + up, 2], size: [12, 4, 12] }, { from: [-1, 9 + up, 1], size: [2, 4, 1] });
+  const y = raft ? 10 : 11, n = hull.length, oar = (side: 1 | -1): PartDef => ({
+    name: side < 0 ? 'left' : 'right', parent: 'body', pivot: [side * 9, y, -3], order: 'YZX' as const,
+    cubes: [{ from: [side < 0 ? 9 * -1 - 13 : 9 - 5, y - 2, -4], size: [18, 2, 2] }, { from: [side < 0 ? -9 - 15 : 9 + 8, y - 3, -3.5], size: [7, 6, 1] }],
+  });
+  return {
+    parts: [{ name: 'body', pivot: [0, 6, 0], cubes: hull }, oar(-1), oar(1)],
+    paint: (part, cube, face, u, v, w, h, p) => timber(wood, part !== 'body' ? 'oar' : chest && cube >= n - 3 ? cube === n - 1 ? 'lock' : 'chest' : 'hull', face, u, v, w, h, p),
+  };
+}
+
+export const CRAFT_MODELS: Record<CraftType, { model: ModelDef; glass: ModelDef | null }> = {
+  ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, { model: woodenBoat(t), glass: null }])) as Record<BoatType, { model: ModelDef; glass: null }>),
   motor_boat: { model: MOTOR_BOAT, glass: MOTOR_GLASS },
   expedition_boat: { model: EXPEDITION_BOAT, glass: EXPEDITION_GLASS },
   submarine: { model: SUBMARINE, glass: SUB_GLASS },

@@ -1275,7 +1275,7 @@ export class GameServer {
   /** Climb on (vanilla doPlayerRide): the rider ends up looking the way the mount faces. */
   getOn(p: ServerPlayer, m: Mob): boolean {
     const seats = m.def.mount?.seats ?? 0;
-    if (!m.alive || m.passengers.length || m.riders.length >= seats || p.riding !== null || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return false;
+    if (!m.alive || (m.passengers.length && !m.def.craft?.rows) || m.riders.length + m.passengers.length >= seats || (m.craft?.under && m.def.craft!.rows) || p.riding !== null || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return false;
     this.closeMenu(p, false);
     if (p.using) this.stopUsing(p, false);
     p.breaking = null;
@@ -1365,7 +1365,7 @@ export class GameServer {
     if (m?.lifeless) {
       const hold = m.hold;
       if (!hold || !m.alive) return false;
-      this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, m.customName ?? (m.craft ? 'Cargo Hold' : m.def.displayName)));
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, m.customName ?? (m.craft && !m.def.craft!.rows ? 'Cargo Hold' : m.def.displayName)));
       return true;
     }
     if (!m || !m.steed || m.type === 'strider' || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
@@ -2976,7 +2976,7 @@ export class GameServer {
       this.markInv(p);
     };
     // A boat: sneaking, look into its hold; otherwise sit down in it.
-    if (m.craft) return p.sneaking ? this.openMount(p, m) : this.getOn(p, m);
+    if (m.craft) return p.sneaking ? this.openMount(p, m) : this.getOn(p, m) || (!!m.def.craft!.rows && p.riding !== m.id && this.openMount(p, m));
     if (m.cart) {
       if (m.hold) return this.openMount(p, m);
       if (m.cart.cell) return this.commandBlocks.showCart(p, m);
@@ -4448,8 +4448,9 @@ export class GameServer {
   private launch(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
     const type = getItem(stack.item)!.craft!, d = CRAFTS[type], w = this.world, cp = Math.cos(pitch);
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
-    const hit = raycast(w, ex, ey, ez, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 1, true);
+    const hit = raycast(w, ex, ey, ez, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + (d.rows ? 0.5 : 1), true);
     if (!hit || this.rules || p.riding !== null) return false;
+    if (d.rows) return this.launchBoat(p, stack, yaw, hit);
     const x = hit.x + hit.at[0] + hit.nx * d.beam / 2, z = hit.z + hit.at[2] + hit.nz * d.beam / 2;
     if (!w.isLoadedAt(x, z)) return false;
     const level = waterLevel(w, x, hit.y, z), top = hit.y + hit.at[1] + 1e-3;
@@ -4468,6 +4469,19 @@ export class GameServer {
     }
     p.send({ t: 'message', text: `There is no room for the ${getItem(stack.item)!.displayName} here` });
     return false;
+  }
+
+  /** A boat to be rowed: right where they look, a little way into the water (vanilla BoatItem.use). */
+  private launchBoat(p: ServerPlayer, stack: ItemStack, yaw: number, hit: NonNullable<ReturnType<typeof raycast>>): boolean {
+    const type = getItem(stack.item)!.craft!, d = CRAFTS[type], w = this.world, x = hit.x + hit.at[0], z = hit.z + hit.at[2];
+    const y = hit.y + hit.at[1] - (B.FLUID_KIND[w.getBlock(hit.x, hit.y, hit.z)] === B.FLUID_WATER ? 0.12 : 0), h = d.beam / 2;
+    if (!w.isLoadedAt(x, z) || !hullFits(w, d, x, y + 1e-3, z, yaw)) return false;
+    if ([...this.mobs.touching(x - h, y, z - h, x + h, y + d.height, z + h)].some((m) => m.craft)) return false;
+    const m = this.mobs.spawn(type, x, y + 1e-3, z, yaw);
+    if (stack.name) m.customName = stack.name;
+    this.sound('entity.vehicle.place', x, y, z);
+    if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+    return true;
   }
 
   /** Set a minecart on the rail one looks at (vanilla MinecartItem.useOn). */

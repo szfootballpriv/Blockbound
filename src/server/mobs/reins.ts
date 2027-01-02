@@ -86,7 +86,7 @@ export function rideState(m: Mob): number[] {
   return [
     FLAGS.reduce((b, f, i) => b | (m[f] ? 1 << i : 0), 0), ...FIELDS.map((f) => fine(m[f])),
     // (Its own speed with what speeds it up or slows it; a strider goes by its own alone.)
-    ...(m.craft ? [fine(m.craft.spin), m.craft.bumpWait] : m.steed ? [fine(m.type === 'strider' ? m.steed.speed : m.moveSpeed / (m.cold ? 0.66 : 1)), fine(m.steed.jump)] : [0, 0]),
+    ...(m.craft ? [fine(m.craft.spin), m.craft.bumpWait + (m.craft.aloft ? 1000 : 0)] : m.steed ? [fine(m.type === 'strider' ? m.steed.speed : m.moveSpeed / (m.cold ? 0.66 : 1)), fine(m.steed.jump)] : [0, 0]),
   ];
 }
 
@@ -95,7 +95,7 @@ export function setRideState(m: Mob, s: number[]): void {
   FIELDS.forEach((f, i) => { m[f] = s[i + 1]; });
   m.headYaw = m.yaw;
   const [a, b] = s.slice(FIELDS.length + 1);
-  if (m.craft) { m.craft.spin = a; m.craft.bumpWait = b; } else if (m.steed) { m.steed.speed = a; m.steed.jump = b; }
+  if (m.craft) { m.craft.spin = a; m.craft.bumpWait = b % 1000; m.craft.aloft = b >= 1000; } else if (m.steed) { m.steed.speed = a; m.steed.jump = b; }
 }
 export const RIDE_NUMBERS = FIELDS.length + 3;
 export const isCraft = (type: string): type is CraftType => type in CRAFTS;

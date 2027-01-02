@@ -12,6 +12,8 @@ type Seat = { id: number; seat: number } | null;
 export interface BoardingHost {
   world(): World;
   mob(id: number): ShownMob | null;
+  /** How many mobs sit in it. */
+  crew(id: number): number;
   /** Where the player is, what they hold, and whether they could sit down at all now. */
   player(): Spot & { sneaking: boolean };
   held(): string | null;
@@ -51,7 +53,7 @@ export class Boarding {
     const h = this.host, m = this.seat ? null : h.mob(id), me = h.player();
     if (!m || !h.able() || (m.x - me.x) ** 2 + (m.y - me.y) ** 2 + (m.z - me.z) ** 2 > REACH2) return false;
     const { type, extra } = m, seats = MOBS[type].mount?.seats ?? 0, riders = extra?.riders ?? [], held = h.held();
-    if (!seats || m.baby || riders.length >= seats || me.sneaking) return false;
+    if (!seats || m.baby || riders.length + (MOBS[type].craft?.rows ? h.crew(id) : 0) >= seats || me.sneaking) return false;
     if (held && (NOT_RIDING.test(held) || MOBS[type].food.includes(held))) return false;
     if (!MOBS[type].craft && type !== 'minecart') {
       // One's own saddle is a seat; an empty hand gets on any that will have it.
