@@ -8,7 +8,7 @@ const RESULT: Partial<Record<MenuSnapshot['kind'], [slot: number, sound: SoundNa
   inventory: [0, 'ui.craft'], crafting: [0, 'ui.craft'], stonecutter: [1, 'ui.stonecutter.take_result'], grindstone: [2, null], anvil: [2, null], merchant: [2, null], smithing: [3, null], loom: [3, null], furnace: [2, 'ui.item.pick'],
 };
 /** The menus whose block is heard opening and closing by itself. */
-const LIDS = /^(Large )?Chest$|^Barrel$/;
+const LIDS = /^(Large )?Chest$|^Barrel$|^Ender Chest$/;
 type Phase = 'countdown' | 'fight' | 'over' | 'done';
 
 const count = (s: InventorySnapshot | null): number => (s ? s.slots.reduce((n, i) => n + (i?.count ?? 0), 0) + (s.offhand?.count ?? 0) + (s.armor ?? []).reduce((n, i) => n + (i?.count ?? 0), 0) : 0);

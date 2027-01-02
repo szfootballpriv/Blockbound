@@ -567,7 +567,7 @@ export class RemoteLink implements FrameSink {
     const clicked = world.getBlock(m.x, m.y, m.z), d = getBlock(clicked);
     // A click on these may do something else than build.
     if (itemWorks(clicked, stack.item) || (!p.sneaking && blockAnswers(clicked, stack.item, m.face))) { this.shadow?.run(m, this.counted); return; }
-    if (!p.sneaking && (d.menu || d.bedPart || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0 || B.ANCHOR_CHARGE[clicked] >= 0)) { this.shadow?.run(m, this.counted); return; }
+    if (!p.sneaking && (d.menu || d.bedPart || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0 || B.IS_CAULDRON[clicked] || B.ANCHOR_CHARGE[clicked] >= 0)) { this.shadow?.run(m, this.counted); return; }
     const pl = planPlacement(world, p, item.block, m.x, m.y, m.z, m.face, () => true, undefined, m.height);
     if (!pl || typeof pl === 'string') return;
     if ('door' in pl || B.EGG_STATE[pl.def.id]) { this.shadow?.run(m, this.counted); return; }

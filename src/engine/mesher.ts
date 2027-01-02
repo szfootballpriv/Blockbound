@@ -7,7 +7,8 @@ import {
   RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, RT_CHORUS, RT_STARS, RT_WET_MODEL, CHORUS_FLOWERS, CHORUS_PLANT, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
-import { CINNABAR, PACKED_ICE, SULFUR } from '../world/blocks';
+import { CINNABAR, IS_BARREL, PACKED_ICE, SULFUR, stOf } from '../world/blocks';
+import { turnPoint } from '../world/models';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape, chorusBoxes, chorusMask } from '../world/shapes';
 import type { CrossedPlanes } from '../world/buildingBlocks';
 import { BIRCH_FOLIAGE, ICE_CAVES, SPRUCE_FOLIAGE, SULFUR_CAVES, biomeById } from '../world/biomes';
@@ -60,6 +61,9 @@ export interface MeshInput {
   around?: Uint16Array;
   /** Draw the head of a piston with the short arm it has while it is still near its piston. */
   shortArm?: boolean;
+  /** Chests, barrels and shulker boxes that stand open here (pad indices): drawn without their lids, or, with `lid`, those alone. */
+  opened?: readonly number[];
+  lid?: boolean;
 }
 
 export interface MeshData {
@@ -291,7 +295,7 @@ export function meshSection(input: MeshInput): MeshResult {
   const ob = opaqueBuilder, wb = waterBuilder;
   ob.reset(); wb.reset();
   caveWater = -1;
-  const { blocks, light, biomes, fancyLeaves, smoothLighting, around: near = blocks } = input;
+  const { blocks, light, biomes, fancyLeaves, smoothLighting, around: near = blocks } = input, opened = input.opened?.length ? input.opened : null;
 
   for (let y = 0; y < SECTION_SIZE; y++) {
     for (let z = 0; z < SECTION_SIZE; z++) {
@@ -300,6 +304,8 @@ export function meshSection(input: MeshInput): MeshResult {
         const id = blocks[i];
         const rt = RENDER_TYPE[id];
         if (rt === RT_NONE) continue;
+        const ajar = opened !== null && opened.includes(i);
+        if (ajar && !IS_BARREL[id]) { emitOpened(ob, id, x, y, z, i, input); continue; }
         switch (rt) {
           case RT_CROSS: ob.reserve(4); emitCross(ob, id, x, y, z, i, input); continue;
           case RT_LIQUID: emitLiquid(FLUID_KIND[id] === FLUID_LAVA ? ob : wb, id, x, y, z, i, input); continue;
@@ -343,7 +349,7 @@ export function meshSection(input: MeshInput): MeshResult {
           const fi = i + FRONT_OFFSET[f];
           const n = blocks[fi];
           if (!shouldDrawFace(id, n, fancyLeaves)) continue;
-          const layer = FACE_TILES[id * 6 + f], anim = LAYER_ANIM[layer];
+          const layer = ajar && FACE_TILES[id * 6 + f] === BARREL_TOP ? BARREL_OPEN : FACE_TILES[id * 6 + f], anim = LAYER_ANIM[layer];
           const ao = AO_OFFSETS[f];
           const fs = FACE_SHADE[f];
           for (let c = 0; c < 4; c++) {
@@ -985,6 +991,55 @@ function emitChest(b: Builder, id: number, x: number, y: number, z: number, i: n
   if (type !== 'right') face(1, lk, lock, (_px, py, pz) => [6 + pz, py]);
   face(2, lk, lock, (px, _py, pz) => [at(px), 11 - pz]);
   face(3, lk, lock, (px, _py, pz) => [at(px), 7 + pz]);
+}
+
+const BARREL_TOP = tileIndex('barrel_top'), BARREL_OPEN = tileIndex('barrel_top_open');
+const ENDER_TILES = { side: tileIndex('ender_chest_side'), half: tileIndex('ender_chest_side'), top: tileIndex('ender_chest_top'), topHalf: tileIndex('ender_chest_top'), lock: tileIndex('ender_chest_lock'), trapped: tileIndex('ender_chest_lock') };
+const INSIDE = { chest: tileIndex('chest_inside'), copper: tileIndex('copper_chest_inside'), ender: tileIndex('ender_chest_inside') };
+const BOX_TURN: Record<string, readonly [number, number]> = { up: [0, 0], down: [2, 0], north: [1, 0], east: [1, 1], south: [1, 2], west: [1, 3] };
+
+/** One that stands open: its lower part, or its lid by itself as if it were shut (Lids turns it). */
+function emitOpened(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const [sky, blk] = cellLight(input.light, i), X = x * 16, Y = y * 16, Z = z * 16, lid = !!input.lid;
+  const quad = (f: number, box: number[], turn: (p: number[]) => number[], layer: number, uvFn: (px: number, py: number, pz: number) => [number, number]) => {
+    const p: number[] = [], uv: number[] = [];
+    for (const k of CORNERS[f]) { const px = k[0] ? box[3] : box[0], py = k[1] ? box[4] : box[1], pz = k[2] ? box[5] : box[2]; p.push(px, py, pz); uv.push(...uvFn(px, py, pz)); }
+    const n = turn([8 + NORMALS[f][0], 8 + NORMALS[f][1], 8 + NORMALS[f][2]]).map((v) => Math.round(v - 8));
+    modelQuad(b, X, Y, Z, turn(p), uv, layer, Math.round(FACE_SHADE[n[0] > 0 ? 0 : n[0] < 0 ? 1 : n[1] > 0 ? 2 : n[1] < 0 ? 3 : n[2] > 0 ? 4 : 5] * 255), sky, blk);
+  };
+  const box = stOf(id, 'shulker_box');
+  if (box) {
+    const [qx, qy] = BOX_TURN[box.facing], turn = (p: number[]): number[] => { const o: number[] = []; for (let c = 0; c < p.length; c += 3) o.push(...turnPoint([p[c], p[c + 1], p[c + 2]], qx, qy)); return o; };
+    const base = `${box.colour ? `${box.colour}_` : ''}shulker_box`, side = tileIndex(`${base}_side`), m = lid ? [0, 4, 0, 16, 16, 16] : [0, 0, 0, 16, 8, 16];
+    for (const f of [0, 1, 4, 5]) quad(f, m, turn, side, (px, py, pz) => [f === 0 ? 16 - pz : f === 1 ? pz : f === 4 ? px : 16 - px, py]);
+    quad(2, m, turn, lid ? tileIndex(`${base}_top`) : INSIDE.ender, (px, _py, pz) => [px, 16 - pz]);
+    quad(3, m, turn, lid ? INSIDE.ender : tileIndex(`${base}_bottom`), (px, _py, pz) => [px, pz]);
+    return;
+  }
+  const st = CHEST_STATE[id], facing = st?.facing ?? stOf(id, 'ender_chest')?.facing;
+  if (!facing) return;
+  const [fx, fz] = FACING_STEP[facing], turn = (p: number[]) => yaw(p, -fz, fx), type = st?.type ?? 'single';
+  const T = !st ? ENDER_TILES : st.age === undefined ? CHEST_TILES : COPPER_CHEST_TILES[st.age], within = !st ? INSIDE.ender : st.age === undefined ? INSIDE.chest : INSIDE.copper;
+  const m = [type === 'right' ? 0 : 1, lid ? 9 : 0, 1, type === 'left' ? 16 : 15, lid ? 14 : 9, 15], wide = type === 'single' ? T.side : T.half;
+  const right = (px: number) => (type === 'right' ? 16 - px : px);
+  quad(5, m, turn, wide, (px, py) => [type === 'single' ? 16 - px : right(px), py]);
+  quad(4, m, turn, wide, (px, py) => [right(px), py]);
+  if (type !== 'left') quad(0, m, turn, T.side, (_px, py, pz) => [16 - pz, py]);
+  if (type !== 'right') quad(1, m, turn, T.side, (_px, py, pz) => [pz, py]);
+  const top = type === 'single' ? T.top : T.topHalf;
+  // (A half's picture of the inside goes on to its partner: its open end is drawn past the edge.)
+  const inner = (px: number): number => (type === 'single' ? px : Math.min(13, right(px)));
+  quad(2, m, turn, lid ? top : within, (px, _py, pz) => [lid ? right(px) : inner(px), 16 - pz]);
+  quad(3, m, turn, lid ? within : top, (px, _py, pz) => [lid ? inner(px) : right(px), pz]);
+  if (!lid) return;
+  const lock = st?.trapped ? T.trapped : T.lock, lk = type === 'single' ? [7, 7, 0, 9, 11, 1] : type === 'left' ? [15, 7, 0, 16, 11, 1] : [0, 7, 0, 1, 11, 1];
+  const at = (px: number) => (type === 'left' ? px - 8 : type === 'right' ? px + 8 : px);
+  quad(5, lk, turn, lock, (px, py) => [16 - at(px), py]);
+  quad(4, lk, turn, lock, (px, py) => [at(px), py]);
+  if (type !== 'left') quad(0, lk, turn, lock, (_px, py, pz) => [10 - pz, py]);
+  if (type !== 'right') quad(1, lk, turn, lock, (_px, py, pz) => [6 + pz, py]);
+  quad(2, lk, turn, lock, (px, _py, pz) => [at(px), 11 - pz]);
+  quad(3, lk, turn, lock, (px, _py, pz) => [at(px), 7 + pz]);
 }
 
 // --- Redstone ----------------------------------------------------------------

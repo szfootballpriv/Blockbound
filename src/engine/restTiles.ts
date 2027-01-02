@@ -141,6 +141,15 @@ function metal(make: Make): void {
   });
   const r = new Random(0xc0bf);
   make('lightning_rod_on', (t) => each(t, (x, y) => scale(y < 4 && (x === 1 || x === 2) && (y === 1 || y === 2) ? WHITE : [226, 240, 252], grain(r, 0.03))));
+  make('copper_flame', (t) => {
+    clear(t);
+    for (let y = 1; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const v = (y + 0.5) / 16, w = 5.2 * Math.sin(Math.PI * Math.min(1, v * 1.05)) * (0.35 + 0.65 * v), d = Math.abs(x + 0.5 - 8);
+      if (d > w) continue;
+      const heat = (1 - d / (w + 0.01)) * 0.7 + v * 0.45;
+      t.set(x, y, heat > 0.85 ? [240, 255, 222] : heat > 0.6 ? [164, 244, 136] : heat > 0.4 ? [84, 206, 104] : [38, 140, 84]);
+    }
+  });
   make('copper_torch', (t) => {
     clear(t);
     for (let y = 0; y < 8; y++) { t.set(7, 8 + y, scale([134, 101, 56], y & 1 ? 0.92 : 1.02 - y * 0.015)); t.set(8, 8 + y, scale([101, 76, 42], y & 1 ? 0.92 : 1.02 - y * 0.015)); }
@@ -165,6 +174,15 @@ function works(make: Make): void {
   });
   make('ender_chest_top', (t) => { each(t, (x, y) => { const e = Math.min(x, y, 15 - x, 15 - y); return e <= 1 ? scale(dark[2], e ? 1.16 : 0.9) : e === 2 ? dark[0] : stone(x, y); }); for (const [x, y] of [[5, 5], [10, 6], [7, 10], [11, 11], [4, 9]]) { t.set(x, y, glow); t.set(x, y + 1, scale(glow, 0.5)); } });
   make('ender_chest_lock', (t) => each(t, (x, y) => (y <= 5 ? [162, 190, 176] : y >= 8 ? [70, 96, 90] : x === 7 ? [60, 190, 150] : [26, 92, 78])));
+  // --- What is seen of chests and barrels when they stand open: the rim, and the dark within ---
+  for (const [name, rim] of [['ender_chest_inside', dark[2]], ['chest_inside', [124, 84, 36]], ['copper_chest_inside', [168, 92, 68]], ['barrel_top_open', [120, 88, 52]]] as [string, RGB][]) make(name, (t) => each(t, (x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y), e1 = name === 'barrel_top_open' ? e + 1 : e;
+    if (e1 <= 1) return scale(rim, 1.05 * grain(r, 0.06));
+    if (e1 === 2) return scale(rim, 0.72 * grain(r, 0.06));
+    // Light falls on the far wall, the rest is in shadow.
+    const deep = Math.min(1, (Math.min(x, 15 - x, y) - 2) / 4);
+    return scale(rim, (0.34 - 0.2 * deep) * grain(r, 0.1));
+  }));
   // --- Beacon: a cut stone full of light; and the beam ---
   make('beacon', (t) => each(t, (x, y) => { const dx = Math.abs(x - 7.5), dy = Math.abs(y - 7.5), d = dx + dy, e = Math.max(dx, dy); return scale(e > 4.5 ? [88, 186, 190] : d < 2.2 ? WHITE : d < 4.4 ? [206, 250, 248] : x + y < 15 ? [150, 232, 232] : [112, 208, 212], grain(r, 0.015)); }));
   make('beacon_beam', (t) => each(t, (x, y) => { const e = Math.min(x, 15 - x), run = (x * 5 + y) % 16 < 3; const v = e === 0 ? 196 : e < 3 ? 222 : 244; return [v + (run ? 11 : 0), v + (run ? 11 : 0), v + (run ? 11 : 0)]; }));

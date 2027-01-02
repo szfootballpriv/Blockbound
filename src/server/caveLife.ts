@@ -164,6 +164,7 @@ export class CaveLife {
       for (let cy = tip - 1; cy >= tip - LONGEST && cy > w.minY; cy--) {
         const c = this.at(x, cy, z), level = B.CAULDRON_LEVEL[c];
         if (level >= 0) { if (drips === 'water' && level < 3) { this.put(x, cy, z, B.CAULDRONS[level + 1]); this.host?.sound('block.pointed_dripstone.drip_water_into_cauldron', x + 0.5, cy + 0.9, z + 0.5, 0.3 + rng.next() * 0.7); } break; }
+        if (drips === 'lava' && level === 0) { this.put(x, cy, z, B.LAVA_CAULDRON); this.host?.sound('block.pointed_dripstone.drip_lava_into_cauldron', x + 0.5, cy + 0.9, z + 0.5, 0.3 + rng.next() * 0.7); }
         if (c !== AIR) break;
       }
     }

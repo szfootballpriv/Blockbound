@@ -1135,6 +1135,8 @@ export const COMPOSTER = COMPOSTERS[0];
 /** Cauldrons (vanilla CauldronBlock, LayeredCauldronBlock) by how much water is in them, 0 to 3. */
 export const CAULDRONS: number[] = [];
 export const CAULDRON_LEVEL = new Int8Array(ROOM).fill(-1);
+/** One with something in it. */
+export const IS_CAULDRON = new Uint8Array(ROOM);
 for (let level = 0; level <= 3; level++) {
   const leg = 'cauldron_side', boxes = tub(3, 'cauldron_side', 'cauldron_top', 'cauldron_inner', 'cauldron_inner', 'cauldron_inner');
   for (const [x, z] of [[0, 0], [12, 0], [0, 12], [12, 12]]) {
@@ -1149,6 +1151,7 @@ for (let level = 0; level <= 3; level++) {
   CAULDRON_LEVEL[CAULDRONS[level]] = level;
 }
 export const CAULDRON = CAULDRONS[0];
+for (const id of CAULDRONS.slice(1)) IS_CAULDRON[id] = 1;
 
 /** A box turned a quarter with its block, for shapes that face east or west: x and z change places. */
 const quarter = (b: ModelBox): ModelBox => ({ box: [b.box[2], b.box[1], b.box[0], b.box[5], b.box[4], b.box[3]], tiles: [b.tiles[4], b.tiles[5], b.tiles[2], b.tiles[3], b.tiles[0], b.tiles[1]] });
@@ -1435,6 +1438,7 @@ export const GRASSES: readonly number[] = [GRASS_BLOCK, ...GRASS_KINDS.map(([nam
 // --- Stage 13: what Java has and this had not yet ---
 export const { CAKES, COPPER_TORCH, COPPER_WALL_TORCHES, LANTERN_HANGS, ENDER_CHEST, BEACON, LAVA_CAULDRON, SNOW_CAULDRONS, STRUCTURE_VOID, TEST_INSTANCE_BLOCK } = registerRest({ ...CAVE_REGISTRAR, planes: BLOCK_PLANES, turns: BLOCK_TURN, beds: BEDS, parts: PART_BOXES },
   { next: COPPER_NEXT, before: COPPER_BEFORE, waxed: WAXED, unwaxed: UNWAXED });
+for (const id of [LAVA_CAULDRON, ...SNOW_CAULDRONS]) IS_CAULDRON[id] = 1;
 export { ORIENTATIONS, STRUCTURE_MODES, TEST_MODES, POTTED_LATER, candleName, type Orientation } from './restBlocks';
 
 // What looks alike is kept once.

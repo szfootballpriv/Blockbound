@@ -217,6 +217,7 @@ export class GameSounds {
     else if (kind === 'anchor') this.play('block.respawn_anchor.ambient', at);
     else if (kind === 'ghast') this.play(B.GHAST_STATE[id]?.wet ? 'block.dried_ghast.ambient_water' : 'block.dried_ghast.ambient', at);
     else if (kind === 'drip') this.play('block.beehive.drip', at);
+    else if (kind === 'candle') this.play('block.candle.ambient', { ...at, volume: 1 + r(), pitch: r() * 0.7 + 0.3 });
   }
 
   private aloft = 0;

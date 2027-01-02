@@ -1,4 +1,5 @@
 import { CAVE_TICKS } from '../caveLife';
+import { cauldronHolds, dousedIn } from '../restLife';
 import { hurtDragon, newDragon, tickDragon } from './dragon';
 import { LIFTS, newShell, type Bullet } from './shell';
 import { aimBullet, shulkerHurt, tickBullet, tickShulker } from './shulker';
@@ -13,7 +14,7 @@ import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
+  AIR, BERRY_AGE, IS_CAULDRON, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS, MAGMA_BLOCK, CAMPFIRE_STATE, SOUL_FIRE } from '../../world/blocks';
 import { BAMBOO_STATE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, bambooShiftX, bambooShiftZ } from '../../world/blocks';
@@ -2090,7 +2091,7 @@ export class MobManager implements MobEnv {
     if (m.y < MIN_Y - 64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
-    let inFire = 0, cactus = false, thorns = false, campfire = 0;
+    let inFire = 0, cactus = false, thorns = false, campfire = 0, hotCauldron = false;
     for (let y = Math.floor(m.y + e); y <= Math.floor(m.y + m.height - e); y++) {
       for (let z = Math.floor(m.z - h + e); z <= Math.floor(m.z + h - e); z++) for (let x = Math.floor(m.x - h + e); x <= Math.floor(m.x + h - e); x++) {
         const id = w.getBlockOr(x, y, z, AIR);
@@ -2098,6 +2099,11 @@ export class MobManager implements MobEnv {
         else if (id === CACTUS) cactus = true;
         else if (CAMPFIRE_STATE[id]?.lit) campfire = Math.max(campfire, CAMPFIRE_STATE[id]!.soul ? 2 : 1);
         else if (BERRY_AGE[id] > 0) thorns = true;
+        else if (IS_CAULDRON[id]) {
+          const holds = cauldronHolds(id, y, m.y, m.y + m.height);
+          if (holds === 'lava') hotCauldron = true;
+          else if (holds && m.fire > 0) { m.fire = 0; if (this.griefing) dousedIn(w, x, y, z); }
+        }
       }
     }
     // vanilla SweetBerryBushBlock.entityInside: a grown bush hurts an animal that moved in it (not foxes).
@@ -2115,7 +2121,7 @@ export class MobManager implements MobEnv {
     if (m.def.fireImmune) m.fire = 0;
     // vanilla isSensitiveToWater: water and rain are to them what fire is to others.
     if (m.def.hatesWater && (m.inWater || this.host.rainingAt(bx, by, bz))) { this.hurt(m, 1, { cause: 'drown' }); if (m.dead) return; }
-    if (m.inLava) { if (!m.def.fireImmune) setAlight(m, 300); this.hurt(m, 4, { cause: 'lava' }); }
+    if (m.inLava || hotCauldron) { if (!m.def.fireImmune) setAlight(m, 300); this.hurt(m, 4, { cause: 'lava' }); }
     if (inFire) { if (!m.inWater && !m.def.fireImmune) setAlight(m, 160); this.hurt(m, inFire, { cause: 'inFire' }); }
     if (m.fire > 0) {
       if (m.fire % 20 === 0 && !m.inLava) this.hurt(m, 1, { cause: 'onFire' });
@@ -2170,7 +2176,7 @@ export class MobManager implements MobEnv {
     if (campfire && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, campfire, { cause: 'campfire' });
     if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
     // Dry, breathing and unharmed where it stands: so it stays until it moves or something about it changes.
-    else if (!wall && !cactus && !campfire && !inFire && !thorns && !m.inWater && !m.vehicle && !powder && !m.frozen && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
+    else if (!wall && !cactus && !campfire && !hotCauldron && !inFire && !thorns && !m.inWater && !m.vehicle && !powder && !m.frozen && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
   }
 
   /**

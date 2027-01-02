@@ -4,7 +4,7 @@ import type { Chunk } from '../world/Chunk';
 import { AIR, BLOCKS, FLUID_KIND, MOVING } from '../world/blocks';
 import { SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_ZERO, chunkKey, sectionBottom } from '../world/constants';
 import type { WorkerPool } from '../world/WorkerPool';
-import { FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
+import { padIndex, FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
 
 interface SectionMeshes {
   /** Lower corner, in blocks. */
@@ -247,6 +247,17 @@ export class ChunkRenderer {
     }
   }
 
+  /** Cells whose lid is drawn by itself (Lids), by section. */
+  private lifted = new Map<number, Set<number>>();
+  /** A chest or the like opens, or is shut for good: the land is drawn without its lid, or with it again. */
+  lift(x: number, y: number, z: number, up: boolean): void {
+    const k = ChunkRenderer.key(Math.floor(x / 16), (y >> 4) + SECTION_ZERO, Math.floor(z / 16)), i = padIndex(x & 15, y & 15, z & 15), s = this.lifted.get(k);
+    if (up === !!s?.has(i)) return;
+    if (up) { if (s) s.add(i); else this.lifted.set(k, new Set([i])); } else { s!.delete(i); if (!s!.size) this.lifted.delete(k); }
+    if (this.sections.has(k)) this.urgent.add(k);
+  }
+  private openedIn(k: number): { opened?: number[] } { const s = this.lifted.get(k); return s ? { opened: [...s] } : {}; }
+
   /** Mesh every pending section synchronously (tests and tools). */
   meshAllNow(): void {
     for (const k of [...this.urgent, ...this.dirty, ...this.waiting, ...this.grown.keys()]) this.remeshNow(k);
@@ -266,7 +277,7 @@ export class ChunkRenderer {
     if (!chunk) return;
     if (!chunk.sections[sy]) { this.disposeSection(k); return; }
     const p = this.world.extractPadded(cx, sy - SECTION_ZERO, cz);
-    const result = meshSection({ ...p, sectionY: sy - SECTION_ZERO, ...this.options });
+    const result = meshSection({ ...p, sectionY: sy - SECTION_ZERO, ...this.options, ...this.openedIn(k) });
     this.applyResult(k, result);
   }
 
@@ -309,7 +320,7 @@ export class ChunkRenderer {
         const p = this.world.extractPadded(cx, sy - SECTION_ZERO, cz);
         this.inflight.add(k);
         if (again) this.again.add(k);
-        this.pool.mesh({ ...p, sectionY: sy - SECTION_ZERO, ...this.options }, () => dist(k), () => this.versions.get(k) !== version)
+        this.pool.mesh({ ...p, sectionY: sy - SECTION_ZERO, ...this.options, ...this.openedIn(k) }, () => dist(k), () => this.versions.get(k) !== version)
           .then((r) => { if (r) this.results.push({ key: k, version, result: r }); })
           .catch((e) => console.error('Meshing failed', e))
           .finally(() => { this.again.delete(k); if (this.versions.get(k) === version) this.inflight.delete(k); });

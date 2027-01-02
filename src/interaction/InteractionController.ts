@@ -1,10 +1,10 @@
 import { MCC } from '../world/dimensions';
 import { IS_RAIL } from '../world/rails';
-import { axeWorks, blockAnswers, itemWorks, turnedByHand } from '../world/uses';
+import { axeWorks, blockAnswers, cauldronTakes, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
 import { IS_SHELF } from '../world/blocks';
 import { enchantLevel } from '../inventory/enchantments';
-import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater, stOf } from '../world/blocks';
+import { ANCHOR_CHARGE, CAULDRON_LEVEL, IS_CAULDRON, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater, stOf } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -100,7 +100,7 @@ export class InteractionController {
 
   updateTarget(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number): void {
     this.lastRay = [ex, ey, ez, dx, dy, dz];
-    this.target = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()));
+    this.target = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), false, this.held());
     // Vanilla GameRenderer.pick: an entity within entity reach wins when it is nearer than the block hit.
     const reach = Math.min(entityReach(this.ctx.mode() === 'creative'), this.target?.distance ?? Infinity);
     const e = this.ctx.pickEntity?.(ex, ey, ez, dx, dy, dz, reach) ?? null;
@@ -212,9 +212,9 @@ export class InteractionController {
     const def = getBlock(this.target.block), held = this.held(hand);
     if (blockAnswers(at.block, held, at.face)) return !passes && !(hand === 'off' && IS_SHELF[at.block]);
     // Composters take what rots and give the meal when ready; cauldrons fill and empty buckets.
-    const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
+    const level = COMPOST_LEVEL[at.block];
     if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
-    if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:glass_bottle' && water > 0) || (held === 'blockbound:water_potion' && water < 3) || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
+    if (CAULDRON_LEVEL[at.block] >= 0 || IS_CAULDRON[at.block]) { const inv = this.ctx.inventory(); return cauldronTakes(at.block, (hand === 'off' ? inv.offhand : inv.slots[inv.selected]) ?? null) && !passes; }
     // A respawn anchor takes glowstone until it is full; with any charge in it, it is there to be used.
     const charge = ANCHOR_CHARGE[at.block];
     if (charge >= 0) return ((held === 'blockbound:glowstone' && charge < 4) || (charge > 0 && !(hand === 'main' && charge < 4 && this.held('off') === 'blockbound:glowstone'))) && !passes;
@@ -362,7 +362,7 @@ export class InteractionController {
     }
     /** Use the item on the block at `at`. */
     const place = (at: RayHit): true => {
-      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, height: Math.round(Math.max(0, Math.min(1, at.at[1])) * 256) / 256, ...(IS_SHELF[at.block] ? { across: Math.max(0, Math.min(1, acrossOf(at.face, at.at[0], at.at[2]))) } : {}), ...off });
+      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, height: Math.round(Math.max(0, Math.min(1, at.at[1])) * 256) / 256, ...(IS_SHELF[at.block] || stOf(at.block, 'books') ? { across: Math.max(0, Math.min(1, acrossOf(at.face, at.at[0], at.at[2]))) } : {}), ...off });
       this.ctx.swing(hand);
       return true;
     };

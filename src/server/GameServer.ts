@@ -1,4 +1,5 @@
 import type { SoundName } from '../audio/names';
+import { cauldronHolds, dousedIn, ripen } from './restLife';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
 import { END, OVERWORLD, isGround } from '../world/dimensions';
 import { Maps } from './maps';
@@ -458,6 +459,7 @@ export class GameServer {
       else this.lightning(...this.uses.rest.drawn(x, y, z));
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.sim.onBreak = (x, y, z) => this.wreck(x, y, z);
     this.sim.caves.host = caveHost(this);
     this.sim.groves.host = groveHost(this);
     this.uses = new BlockUses(this);
@@ -1398,7 +1400,7 @@ export class GameServer {
     }
     // Cactus: any cactus cell overlapping the body (its collision box is inset, so touching counts).
     // Fire: any fire cell the body overlaps (vanilla entityInside).
-    let touchingCactus = false, inFire = false, soulFire = false, thorns = false, campfire = 0;
+    let touchingCactus = false, inFire = false, soulFire = false, thorns = false, campfire = 0, hotCauldron = false;
     const e = 1e-7;
     for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking, p.prone) - e); y++) {
       for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
@@ -1408,6 +1410,11 @@ export class GameServer {
           else if (FIRE_AGE[id] >= 0) { inFire = true; if (id === B.SOUL_FIRE) soulFire = true; }
           else if (B.BERRY_AGE[id] > 0) thorns = true;
           else if (B.CAMPFIRE_STATE[id]?.lit) campfire = Math.max(campfire, B.CAMPFIRE_STATE[id]!.soul ? 2 : 1);
+          else if (B.IS_CAULDRON[id]) {
+            const holds = cauldronHolds(id, y, p.y, p.y + poseHeight(p.sneaking, p.prone));
+            if (holds === 'lava') hotCauldron = true;
+            else if (holds && p.stats.fire > 0) { p.stats.fire = 0; if (this.mayChange(x, y, z) && p.gameMode !== 'adventure') dousedIn(w, x, y, z); }
+          }
         }
       }
     }
@@ -1420,7 +1427,7 @@ export class GameServer {
     const craft = p.riding !== null ? this.mounted(p)?.def.craft : undefined;
     if (craft?.dives) eyesInWater = false;
     return {
-      eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft && p.riding === null, touchingCactus,
+      eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && (hotCauldron || isInLava(w, p)), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft && p.riding === null, touchingCactus,
       inThornyBush: thorns && moved,
       freezing: ((!p.flying && p.riding === null && inPowder(w, p)) || p.stats.effects.has('freezing')) && !p.inventory.armor.some((a) => /_leather_|:leather_/.test(a?.item ?? '')),
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
@@ -1982,10 +1989,12 @@ export class GameServer {
    */
   useBed(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const head = this.bedHead(x, y, z);
-    // vanilla: where no days pass, a bed blows up under whoever tries it.
+    // vanilla: where no days pass, a bed blows up under whoever tries it. (One of straw only falls apart.)
+    const straw = !!B.stOf(this.world.getBlock(x, y, z), 'straw_bed');
     if (!this.world.dimension.natural) {
       if (p.stats.dead || p.gameMode === 'spectator') return false;
       const at = head ?? { x, y, z }, id = this.world.getBlock(at.x, at.y, at.z), [dx, dz] = bedPartnerStep(id);
+      if (straw) { this.fallsApart(at.x, at.y, at.z); return true; }
       this.clearQuietly([[at.x, at.y, at.z], ...(this.world.getBlock(at.x + dx, at.y, at.z + dz) === partnerOf(id) ? [[at.x + dx, at.y, at.z + dz] as [number, number, number]] : [])]);
       this.explode({ x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5, power: 5, fire: true, cause: 'badRespawn' });
       return true;
@@ -1999,7 +2008,7 @@ export class GameServer {
     if (IS_SOLID[above] && IS_OPAQUE[above]) { p.send({ t: 'message', text: 'This bed is obstructed' }); return false; }
     const sp = p.spawnPoint;
     const here = this.world.dimension.id;
-    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z || (sp.dimension ?? OVERWORLD.id) !== here) {
+    if (!straw && (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z || (sp.dimension ?? OVERWORLD.id) !== here)) {
       p.spawnPoint = { ...head, dimension: here };
       p.send({ t: 'message', text: 'Respawn point set' });
     }
@@ -2025,7 +2034,7 @@ export class GameServer {
     p.stats.rest = 0;
     p.sneaking = false; p.sprinting = false;
     // Lie on the head half (vanilla setPosToBed: 0.6875 up, in the middle).
-    this.teleport(p, head.x + 0.5, head.y + 0.6875, head.z + 0.5);
+    this.teleport(p, head.x + 0.5, head.y + (straw ? 0.375 : 0.6875), head.z + 0.5);
     p.send({ t: 'sleep', x: head.x, y: head.y, z: head.z, facing: BLOCKS[headId].facing ?? 'south' });
     this.announceSleepers();
     return true;
@@ -2084,6 +2093,16 @@ export class GameServer {
     const to = at ?? { x: p.x, y: bed.y + 0.5625, z: p.z };
     this.teleport(p, to.x, to.y, to.z);
     p.send({ t: 'wake', slept });
+    // One of straw is slept in once, however long.
+    if (B.stOf(this.world.getBlock(bed.x, bed.y, bed.z), 'straw_bed')) this.fallsApart(bed.x, bed.y, bed.z);
+  }
+
+  /** Both halves of a bed are gone, and nothing is left of them. */
+  private fallsApart(x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z), [dx, dz] = bedPartnerStep(id), cells: [number, number, number][] = [[x, y, z]];
+    if (this.world.getBlock(x + dx, y, z + dz) === partnerOf(id)) cells.push([x + dx, y, z + dz]);
+    this.clearQuietly(cells);
+    for (const [a, b, c] of cells) this.breakFx(a, b, c, id);
   }
 
   private tickSleeping(p: ServerPlayer): void {
@@ -4554,6 +4573,8 @@ export class GameServer {
       // vanilla SweetBerryBushBlock.performBonemeal: one stage, up to ripe.
       if (B.BERRY_AGE[id] >= 3) return false;
       w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[B.BERRY_AGE[id] + 1]);
+    } else if (B.stOf(id, 'cocoa')) {
+      if (!ripen(w, x, y, z)) return false;
     } else if (id === B.BAMBOO_SAPLING || B.BAMBOO_STATE[id]) {
       if (!fertilizeBamboo(w, x, y, z, rng)) return false;
     } else if (id === B.SHORT_GRASS || id === B.FERN) {

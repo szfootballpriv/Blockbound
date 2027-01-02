@@ -309,7 +309,7 @@ export const REST_TILES: readonly string[] = [
   ...PAINTS.flatMap((c) => [`${c}_stained_glass_pane_top`, `${c}_glazed_terracotta`, `${c}_candle`, `${c}_candle_item`]),
   'cake_side', 'cake_top', 'cake_bottom', 'cake_inner', 'cake_item',
   ...COPPER_AGES.flatMap((a) => [`${a}copper_bars`, `${a}copper_bars_top`, `${a}copper_chain`, `${a}copper_chain_along`, `${a}copper_chain_item`, `${a}copper_lantern`, `${a}copper_lantern_top`, `${a}copper_lantern_item`, `${a}lightning_rod`, `${a}lightning_rod_item`]),
-  'lightning_rod_on', 'copper_torch', 'ender_chest_side', 'ender_chest_top', 'ender_chest_lock', 'beacon', 'beacon_beam',
+  'lightning_rod_on', 'copper_torch', 'copper_flame', 'ender_chest_side', 'ender_chest_top', 'ender_chest_lock', 'ender_chest_inside', 'chest_inside', 'copper_chest_inside', 'barrel_top_open', 'beacon', 'beacon_beam',
   'crafter_bottom', ...['', '_triggered', '_crafting'].flatMap((e) => [`crafter_top${e}`, `crafter_side${e}`]), 'crafter_north', 'crafter_north_crafting', 'crafter_south', 'crafter_south_triggered',
   'chiseled_bookshelf_side', 'chiseled_bookshelf_top', ...Array.from({ length: 64 }, (_, i) => `chiseled_bookshelf_${i}`),
   'cocoa_stage0', 'cocoa_stage1', 'cocoa_stage2', 'cocoa_beans', 'scaffolding_side', 'scaffolding_top', 'scaffolding_bottom', 'scaffolding_item',

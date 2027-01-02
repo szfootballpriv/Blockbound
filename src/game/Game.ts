@@ -15,6 +15,7 @@ import { Dimensions, otherServers, type Realm } from '../server/Dimensions';
 import type { WorkerPool } from '../world/WorkerPool';
 import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
+import { Lids } from '../engine/Lids';
 import { MovingView } from '../engine/MovingView';
 import { GliderView, type WallNews } from '../engine/GliderView';
 import { heading, shoveOf, type Moving } from '../world/moving';
@@ -37,6 +38,7 @@ import { foresee, stands, type Blow } from '../net/blows';
 import { snowBoots, among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
+import { BeaconBeams } from '../engine/BeaconBeams';
 import { EnchantBooks } from '../engine/EnchantBooks';
 import { MobRenderer, type Replica } from '../engine/mobs/MobRenderer';
 import { CRAFTS, craftOf, type CraftType } from '../mobs/crafts';
@@ -137,6 +139,7 @@ export class Game {
   private trip: { ticks: number; there: boolean } | null = null;
   readonly chunkRenderer: ChunkRenderer;
   private moving: MovingView;
+  readonly lids: Lids;
   /** The walls of Hole in the Wall. */
   readonly gliding: GliderView;
   readonly physics: PhysicsState;
@@ -156,6 +159,7 @@ export class Game {
   readonly orbs: XpOrbs;
   /** The books over enchanting tables. */
   readonly books: EnchantBooks;
+  readonly beacons: BeaconBeams;
   readonly mobs: MobRenderer;
   readonly arrows: ArrowRenderer;
   /** The other players in the world. */
@@ -319,6 +323,8 @@ export class Game {
     this.moving = new MovingView(renderer.materials, this.chunkRenderer);
     if (link) this.world.moving.left = this.cutShort;
     renderer.scene.add(this.moving.group);
+    this.lids = new Lids(renderer.materials.opaque, this.chunkRenderer);
+    renderer.scene.add(this.lids.group);
     this.gliding = new GliderView(renderer.materials);
     this.gliding.onNews = (n) => this.wallNews(n);
     renderer.scene.add(this.gliding.group);
@@ -336,6 +342,8 @@ export class Game {
     renderer.scene.add(this.orbs.mesh);
     this.books = new EnchantBooks(this.world, renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.books.group);
+    this.beacons = new BeaconBeams(this.world);
+    renderer.scene.add(this.beacons.group);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     this.mobs.playerAt = (id, a) => this.others.whereIs(id, a);
@@ -696,7 +704,7 @@ export class Game {
         // What a trial spawner sends out turns in it like in any other.
         if (msg.data.kind === 'trial' && msg.data.mob) this.mobs.cage(msg.x, msg.y, msg.z, msg.data.mob.replace(/^baby_/, '') as MobType, 0);
         break;
-      case 'sound': if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch, category: msg.category }); break;
+      case 'sound': this.lids.heard(this.world, msg.name, msg.x, msg.y, msg.z); if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch, category: msg.category }); break;
       case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
       case 'particle': showSparks(this.particles, msg); break;
@@ -959,6 +967,8 @@ export class Game {
     this.world = world;
     this.chunkRenderer.setWorld(world);
     this.books.setWorld(world);
+    this.beacons.setWorld(world);
+    this.lids.clear();
     this.moving.clear();
     if (this.link) world.moving.left = this.cutShort;
     this.mobs.world = this.particles.world = world;
@@ -1520,6 +1530,7 @@ export class Game {
     this.updateEnvironment(dt, cam.position);
     this.items.update(a, cam);
     this.orbs.update(a);
+    this.beacons.update(this.time);
     this.books.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.arrows.update(a);
     this.shafts.update(a);
@@ -1546,6 +1557,7 @@ export class Game {
     const lens = cam.position;
     this.chunkRenderer.cull(lens.x, lens.y, lens.z, this.mode === 'spectator' && B.IS_OPAQUE[this.world.getBlockOr(Math.floor(lens.x), Math.floor(lens.y), Math.floor(lens.z), B.AIR)] !== 0);
     this.moving.update(this.world, a, cam.position, this.chunkRenderer.options);
+    this.lids.update(this.world, a, this.chunkRenderer.options);
     this.gliding.update(this.world.gliders, a, cam.position, this.chunkRenderer.options);
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
@@ -1728,6 +1740,8 @@ export class Game {
     } else this.flashHeard = 0;
     for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
+    this.beacons.tick();
+    this.lids.tick(this.world, this.physics.x, this.physics.y, this.physics.z);
     this.books.tick((x, y, z) => {
       const near = (o: { x: number; y: number; z: number }) => (o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 < 9;
       return near(this.physics) ? this.physics : this.others.near(near);
@@ -2213,6 +2227,8 @@ export class Game {
     this.renderer.scene.remove(this.chunkRenderer.group);
     this.moving.clear();
     this.renderer.scene.remove(this.moving.group);
+    this.lids.clear();
+    this.renderer.scene.remove(this.lids.group);
     this.gliding.clear();
     this.renderer.scene.remove(this.gliding.group);
     this.chunkRenderer.dispose();
@@ -2235,6 +2251,8 @@ export class Game {
     this.items.dispose();
     this.renderer.scene.remove(this.orbs.mesh);
     this.orbs.dispose();
+    this.renderer.scene.remove(this.beacons.group);
+    this.beacons.dispose();
     this.renderer.scene.remove(this.books.group);
     this.books.dispose();
     this.renderer.scene.remove(this.mobs.group);

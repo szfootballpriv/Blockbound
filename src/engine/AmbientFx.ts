@@ -8,6 +8,8 @@ import { IS_OPAQUE } from '../world/blocks';
 import { FLUID_WATER, POTENT_SULFUR, SPORE_BLOSSOM, stOf } from '../world/blocks';
 import { DRAGON_EGG, END_GATEWAY, END_PORTAL } from '../world/blocks';
 import { CURRENT } from '../world/bubbles';
+import { COPPER_TORCH, COPPER_WALL_TORCHES } from '../world/blocks';
+import { CANDLE_STICKS } from '../world/restBlocks';
 import type { World } from '../world/World';
 import { RS_STATE, type RsState } from '../world/blocks';
 import { EAST, NORTH, POWER_IN, SOUTH, WEST, dustColour, wireShape, wayOf, DX, DY, DZ } from '../world/signals';
@@ -26,6 +28,8 @@ for (const b of BLOCKS) {
   const rs = RS_STATE[b.id];
   if (rs) KIND[b.id] = rs.kind === 'wire' && rs.power ? 15 : rs.kind === 'torch' && rs.lit ? 16 : (rs.kind === 'repeater' || rs.kind === 'lever') && rs.powered ? 17 : rs.kind === 'ore' ? 18 : 0;
   else if (/^blockbound:end_rod(_|$)/.test(b.name)) KIND[b.id] = 20;
+  else if (stOf(b.id, 'candle')?.lit || stOf(b.id, 'candle_cake')?.lit) KIND[b.id] = 27;
+  else if (stOf(b.id, 'ender_chest')) KIND[b.id] = 28;
   else if (b.id === END_PORTAL) KIND[b.id] = 21;
   else if (b.id === END_GATEWAY) KIND[b.id] = 22;
   else if (b.id === DRAGON_EGG) KIND[b.id] = 23;
@@ -48,12 +52,13 @@ for (const b of BLOCKS) {
   else if (RESPAWN_ANCHORS.indexOf(b.id) > 0) KIND[b.id] = 10;
 }
 const SOUL = new Set([SOUL_FIRE, SOUL_TORCH, ...Object.values(SOUL_WALL_TORCHES)]);
+const COPPER = new Set([COPPER_TORCH, ...Object.values(COPPER_WALL_TORCHES)]);
 /** Motes in the air stop here, or they would crowd out everything else. */
 const MOST_IN_AIR = 2600;
 
 export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
-  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire' | 'upwelling' | 'whirlpool' | 'anchor' | 'drip' | 'water' | 'ghast', x: number, y: number, z: number) => void) | null = null;
+  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire' | 'upwelling' | 'whirlpool' | 'anchor' | 'drip' | 'water' | 'ghast' | 'candle', x: number, y: number, z: number) => void) | null = null;
 
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
@@ -75,6 +80,14 @@ export class AmbientFx {
     for (let n = 0; n < 4; n++) {
       const s = rnd() < 0.5 ? -1 : 1, out = rnd() * 2 * s, u = (rnd() - 0.5) * 0.5, v = (rnd() - 0.5) * 0.5;
       if (id === NETHER_PORTAL_Z) p.portal(x + 0.5 + 0.25 * s, y + rnd(), z + rnd(), out, u, v); else p.portal(x + rnd(), y + rnd(), z + 0.5 + 0.25 * s, v, u, out);
+    }
+  }
+
+  private enderSparks(x: number, y: number, z: number): void {
+    const rnd = Math.random;
+    for (let n = 0; n < 3; n++) {
+      const a = rnd() < 0.5 ? -1 : 1, b = rnd() < 0.5 ? -1 : 1;
+      this.particles.portal(x + 0.5 + 0.25 * a, y + rnd(), z + 0.5 + 0.25 * b, rnd() * a, (rnd() - 0.5) * 0.125, rnd() * b);
     }
   }
 
@@ -150,7 +163,16 @@ export class AmbientFx {
         while (FLUID_KIND[this.world.getBlockOr(x, top, z, 0)] === FLUID_WATER && top < y + 6) top++;
         p.bubble(x + rnd(), y + 1 + rnd() * 0.5, z + rnd());
         for (let n = 0; n < 2; n++) p.effect(x + 0.5 + (rnd() - 0.5) * 3, top + rnd() * 1.2, z + 0.5 + (rnd() - 0.5) * 3, rnd() < 0.5 ? 0xd9d65a : 0xa9b43c);
-      } else if (k === 21) p.smoke(x + rnd(), y + 0.8, z + rnd()); // vanilla EndPortalBlock.animateTick
+      } else if (k === 27) {
+        // vanilla AbstractCandleBlock.addParticlesAndSound, over every wick.
+        const on = stOf(id, 'candle'), wicks: readonly (readonly number[])[] = on ? CANDLE_STICKS[on.count - 1] : [[8, 8, 14]];
+        for (const [wx, wz, high] of wicks) {
+          const at = [x + wx / 16, y + (high + 2) / 16, z + wz / 16] as const, chance = rnd();
+          if (chance < 0.3) { p.smoke(...at); if (chance < 0.17) this.sound?.('candle', ...at); }
+          p.flame(...at, 0, 0, 0, false, true);
+        }
+      } else if (k === 28) this.enderSparks(x, y, z); // vanilla EnderChestBlock.animateTick
+      else if (k === 21) p.smoke(x + rnd(), y + 0.8, z + rnd()); // vanilla EndPortalBlock.animateTick
       else for (let n = k === 22 ? 4 : 1; n > 0; n--) { const s = () => (rnd() - 0.5) * (k === 22 ? 2 : 1); p.portal(x + rnd(), y + rnd(), z + rnd(), s(), s(), s()); }
       return;
     }
@@ -198,7 +220,7 @@ export class AmbientFx {
         tx += sx * 0.27; tz += sz * 0.27; ty += 0.22;
       }
       p.smoke(tx, ty, tz);
-      p.flame(tx, ty, tz, 0, 0, 0, SOUL.has(id));
+      p.flame(tx, ty, tz, 0, 0, 0, SOUL.has(id) || (COPPER.has(id) && 'copper'));
     } else if (k === 8) {
       if (rnd() < 0.01) this.sound?.('portal', x + 0.5, y + 0.5, z + 0.5);
       this.portalSparks(x, y, z, id);

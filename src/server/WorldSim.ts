@@ -18,6 +18,7 @@ import { RESHAPES, reshape } from '../world/growths';
 import { TOO_FAR, scaffoldHere } from '../world/scaffolds';
 import { CAVE_GROWS, CAVE_TICKS, CaveLife } from './caveLife';
 import { GROVE_GROWS, GROVE_TICKS, GroveLife } from './groveLife';
+import { catchesWeather, REST_GROWS, restRandomTick } from './restLife';
 import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
@@ -113,6 +114,8 @@ export class WorldSim {
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
   onFall: ((x: number, y: number, z: number) => void) | null = null;
+  /** Nothing holds it any more: it breaks, and drops what it drops. */
+  onBreak: ((x: number, y: number, z: number) => void) | null = null;
   /** Lightning strikes at (x, y, z) during thunderstorms (the server applies the effects). */
   onLightning: ((x: number, y: number, z: number) => void) | null = null;
   readonly time: TimeState;
@@ -277,7 +280,7 @@ export class WorldSim {
   private tickScaffold(x: number, y: number, z: number, id: number): void {
     const to = scaffoldHere(this.reader, x, y, z), far = B.stOf(to, 'scaffolding')!.distance;
     if (far < TOO_FAR) { if (to !== id) this.world.setBlock(x, y, z, to); return; }
-    if (B.stOf(id, 'scaffolding')!.distance === TOO_FAR) this.onFall?.(x, y, z); else this.world.setBlock(x, y, z, B.AIR);
+    if (B.stOf(id, 'scaffolding')!.distance === TOO_FAR) this.onFall?.(x, y, z); else if (this.onBreak) this.onBreak(x, y, z); else this.world.setBlock(x, y, z, B.AIR);
   }
 
   /** Block reader with light for survival rules. */
@@ -487,6 +490,7 @@ export class WorldSim {
     const w = this.world;
     if (GROVE_GROWS[id]) { this.groves.randomTick(x, y, z, id, this.localLight(x, y + 1, z)); return; }
     if (CAVE_GROWS[id]) { this.caves.randomTick(x, y, z, id); return; }
+    if (REST_GROWS[id]) { restRandomTick(w, x, y, z, id, this.rng, this.groves.host?.night() ?? false, (...a) => this.groves.host?.sound(...a)); return; }
     if (FLUID_KIND[id] === FLUID_LAVA) { lavaRandomTick(this.fire, x, y, z); return; }
     if (B.SAPLING_KIND[id]) {
       // vanilla SaplingBlock.randomTick: light 9+ and a 1 in 7 chance advance the stage, then grow.
@@ -591,8 +595,9 @@ export class WorldSim {
       }
     }
     if (y === NO_HEIGHT || y >= MAX_Y - 1) return;
-    const biome = biomeById(c.getBiome(lx, lz));
-    if (!isColdAt(biome, y)) return;
+    const biome = biomeById(c.getBiome(lx, lz)), cold = isColdAt(biome, y);
+    if (this.weather.raining && biome.precipitation !== 'none' && catchesWeather(this.world, x, y, z, cold ? 'snow' : 'rain', this.rng)) return;
+    if (!cold) return;
     const top = this.world.getBlock(x, y, z);
     if (top === B.WATER && this.world.getBlockLight(x, y, z) < 10) {
       // Only at the edge of open water, so ice grows inward from the shore.

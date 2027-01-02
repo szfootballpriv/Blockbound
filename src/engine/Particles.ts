@@ -38,7 +38,7 @@ const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
 const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, SPARK = 15, GUST = 40;
-let GUST_BASE = -1, SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
+let GUST_BASE = -1, SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, COPPER_FLAME = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -78,7 +78,7 @@ export class Particles {
     };
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
-      SMOKE_BASE = tileIndex('smoke_0'); GUST_BASE = tileIndex('gust_0'); BLAST_BASE = tileIndex('explosion_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
+      SMOKE_BASE = tileIndex('smoke_0'); GUST_BASE = tileIndex('gust_0'); BLAST_BASE = tileIndex('explosion_0'); FLAME_LAYER = tileIndex('flame'); COPPER_FLAME = tileIndex('copper_flame'); LAVA_LAYER = tileIndex('lava_spark');
       CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); ANGRY_LAYER = tileIndex('angry'); EFFECT_BASE = tileIndex('effect_0');
     }
     g.setAttribute('iPos', this.aPos);
@@ -504,11 +504,11 @@ export class Particles {
     }
   }
 
-  /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. */
-  flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0, soul = false): void {
-    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5;
+  /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. `hue`: true for that of souls. */
+  flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0, hue: boolean | 'copper' = false, small = false): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5 * (small ? 0.5 : 1);
     const life = Math.floor(8 / (Math.random() * 0.8 + 0.2)) + 4;
-    const i = this.sprite(FLAME, x, y, z, 0, 0, 0, soul ? FLAME_LAYER + 2 : FLAME_LAYER, 1, size, life, 0, 0.96, true);
+    const i = this.sprite(FLAME, x, y, z, 0, 0, 0, hue === 'copper' ? COPPER_FLAME : hue ? FLAME_LAYER + 2 : FLAME_LAYER, 1, size, life, 0, 0.96, true);
     this.vx[i] = this.vx[i] * 0.01 + xa; this.vy[i] = (this.vy[i] - 0.1) * 0.01 + ya; this.vz[i] = this.vz[i] * 0.01 + za;
     this.box[i] = 0.05;
   }

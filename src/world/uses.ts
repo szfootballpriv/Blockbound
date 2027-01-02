@@ -1,5 +1,6 @@
-import { ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASSES, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { CAULDRON, CAULDRON_LEVEL, IS_CAULDRON, stOf, ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASSES, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
+import type { ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
 import { POTTED_LATER } from './restBlocks';
@@ -61,6 +62,16 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
     case 'statue': return held?.endsWith('_axe') ? st.age === 0 && !st.waxed : held !== 'blockbound:honeycomb';
   }
   return false;
+}
+/** Does a cauldron do something with what is in hand: fill, empty or wash it (vanilla CauldronInteraction)? */
+export function cauldronTakes(id: number, st: ItemStack | null): boolean {
+  if (!IS_CAULDRON[id] && id !== CAULDRON || !st) return false;
+  const item = st.item.slice(11), water = CAULDRON_LEVEL[id], full = stOf(id, 'full_cauldron');
+  if (/^(water|lava|powder_snow)_bucket$/.test(item)) return true;
+  if (item === 'bucket') return water === 3 || full?.level === 3;
+  if (item === 'glass_bottle') return water > 0;
+  if (st.item === potionItem('water')) return water >= 0 && water < 3;
+  return water > 0 && (/_shulker_box$/.test(item) || st.dye !== undefined || (/_banner$/.test(item) && !!st.patterns?.length));
 }
 /** Does the item in hand do something to this block (an axe to a log, shears to a pumpkin)? Sneaking or not. */
 export function itemWorks(id: number, held: string | null): boolean {
