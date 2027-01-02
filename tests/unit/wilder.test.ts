@@ -4,9 +4,9 @@ import * as B from '../../src/world/blocks';
 import { MOBS, stretches, type WildType } from '../../src/mobs/defs';
 import { BABY_START_AGE, type Mob } from '../../src/server/mobs/Mob';
 import { bond } from '../../src/server/mobs/family';
-import { wildPlace, wildVariant, wildYoungOf } from '../../src/server/mobs/wild';
+import { wildVariant, wildYoungOf } from '../../src/server/mobs/wild';
 import { flightOf } from '../../src/server/mobs/wilder';
-import { BIOME_ANIMALS } from '../../src/server/mobs/manager';
+import { BIOME_ANIMALS, wildPlace } from '../../src/server/mobs/homes';
 import { BIOME_WATER } from '../../src/server/mobs/spawner';
 import { flatWorld } from './helpers';
 

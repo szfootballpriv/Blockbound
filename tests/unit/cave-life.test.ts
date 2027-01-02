@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameServer } from '../../src/server/GameServer';
 import { BIOME_MONSTERS, monstersOf, waterLife } from '../../src/server/mobs/spawner';
-import { BIOME_ANIMALS } from '../../src/server/mobs/manager';
+import { BIOME_ANIMALS } from '../../src/server/mobs/homes';
 import { DEEP_DARK, ICE_CAVES, LUSH_CAVES, SULFUR_CAVES, biomeById, BIOMES } from '../../src/world/biomes';
 import * as B from '../../src/world/blocks';
 import { Chunk } from '../../src/world/Chunk';

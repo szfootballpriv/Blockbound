@@ -54,7 +54,8 @@ import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed, wrongPair } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
 import { tickEagle } from './wilder';
-import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, prevailed, rivalPause, scavenges, soothe, spars, tickWild, toTheDeath, wantsFood, wildPlace, wildThrow, wildVariant, wildYoungOf } from './wild';
+import { animalsOf, wildPlace } from './homes';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, prevailed, rivalPause, scavenges, soothe, spars, tickWild, toTheDeath, wantsFood, wildThrow, wildVariant, wildYoungOf } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -111,7 +112,7 @@ import { NetherNoise } from '../../world/gen/nether/noise';
 import type { Haunts } from './haunts';
 import { NetherStructures } from '../../world/gen/nether/structures';
 import { collectCollisions, inPowder } from '../../player/physics';
-import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, risky, START_PEACE, type SpawnEntry } from './spawner';
+import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, risky, START_PEACE } from './spawner';
 
 /** What the mob system needs from the server. */
 export interface MobHost {
@@ -313,11 +314,6 @@ export const MAX_CRAMMING = 24;
 /** Ticks a hurt mob remembers who hit it (vanilla lastHurtByMob / lastHurtByPlayerMemoryTime). */
 const HURT_MEMORY = 100;
 
-/** Farm animals and their spawn weights (vanilla BiomeDefaultFeatures.farmAnimals, groups of 4). */
-const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10], ['cow', 8]];
-/** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
-const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
-/** The savanna's own: about a third of all groups there. */
 /** Farther than this (squared) from everybody, a mob that only stands about has its turn every so many ticks: that is where most of them are. */
 /** From how far on (squared), and in how many turns it has one of its own: by how strained the machine is, for those within 32 blocks, within 56, and beyond. */
 const RESTS: readonly (readonly [readonly [number, number], readonly [number, number], readonly [number, number]])[] = [
@@ -351,31 +347,6 @@ function timePasses(m: Mob): void {
   if (m.calm > 0) m.calm--;
 }
 
-const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3], ['rhino', 5, 1, 3], ['eagle', 1, 1, 2]];
-const OLD_TAIGA: SpawnEntry[] = [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]];
-const WINDSWEPT: SpawnEntry[] = [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]];
-export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
-  plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
-  forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
-  // Tigers live in the cold woods too, though fewer than in jungles.
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['snow_leopard', 3, 1, 2], ['eagle', 4, 1, 2]],
-  snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6], ['snow_leopard', 1, 1, 2]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3], ['snow_leopard', 3, 1, 2], ['eagle', 2, 1, 2]], jagged_peaks: [['goat', 5, 1, 3], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]],
-  frozen_ocean: [['polar_bear', 1, 1, 2], ['elephant_seal', 1, 2, 4]], deep_frozen_ocean: [['polar_bear', 1, 1, 2], ['elephant_seal', 1, 2, 4]],
-  desert: [['rabbit', 12, 2, 3], ['camel', 1, 1, 1]], beach: [['turtle', 5, 2, 5], ['elephant_seal', 2, 3, 5]], snowy_beach: [['elephant_seal', 6, 3, 6], ['polar_bear', 1, 1, 2]], stony_shore: [['elephant_seal', 4, 3, 6]],
-  savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
-  // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3], ['jaguar', 16, 1, 3], ['anaconda', 9, 1, 2]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 50, 1, 4], ['jaguar', 12, 1, 3]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 16, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3], ['jaguar', 8, 1, 3], ['anaconda', 4, 1, 2]], swamp: [...FARM_ANIMALS, ['anaconda', 8, 1, 2], ['jaguar', 2, 1, 2], ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
-  badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], wooded_badlands: [...FARM_ANIMALS, ['armadillo', 6, 1, 2], ['eagle', 2, 1, 2], ['wolf', 2, 4, 8]],
-  meadow: [['bison', 1, 3, 5], ['eagle', 1, 1, 2], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
-  // The newer lands (vanilla's lists; the big wild ones as in the land most like each).
-  old_growth_pine_taiga: OLD_TAIGA, old_growth_spruce_taiga: OLD_TAIGA, old_growth_birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], sunflower_plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]],
-  dappled_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 4], ['fox', 4, 2, 4], ['bear', 4, 1, 3]], cherry_grove: [['pig', 1, 1, 2], ['rabbit', 2, 2, 6], ['sheep', 2, 2, 4], ['eagle', 1, 1, 2]], grove: [['wolf', 1, 1, 1], ['rabbit', 8, 2, 3], ['fox', 4, 2, 4], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]],
-  ice_spikes: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], frozen_peaks: [['goat', 5, 1, 3], ['snow_leopard', 2, 1, 2], ['eagle', 2, 1, 2]], mushroom_fields: [['mooshroom', 8, 4, 8]],
-  mangrove_swamp: [['frog', 10, 2, 5], ['crocodile', 6, 1, 3], ['anaconda', 5, 1, 2], ['jaguar', 2, 1, 2]], windswept_savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE],
-  windswept_forest: WINDSWEPT, windswept_gravelly_hills: WINDSWEPT,
-  nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
-};
 /** Chance per attempt that a chunk gets another animal group: four times as many groups as with vanilla's 0.1. */
 const CREATURE_PROBABILITY = 0.3;
 /** New land stops getting animals where there are this many to a chunk already, counted over the chunks this far about. (In vanilla about 0.4 are born to a chunk.) */
@@ -457,7 +428,7 @@ export class MobManager implements MobEnv {
       moon: () => host.moon(),
       animalsAt: (x, z) => {
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
-        return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
+        return c ? animalsOf(biomeById(c.getBiome(x & 15, z & 15)).name.slice(11), x, z, (bx, bz) => this.biomeAt(bx, bz)) : null;
       },
       biomeAt: (x, z, y) => this.biomeAt(x, z, y),
       fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
@@ -716,7 +687,7 @@ export class MobManager implements MobEnv {
     }
     return this.host.player(id);
   }
-  private biomeAt(x: number, z: number, y?: number): string | null {
+  biomeAt(x: number, z: number, y?: number): string | null {
     x = Math.floor(x); z = Math.floor(z);
     if (y !== undefined) { const b = this.host.below?.(x, Math.floor(y), z); if (b) return biomeById(b).name.replace('blockbound:', ''); }
     const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
@@ -3344,7 +3315,7 @@ export class MobManager implements MobEnv {
     const rng = new Random((this.host.seed ^ Math.imul(chunk.cx, 341873128) ^ Math.imul(chunk.cz, 132897987) ^ 0x5eed) | 0);
     const r = () => rng.next();
     const biome = biomeById(chunk.getBiome(8, 8));
-    let table = BIOME_ANIMALS[biome.name.replace('blockbound:', '')];
+    let table = animalsOf(biome.name.slice(11), x0 + 8, z0 + 8, (x, z) => this.biomeAt(x, z));
     const start = this.host.worldSpawn();
     if (table && Math.hypot(x0 + 8 - start.x, z0 + 8 - start.z) < START_PEACE + 12) table = table.filter(([t]) => !risky(t));
     if (!table?.length) return 0;

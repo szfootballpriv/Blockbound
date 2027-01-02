@@ -37,7 +37,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 - [x] 14. Bear stronger, gorilla weaker
 - [x] 15. Polar bear stronger than the other bears: as strong as a rhino
 - [x] 16. Elephant seal (new)
-- [ ] 23. Animals live in their real biomes (user, 2 Jan: "Also add to the list animals should be in their real biomes.")
+- [x] 23. Animals live in their real biomes (user, 2 Jan: "Also add to the list animals should be in their real biomes.")
 
 ## World and menus
 

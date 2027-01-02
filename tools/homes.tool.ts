@@ -1,23 +1,25 @@
 import { writeFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { GameServer, createServerPlayer } from '../src/server/GameServer';
-import { BIOME_ANIMALS } from '../src/server/mobs/manager';
+import { BIOME_ANIMALS, wildPlace } from '../src/server/mobs/homes';
 import { MOBS } from '../src/mobs/defs';
 import { Chunk } from '../src/world/Chunk';
 import { World } from '../src/world/World';
+import { CURRENT_GENERATOR } from '../src/world/gen/TerrainGenerator';
 import { OverworldGenerator } from '../src/world/gen/OverworldGenerator';
 import { BIOMES, biomeById } from '../src/world/biomes';
-import { wildPlace } from '../src/server/mobs/wild';
 
-/** Which animals are where: round every kind of land the newest generator has, right after the land was made and after a while of living there. OUT, SEED, ONLY (names, with commas), R (chunks about each), TICKS. */
+/** Which animals are where: round every kind of land the newest generator has, right after the land was made and after a while of living there. OUT, SEED, ONLY (names, with commas), R (chunks about each), TICKS, PART (as 0/4). */
 test('homes', () => {
-  const seed = Number(process.env.SEED ?? 2026), R = Number(process.env.R ?? 4), ticks = Number(process.env.TICKS ?? 600), only = process.env.ONLY?.split(','), out: string[] = [], g = new OverworldGenerator(seed);
+  const seed = Number(process.env.SEED ?? 2026), R = Number(process.env.R ?? 4), ticks = Number(process.env.TICKS ?? 600), only = process.env.ONLY?.split(','), out: string[] = [], g = new OverworldGenerator(seed, CURRENT_GENERATOR), [part, parts] = (process.env.PART ?? '0/1').split('/').map(Number);
   const left = new Set(BIOMES.map((b) => b.id)), at = new Map<number, [number, number]>();
   for (let r = 0; r < 200 && left.size; r++) for (let i = -r; i <= r; i++) for (const [a, b] of [[i, -r], [i, r], [-r, i], [r, i]]) { const x = a * 48, z = b * 48, id = g.land!.biome(x, z); if (left.delete(id)) at.set(id, [x, z]); }
   const sum = { born: 0, away: 0, lived: 0, strayed: 0 }, by = new Map<string, Map<string, number>>();
+  let nth = 0;
   for (const [id, [x, z]] of at) {
     const name = biomeById(id).name.slice(11);
     if (only ? !only.includes(name) : !BIOME_ANIMALS[name] && !/beach|shore|river|peaks/.test(name)) continue;
+    if (nth++ % parts !== part) continue;
     const w = new World(), cx = x >> 4, cz = z >> 4, chunks: Chunk[] = [];
     for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) { const r = g.generate(cx + dx, cz + dz), c = new Chunk(cx + dx, cz + dz, r.sections, r.biomes); c.relight(); w.addChunk(c); chunks.push(c); }
     const s = new GameServer(w, { seed, spawn: { x: x + 5000, y: 80, z }, difficulty: 'normal' });

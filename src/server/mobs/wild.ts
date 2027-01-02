@@ -1401,24 +1401,3 @@ export const wildYoungOf = (a: Mob, b: Mob, rand: () => number): string => ((a.v
 
 /** How likely each after the first of a group is young: of those that live alone, only a mother has company. */
 export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, crocodile: 0.3, shark: 0.3, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8, rhino: 0.6, jaguar: 1, anaconda: 0.4, orca: 0.25, eagle: 0.3, blue_whale: 1, snow_leopard: 1, elephant_seal: 0.3 };
-
-const WARM = /savanna|jungle|swamp|desert/;
-/**
- * Is this a place for one of the wildlife, over and above its biome and the
- * ground? Hippos and elephant seals want water within a few steps, and in rivers only where
- * they run through warm country; the seals on sandy beaches only where no
- * warm country is near.
- */
-export function wildPlace(type: string, w: World, x: number, y: number, z: number, biomeAt: (x: number, z: number) => string | null): boolean {
-  if (type !== 'hippo' && type !== 'crocodile' && type !== 'anaconda' && type !== 'elephant_seal') return true;
-  let wet = false;
-  for (let dz = -6; dz <= 6 && !wet; dz += 2) for (let dx = -6; dx <= 6 && !wet; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] === FLUID_WATER) { wet = true; break; }
-  if (!wet) return false;
-  const beach = type === 'elephant_seal';
-  if (biomeAt(x, z) !== (beach ? 'beach' : 'river')) return true;
-  for (let i = 0; i < 16; i++) {
-    const a = i * Math.PI / 8, r = i % 2 ? 24 : 44, b = biomeAt(Math.floor(x + Math.cos(a) * r), Math.floor(z + Math.sin(a) * r));
-    if (b && WARM.test(b)) return !beach;
-  }
-  return beach;
-}

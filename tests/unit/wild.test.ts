@@ -3,7 +3,8 @@ import { GameServer, createServerPlayer } from '../../src/server/GameServer';
 import type { Difficulty } from '../../src/game/protocol';
 import * as B from '../../src/world/blocks';
 import { MOBS, MOB_TYPES, WILD_TYPES, itemActsOnMob, type WildType } from '../../src/mobs/defs';
-import { wildPlace, preysOn } from '../../src/server/mobs/wild';
+import { wildPlace } from '../../src/server/mobs/homes';
+import { preysOn } from '../../src/server/mobs/wild';
 import { SPRINT, type Mob } from '../../src/server/mobs/Mob';
 import { flatWorld } from './helpers';
 

@@ -7,7 +7,8 @@ import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
 import { isSlimeChunk } from './slime';
 import { settle } from './family';
-import { WILD_YOUNG, wildPlace, wildVariant } from './wild';
+import { wildPlace } from './homes';
+import { WILD_YOUNG, wildVariant } from './wild';
 
 /**
  * Natural spawning (vanilla NaturalSpawner): every tick, monsters may spawn

@@ -3,8 +3,8 @@ import { GameServer, createServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
 import { MOBS, type MobType } from '../../src/mobs/defs';
 import { BABY_START_AGE, type Mob } from '../../src/server/mobs/Mob';
-import { BIOME_ANIMALS } from '../../src/server/mobs/manager';
-import { wildPlace, wildVariant } from '../../src/server/mobs/wild';
+import { BIOME_ANIMALS, wildPlace } from '../../src/server/mobs/homes';
+import { wildVariant } from '../../src/server/mobs/wild';
 import { wrongPair } from '../../src/server/mobs/family';
 import { getItem } from '../../src/inventory/items';
 import { flatWorld } from './helpers';
@@ -62,8 +62,8 @@ describe('how strong they are beside each other', () => {
 describe('snow leopards', () => {
   it('live high up in the snow, and hunt goats and sheep', () => {
     const has = (b: string) => BIOME_ANIMALS[b]!.some(([x]) => x === 'snow_leopard');
-    for (const b of ['snowy_slopes', 'jagged_peaks', 'frozen_peaks', 'grove', 'snowy_taiga', 'snowy_plains']) expect(has(b), b).toBe(true);
-    for (const b of ['plains', 'jungle', 'savanna', 'desert']) expect(has(b), b).toBe(false);
+    for (const b of ['snowy_slopes', 'jagged_peaks', 'frozen_peaks', 'stony_peaks', 'grove']) expect(has(b), b).toBe(true);
+    for (const b of ['plains', 'jungle', 'savanna', 'desert', 'snowy_plains', 'snowy_taiga']) expect(has(b), b).toBe(false);
     const s = setup(), m = s.add('snow_leopard', 0.5, 64, 0.5, true), prey = s.add('sheep', 14.5);
     expect(s.ticks(900, () => !prey.alive)).toBeGreaterThan(0);
     expect(m.alive).toBe(true);

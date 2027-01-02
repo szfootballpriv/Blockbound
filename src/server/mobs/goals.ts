@@ -1,3 +1,4 @@
+import { atHome } from './homes';
 import type { SoundName } from '../../audio/names';
 import type { World } from '../../world/World';
 import { AIR, FLUID_KIND, IS_GRASS, SHORT_GRASS, DIRT } from '../../world/blocks';
@@ -26,6 +27,8 @@ const FLAGS = [MOVE, LOOK, JUMP, TARGET];
 
 /** What goals may ask of the world and the players. */
 export interface MobEnv {
+  /** What land a column lies in (without `blockbound:`), or null where nobody knows. */
+  biomeAt?(x: number, z: number): string | null;
   world: World;
   rand(): number;
   /** Players mobs can see and react to (alive, not spectating). */
@@ -467,14 +470,18 @@ export class StrollGoal extends Goal {
     // Animals do so only where nobody can make them out.
     if (this.m.noActionTime >= 100 && (this.m.def.category === 'monster' || this.m.far)) return false;
     if (Math.floor(this.env.rand() * this.interval) !== 0) return false;
-    const monster = this.m.def.category === 'monster';
+    const monster = this.m.def.category === 'monster', wild = this.m.def.wild && !!this.env.biomeAt;
     // Animals prefer grass; monsters prefer the dark (vanilla getWalkTargetValue).
     const value = (x: number, y: number, z: number) => {
-      if (!monster && IS_GRASS[this.env.world.getBlockOr(x, y - 1, z, AIR)]) return 10;
+      // (And wild ones the land that is theirs.)
+      const away = wild && !atHome(this.m.type, this.env.biomeAt!(x, z)) ? 20 : 0;
+      if (!monster && IS_GRASS[this.env.world.getBlockOr(x, y - 1, z, AIR)]) return 10 - away;
       const b = this.env.brightness(x, y, z);
-      return monster ? 0.5 - b : b - 0.5;
+      return monster ? 0.5 - b : b - 0.5 - away;
     };
     this.target = randomWalkTarget(this.env.world, this.m, () => this.env.rand(), 10, 7, value, true);
+    // Out of it they do not stroll.
+    if (wild && this.target && !atHome(this.m.type, this.env.biomeAt!(this.target.x, this.target.z)) && atHome(this.m.type, this.env.biomeAt!(Math.floor(this.m.x), Math.floor(this.m.z)))) this.target = null;
     return this.target !== null;
   }
   start(): void {
