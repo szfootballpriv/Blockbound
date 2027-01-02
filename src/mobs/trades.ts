@@ -119,7 +119,7 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [buy('flint', 26, 12, 10), sell('leather_helmet', 5, 1, 12, 5, SMITH), sell('leather_boots', 4, 1, 12, 5, SMITH)],
     [buy('rabbit_hide', 9, 12, 20), sell('leather_chestplate', 7, 1, 12, 1, SMITH)],
     [buy('turtle_scute', 4, 12, 30), sell('leather_horse_armor', 6, 1, 12, 15, SMITH)],
-    [sell('saddle', 6, 1, 12, 30, SMITH), sell('leather_helmet', 5, 1, 12, 30, SMITH)],
+    [sell('saddle', 6, 1, 12, 30, SMITH), sell('leather_helmet', 5, 1, 12, 5, SMITH)],
   ],
   mason: [
     [buy('clay_ball', 10, 16, 2), sell('brick', 1, 10, 16, 1)],
@@ -136,7 +136,7 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [fine('diamond_pickaxe', 13, 3, 30)],
   ],
   weaponsmith: [
-    [buy('coal', 15, 16, 2), sell('iron_axe', 3, 1, 12, 1, SMITH), fine('iron_sword', 2, 3, 1, 0.05)],
+    [buy('coal', 15, 16, 2), sell('iron_axe', 3, 1, 12, 1, SMITH), fine('iron_sword', 2, 3, 1)],
     [buy('iron_ingot', 4, 12, 10)],
     [buy('flint', 24, 12, 20)],
     [buy('diamond', 1, 12, 30), fine('diamond_axe', 12, 3, 15)],
@@ -160,7 +160,8 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [buy('paper', 24, 16, 2), sell('bookshelf', 9, 1, 12, 1), tome(1)],
     [buy('book', 4, 12, 10), tome(5), sell('lantern', 1, 1, 12, 5)],
     [buy('ink_sac', 5, 12, 20), sell('glass', 1, 4, 12, 10), tome(10)],
-    [tome(15), sell('clock', 5, 1, 12, 15), sell('compass', 4, 1, 12, 15)],
+    // (Two by the list, but a price is never more than one stack: vanilla MerchantOffer.getModifiedCostCount.)
+    [buy('writable_book', 1, 12, 30), tome(15), sell('clock', 5, 1, 12, 15), sell('compass', 4, 1, 12, 15)],
     [sell('yellow_candle', 3, 1, 12, 30), sell('red_candle', 3, 1, 12, 30)],
   ],
   cartographer: [
@@ -168,7 +169,7 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [buy('glass_pane', 11, 12, 10), chart('desert_village', 8, 5), chart('plains_village', 8, 5), chart('savanna_village', 8, 5), chart('snowy_village', 8, 5), chart('taiga_village', 8, 5), chart('jungle', 8, 5), chart('swamp', 8, 5)],
     [buy('compass', 1, 12, 20), chart('monument', 13, 10), chart('trial', 12, 10)],
     [sell('item_frame', 7, 1, 12, 15), ...COLOURS.map((c) => sell(`${c}_banner`, 2, 1, 12, 15))],
-    [chart('mansion', 14, 30)],
+    [sell('globe_banner_pattern', 8, 1, 12, 30), chart('mansion', 14, 30)],
   ],
 };
 

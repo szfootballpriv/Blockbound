@@ -162,6 +162,7 @@ export class WorldSim {
   }
 
   private onBlockChanged(ch: BlockChange): void {
+    if (this.world.hush) return;
     // A new fire starts its burn cycle (vanilla FireBlock.onPlace).
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.

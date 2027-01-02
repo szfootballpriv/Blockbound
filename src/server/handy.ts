@@ -1,4 +1,5 @@
 import { HORNS } from '../inventory/handItems';
+import { blockLook, blocksCalled, propertiesOf } from '../world/props';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { takeOut } from '../inventory/bundles';
@@ -26,6 +27,38 @@ function pour(s: GameServer, p: ServerPlayer, b: ItemStack): void {
   s.throwItem(p, out);
   s.markInv(p);
   near(s, p, 'item.bundle.drop_contents', 0.8, 0.8 + Math.random() * 0.4);
+}
+
+/** The order the values of a property come in (vanilla's own lists). */
+const COMPASS = ['down', 'up', 'north', 'south', 'west', 'east'];
+const inOrder = (v: string[]): string[] => (v.every((x) => /^\d+$/.test(x)) ? v.sort((a, b) => Number(a) - Number(b)) : v.includes('true') || v.includes('false') ? v.sort().reverse() : v.every((x) => COMPASS.includes(x)) ? v.sort((a, b) => COMPASS.indexOf(a) - COMPASS.indexOf(b)) : v);
+const after = <T>(all: readonly T[], x: T | undefined, back: boolean): T => { const i = x === undefined ? -1 : all.indexOf(x); return all[i < 0 ? (back ? all.length - 1 : 0) : (i + (back ? all.length - 1 : 1)) % all.length]; };
+/**
+ * A debug stick on a block (vanilla DebugStickItem): a blow chooses which of
+ * its states to turn, a click turns it, both backwards when sneaking. Nothing
+ * around it hears of it.
+ */
+export function turnState(s: GameServer, p: ServerPlayer, st: ItemStack, x: number, y: number, z: number, turn: boolean): boolean {
+  if (p.gameMode !== 'creative' || p.rank < 2 || !s.inReach(p, x, y, z)) return false;
+  const id = s.world.getBlock(x, y, z), { name, props } = blockLook(id), say = (text: string): boolean => { p.send({ t: 'title', part: 'actionbar', text: [{ s: text }] }); return true; };
+  const values = propertiesOf(name), names = [...values.keys()].sort();
+  if (!names.length) return say(`minecraft:${name} has no properties`);
+  const had = st.stick?.[name], chosen = had && names.includes(had) ? had : undefined;
+  if (!turn) {
+    const next = after(names, chosen, p.sneaking);
+    p.inventory.slots[p.inventory.selected] = { ...st, stick: { ...st.stick, [name]: next } };
+    s.markInv(p);
+    return say(`selected "${next}" (${props[next]})`);
+  }
+  const which = chosen ?? names[0], all = inOrder(values.get(which)!);
+  // (States this world has no block for are passed over.)
+  for (let v = after(all, props[which], p.sneaking); v !== props[which]; v = after(all, v, p.sneaking)) {
+    const to = blocksCalled(name).find((b) => { const o = blockLook(b).props; return names.every((n) => o[n] === (n === which ? v : props[n])); });
+    if (to === undefined) continue;
+    s.world.swapBlock(x, y, z, to);
+    return say(`"${which}" to ${v}`);
+  }
+  return say(`"${which}" to ${props[which]}`);
 }
 
 export function begin(s: GameServer, p: ServerPlayer, b: ItemStack): void {

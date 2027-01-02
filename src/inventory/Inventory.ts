@@ -51,6 +51,8 @@ export interface ItemStack {
   star?: FireworkStar;
   /** Which picture a painting will be; missing = whatever fits. */
   art?: PaintingId;
+  /** Which state a debug stick turns, by block. Never changed in place. */
+  stick?: Record<string, string>;
 }
 /** Places that were saved: what cannot be read is empty. */
 export const loadStacks = (n: number, v: unknown): (ItemStack | null)[] => Array.from({ length: n }, (_, i) => { const s = (Array.isArray(v) ? v[i] : null) as ItemStack | null; return s && getItem(s.item) && s.count > 0 ? sanitize(s) : null; });
@@ -61,7 +63,7 @@ export const fitsInBox = (item: string): boolean => !item.endsWith('shulker_box'
 export interface Trim { pattern: string; material: string }
 export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
 /** Fields that are a small thing of their own: alike when they say the same. */
-const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'bundle', 'entity', 'rocket', 'star'] as const;
+const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'bundle', 'entity', 'rocket', 'star', 'stick'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket' | `arrow:${PotionId}` | `free:${PotionId}`;
 /** The potion the arrow in a crossbow was dipped in. */
@@ -101,6 +103,7 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.star) c.star = s.star;
   if (s.map) c.map = { ...s.map };
   if (s.art) c.art = s.art;
+  if (s.stick) c.stick = s.stick;
   return c;
 }
 
@@ -157,8 +160,9 @@ export function sanitize(s: ItemStack): ItemStack {
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
   const bundle = def.use === 'pouch' ? cleanBundle(s.bundle, sanitize) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
+  const stick = def.use === 'debug' && s.stick && typeof s.stick === 'object' ? Object.fromEntries(Object.entries(s.stick).filter(([k, v]) => /^\w{1,60}$/.test(k) && typeof v === 'string' && /^\w{1,40}$/.test(v)).slice(0, 2000)) : undefined;
   const dye = dyeable(s.item) && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
-  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(bundle ? { bundle } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(stick && Object.keys(stick).length ? { stick } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(bundle ? { bundle } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

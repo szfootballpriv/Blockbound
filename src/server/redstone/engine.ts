@@ -142,7 +142,7 @@ export class Redstone implements SignalReader {
     this.dust = new Dust(this);
     this.components();
     this.pistons = new Pistons(this);
-    world.onBlockChanged((ch) => this.onChange(ch));
+    world.onBlockChanged((ch) => { if (!world.hush) this.onChange(ch); });
   }
 
   getBlock(x: number, y: number, z: number): number { return this.world.getBlock(x, y, z); }

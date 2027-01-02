@@ -189,6 +189,10 @@ export class World {
   }
 
   /** Sets a block and emits a change event. Returns false if not possible. */
+  /** While set, nothing beside a block that changes is told of it (vanilla UPDATE_KNOWN_SHAPE without UPDATE_NEIGHBORS). */
+  hush = false;
+  /** Change a block as it stands, whatever becomes of what leans on it. */
+  swapBlock(x: number, y: number, z: number, id: number): boolean { this.hush = true; try { return this.setBlock(x, y, z, id); } finally { this.hush = false; } }
   setBlock(x: number, y: number, z: number, id: number): boolean {
     if (y < this.minY || y >= this.maxY) return false;
     const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));

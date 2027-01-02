@@ -2,7 +2,7 @@ import { copyStack, type ItemStack } from '../../inventory/Inventory';
 import { ARMOR_SLOTS, getItem, wornOn } from '../../inventory/items';
 import { potionItem } from '../../inventory/potions';
 import { CRAFTS } from '../../mobs/crafts';
-import { MOB_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
+import { EGG_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import { AIR, ANCHOR_CHARGE, FACING_OF, IS_REPLACEABLE, IS_SHULKER_BOX, CAMPFIRE_STATE, FLUID_KIND, FLUID_WATER, HIVE_STATE, IS_OPAQUE, IS_SOLID, RS_STATE, TNT } from '../../world/blocks';
 import { climbs, IS_RAIL, railOf } from '../../world/rails';
@@ -346,6 +346,6 @@ function behaviour(st: ItemStack): Behaviour | null {
   if (item.use === 'bucket') return pour;
   if (item.use === 'craft') return launch;
   if (item.use === 'cart') return setOff;
-  if (item.use === 'spawn' && (MOB_TYPES as readonly string[]).includes(item.spawns ?? '')) return hatch;
+  if (item.use === 'spawn' && (EGG_TYPES as readonly string[]).includes(item.spawns ?? '')) return hatch;
   return null;
 }

@@ -534,6 +534,8 @@ export class RemoteLink implements FrameSink {
     const { world, receive } = this.game!, id = world.getBlock(x, y, z), def = getBlock(id);
     // What does not simply go (eggs one by one, ice that melts), and what an arena keeps, is for the server to say.
     if (this.frozen || id === AIR || B.EGG_STATE[id] || id === B.ICE || B.FROSTED_ICE.includes(id) || (this.touched && !this.touched.has(at(x, y, z)))) return;
+    const inHand = getItem(this.game!.inventory().slots[this.game!.inventory().selected]?.item ?? '');
+    if (inHand?.use === 'debug' || (this.game!.mode() === 'creative' && (inHand?.tool?.kind === 'sword' || inHand?.tool?.kind === 'trident'))) return;
     const door = B.DOOR_STATE[id];
     // (What it gives is that of its lower half.)
     const low = (door?.half === 'upper' && B.DOOR_STATE[world.getBlock(x, y - 1, z)]) || (def.survive === 'double_upper' && world.getBlock(x, y - 1, z) === partnerOf(id));

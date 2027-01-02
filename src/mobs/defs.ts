@@ -40,7 +40,7 @@ export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 
   'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
   'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay', 'sniffer', 'nautilus', 'zombie_nautilus', 'sulfur_cube'];
 /** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
-export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
+export const EGG_TYPES: readonly MobType[] = [...MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant'), 'ender_dragon'];
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
 export const STRAYS: ReadonlySet<MobType> = new Set<MobType>(['camel_husk', 'zombie_horse']);
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */

@@ -51,6 +51,16 @@ export const BANNER_PATTERNS: readonly BannerPattern[] = [
   { id: 'skull', name: 'Skull Charge', item: 'blockbound:skull_banner_pattern', mask: art(['..########..', '.##########.', '.##########.', '.#...##...#.', '.#...##...#.', '.#...##...#.', '.####..####.', '..########..', '...#.##.#...', '...#.##.#...', '............', '##........##', '####....####', '...######...', '...######...', '####....####', '##........##'], 4, 11) },
   { id: 'piglin', name: 'Snout', item: 'blockbound:piglin_banner_pattern', mask: art(['............', '.##......##.', '.##########.', '############', '############', '##.######.##', '############', '############', '############', '##.##..##.##', '##.##..##.##', '############', '.##########.', '.#........#.', '.##......##.'], 4, 12) },
   { id: 'flow', name: 'Flow', item: 'blockbound:flow_banner_pattern', mask: (x, y) => { const dx = x + 0.5 - W / 2, dy = y + 0.5 - H / 2, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); return on(d < 8 && Math.sin(a - d * 0.95) > 0.1); } },
+  { id: 'creeper', name: 'Creeper Charge', item: 'blockbound:creeper_banner_pattern', mask: art(['####....####', '####....####', '####....####', '####....####', '....####....', '....####....', '..########..', '..########..', '..########..', '..########..', '..##....##..', '..##....##..'], 4, 14) },
+  { id: 'globe', name: 'Globe', item: 'blockbound:globe_banner_pattern', mask: (x, y) => {
+    // Seas, with the lands left out, and the line of day and night round it all.
+    const dx = x + 0.5 - W / 2, dy = y + 0.5 - H / 2, d = Math.hypot(dx, dy);
+    if (d >= 8 || d < 0) return 0;
+    const land = Math.hypot(dx + 3.2, (dy + 2.6) * 1.2) < 2.6 || Math.hypot((dx + 1.6) * 1.5, dy - 3) < 2.3 || Math.hypot(dx - 3.4, (dy + 1.4) * 0.8) < 2.4 || Math.hypot(dx - 4, dy - 4) < 1.3;
+    return on(d >= 7 || !land);
+  } },
+  // (Java's "Thing" is the badge of those who made it; this one is ours: a block, seen from a corner.)
+  { id: 'mojang', name: 'Thing', item: 'blockbound:mojang_banner_pattern', mask: art(['......##......', '....######....', '..##########..', '.############.', '#..########..#', '###..####..###', '#####....#####', '######..######', '######..######', '######..######', '######..######', '######..######', '.#####..#####.', '...###..###...', '.....#..#.....'], 3, 12) },
   { id: 'guster', name: 'Guster', item: 'blockbound:guster_banner_pattern', mask: art(['##........##', '###......###', '.###.##.###.', '..########..', '...######...', '..##.##.##..', '..########..', '...######...', '....####....', '..########..', '.....##.....', '...######...', '....####....', '.....##.....'], 4, 12) },
 ];
 const BY_ID = new Map(BANNER_PATTERNS.map((p) => [p.id, p]));

@@ -23,11 +23,11 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => BlockLook][] = [
   [/^flowing_(water|lava)_(\d)$/, (m) => ({ name: m[1], props: { level: m[2] } })],
   [/^falling_(water|lava)$/, (m) => ({ name: m[1], props: { level: '8' } })],
   [/^(water|lava)$/, (m) => ({ name: m[1], props: { level: '0' } })],
-  [new RegExp(`^(soul_)?wall_torch_(${DIR})$`), (m) => ({ name: `${m[1] ?? ''}wall_torch`, props: { facing: OPPOSITE[m[2] as Horizontal] } })],
+  [new RegExp(`^(soul_|copper_)?wall_torch_(${DIR})$`), (m) => ({ name: `${m[1] ?? ''}wall_torch`, props: { facing: OPPOSITE[m[2] as Horizontal] } })],
   [new RegExp(`^(\\w+_bed)_(foot|head)_(${DIR})$`), (m) => ({ name: m[1], props: { facing: m[3], part: m[2] } })],
-  [/^(\w+_sapling)_stage1$/, (m) => ({ name: m[1], props: { stage: '1' } })],
+  [/^(?!bamboo)(\w+_sapling)(_stage1)?$/, (m) => ({ name: m[1], props: { stage: m[2] ? '1' : '0' } })],
   [/^farmland(?:_(\d))?$/, (m) => ({ name: 'farmland', props: { moisture: m[1] ?? '0' } })],
-  [/^(wheat|carrots|potatoes|nether_wart|sweet_berry_bush)_(\d)$/, (m) => ({ name: m[1], props: { age: m[2] } })],
+  [/^(wheat|carrots|potatoes|beetroots|torchflower_crop|nether_wart|sweet_berry_bush)_(\d)$/, (m) => ({ name: m[1], props: { age: m[2] } })],
   [/^frosted_ice(?:_(\d))?$/, (m) => ({ name: 'frosted_ice', props: { age: m[1] ?? '0' } })],
   [/^composter(?:_(\d))?$/, (m) => ({ name: 'composter', props: { level: m[1] ?? '0' } })],
   [/^water_cauldron_(\d)$/, (m) => ({ name: 'water_cauldron', props: { level: m[1] } })],
@@ -36,7 +36,9 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => BlockLook][] = [
   [new RegExp(`^vine_(${DIR})$`), (m) => ({ name: 'vine', props: Object.fromEntries(DIR.split('|').map((d) => [d, String(d === m[1])])) })],
   [/^(lit_)?(\w*redstone_ore)$/, (m) => ({ name: m[2], props: { lit: String(!!m[1]) } })],
   [/^tall_seagrass(_upper)?$/, (m) => ({ name: 'tall_seagrass', props: { half: m[1] ? 'upper' : 'lower' } })],
-  [/^(tall_grass|large_fern|lilac|rose_bush|peony)(_upper)?$/, (m) => ({ name: m[1], props: { half: m[2] ? 'upper' : 'lower' } })],
+  [/^(tall_grass|large_fern|lilac|rose_bush|peony|sunflower|pitcher_plant)(_upper)?$/, (m) => ({ name: m[1], props: { half: m[2] ? 'upper' : 'lower' } })],
+  [/^nether_portal(_z)?$/, (m) => ({ name: 'nether_portal', props: { axis: m[1] ? 'z' : 'x' } })],
+  [/^bubble_column_(up|down)$/, (m) => ({ name: 'bubble_column', props: { drag: String(m[1] === 'down') } })],
   [new RegExp(`^barrel(?:_(${DIR}))?$`), (m) => ({ name: 'barrel', props: { facing: m[1] ?? 'up', open: 'false' } })],
   [/^(weeping|twisting)_vines(_still)?$/, (m) => ({ name: `${m[1]}_vines`, props: { age: m[2] ? '25' : '0' } })],
   [new RegExp(`^wither_skeleton_skull_wall_(${DIR})$`), (m) => ({ name: 'wither_skeleton_wall_skull', props: { facing: m[1] } })],
@@ -51,7 +53,7 @@ function lookOf(id: number): BlockLook {
     case 'wire': return { name: 'redstone_wire', props: { power: String(rs.power) } };
     case 'torch': return rs.attach ? { name: 'redstone_wall_torch', props: { facing: OPPOSITE[rs.attach], lit: String(rs.lit) } } : { name: 'redstone_torch', props: { lit: String(rs.lit) } };
     case 'repeater': return { name: 'repeater', props: str({ facing: rs.facing, delay: rs.delay, locked: rs.locked, powered: rs.powered }) };
-    case 'comparator': return { name: 'comparator', props: str({ facing: rs.facing, mode: rs.subtract ? 'subtract' : 'compare', powered: rs.power > 0, power: rs.power }) };
+    case 'comparator': return { name: 'comparator', props: str({ facing: rs.facing, mode: rs.subtract ? 'subtract' : 'compare', powered: rs.power > 0 }) };
     case 'hook': return { name: 'tripwire_hook', props: str({ facing: rs.facing, attached: rs.attached, powered: rs.powered }) };
     case 'string': return { name: 'tripwire', props: str({ attached: rs.attached, disarmed: rs.disarmed, powered: rs.powered }) };
     case 'ore': break;
@@ -98,6 +100,18 @@ function lookOf(id: number): BlockLook {
     case 'calibrated': return { name: item, props: str({ facing: st.facing, power: Math.max(0, st.power), sculk_sensor_phase: st.power > 0 ? 'active' : st.power < 0 ? 'cooldown' : 'inactive' }) };
     case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_${/_head$/.test(item) ? 'head' : 'skull'}`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
     case 'pitcher': return { name: 'pitcher_crop', props: { age: String(st.age), half: st.upper ? 'upper' : 'lower' } };
+    case 'full_cauldron': return { name: `${st.of}_cauldron`, props: st.of === 'lava' ? {} : { level: String(st.level) } };
+    case 'candle_cake': return { name: `${st.colour ? `${st.colour}_` : ''}candle_cake`, props: str({ lit: st.lit }) };
+    case 'glazed': return { name: item, props: { facing: st.facing } };
+    case 'copper_lantern': return { name: item, props: str({ hanging: st.hanging }) };
+    case 'rod': return { name: item, props: str({ facing: st.facing, powered: st.powered }) };
+    case 'crafter': return { name: 'crafter', props: str({ crafting: st.crafting, orientation: st.front, triggered: st.triggered }) };
+    case 'jigsaw': return { name: 'jigsaw', props: { orientation: st.front } };
+    case 'books': return { name: item, props: str({ facing: st.facing, ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`slot_${i}_occupied`, !!(st.books >> i & 1)])) }) };
+    case 'cocoa': return { name: 'cocoa', props: str({ age: st.age, facing: st.facing }) };
+    case 'sculk_vein': return { name: 'sculk_vein', props: str({ ...Object.fromEntries(['down', 'east', 'north', 'south', 'up', 'west'].map((d) => [d, d === st.side])) }) };
+    case 'statue': return { name: item, props: str({ copper_golem_pose: st.pose, facing: st.facing, waterlogged: st.wet }) };
+    case 'coral_block': return { name: item, props: {} };
     default: { const { kind, ...props } = st as { kind: string }; void kind; return { name: item, props: str(props) }; }
   }
   const sh = SHAPE_STATE[id];
@@ -142,12 +156,14 @@ const LOOKS: BlockLook[] = BLOCKS.map((b) => lookOf(b.id));
 const KINDS = new Map<string, number[]>();
 // (What only exists while something moves is nothing one can ask for.)
 for (const b of BLOCKS) { const l = LOOKS[b.id]; if (l.name === 'moving_piston') continue; const a = KINDS.get(l.name); if (a) a.push(b.id); else KINDS.set(l.name, [b.id]); }
+// (There is one kind of air.)
+for (const n of ['cave_air', 'void_air']) KINDS.set(n, [0]);
 /** What a block is in when nothing is said about it (vanilla defaultBlockState), where that is not the first one with its plain name. */
 const USUAL: Record<string, string> = { facing: 'north', half: 'bottom', lit: 'false', powered: 'false', face: 'wall', enabled: 'true', persistent: 'false', shape: 'north_south', type: 'bottom' };
 const DEFAULTS = new Map<string, number>();
 for (const [name, ids] of KINDS) {
   // As close as possible to vanilla's default; torches burn, and hoppers and barrels keep their own way to face.
-  const want = { ...USUAL, ...(/torch|campfire/.test(name) ? { lit: 'true' } : {}), ...(name === 'hopper' ? { facing: 'down' } : name === 'barrel' ? { facing: 'north' } : /shulker_box$|^end_rod$/.test(name) ? { facing: 'up' } : {}), ...(/door$|^tall_|fern|lilac|bush|peony/.test(name) && !/trapdoor/.test(name) ? { half: 'lower' } : {}), ...(/chest$/.test(name) ? { type: 'single' } : name === 'piston_head' ? { type: 'normal' } : {}) } as Record<string, string>;
+  const want = { ...USUAL, ...(/torch|campfire/.test(name) ? { lit: 'true' } : {}), ...(name === 'hopper' ? { facing: 'down' } : name === 'barrel' ? { facing: 'north' } : /shulker_box$|^end_rod$/.test(name) ? { facing: 'up' } : {}), ...(/door$|^tall_|fern|lilac|bush|peony|^(sunflower|pitcher_plant)$/.test(name) && !/trapdoor/.test(name) ? { half: 'lower' } : {}), ...(/chest$/.test(name) ? { type: 'single' } : name === 'piston_head' ? { type: 'normal' } : {}) } as Record<string, string>;
   let best = ids[0], most = -Infinity;
   for (const id of ids) {
     let n = 0;

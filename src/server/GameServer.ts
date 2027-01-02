@@ -36,7 +36,7 @@ import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BossBars } from './bossBars';
 import { isWitherSkull } from './mobs/wither';
-import { HELD_USES, begin, goOn, leftOff } from './handy';
+import { HELD_USES, begin, goOn, leftOff, turnState } from './handy';
 import { pointAt } from '../inventory/bundles';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
@@ -100,7 +100,7 @@ import type { MobPlayer } from './mobs/goals';
 import { cartItem, type CartType } from '../mobs/carts';
 import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
-import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { BUCKETS, EGG_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
@@ -3919,6 +3919,7 @@ export class GameServer {
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
     if (p.gameMode === 'creative' && (heldDef?.tool?.kind === 'sword' || heldDef?.tool?.kind === 'trident')) return false;
+    if (heldDef?.use === 'debug') { turnState(this, p, held!, x, y, z, false); return false; }
     if (mortal(p.gameMode)) {
       if (def.hardness < 0) { this.reject(p, 'breakBlock', 'unbreakable'); return false; }
       // Best case (on the ground, dry) so latency and jumping never refuse a legitimate break.
@@ -4138,7 +4139,7 @@ export class GameServer {
   private useSpawnEgg(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     const stack = p.inventory.selectedStack();
     const type = stack ? getItem(stack.item)?.spawns : undefined;
-    if (!stack || !type || !(MOB_TYPES as readonly string[]).includes(type)) return false;
+    if (!stack || !type || !(EGG_TYPES as readonly string[]).includes(type)) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     const clicked = this.world.getBlock(x, y, z);
     const cage = this.blockEntities.spawners.get(`${x},${y},${z}`);
@@ -4343,6 +4344,7 @@ export class GameServer {
     if (item?.use === 'fertilize') return this.fertilize(p, x, y, z) || this.fertilizeWater(p, x, y, z, face);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
+    if (item?.use === 'debug') return turnState(this, p, stack!, x, y, z, true);
     if (item?.use === 'hang') return placeProp(this, p, x, y, z, face, height);
     if (stack?.item === ROCKET) return this.inReach(p, x, y, z) && setOff(this, p, stack, x, y, z, face);
     if (!stack || !item || item.block === null) return false;

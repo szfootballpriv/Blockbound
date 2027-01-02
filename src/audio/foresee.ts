@@ -22,7 +22,7 @@ const HELD: readonly (readonly [RegExp, readonly string[]])[] = [
   [/bucket$/, ['item.bucket.fill', 'item.bucket.empty', 'item.bucket.fill_lava', 'item.bucket.empty_lava']], [/^firework_rocket$/, ['entity.firework_rocket.launch', 'entity.firework_rocket.shoot', 'entity.firework_rocket.blast']],
   [/^(snowball|ice_ball)$/, ['entity.snowball.throw', 'entity.snowball.hit']], [/egg$/, ['entity.egg.throw', 'entity.egg.crack']], [/^tnt$/, ['entity.tnt.primed', 'entity.generic.explode']],
   [/^fishing_rod$/, ['entity.fishing_bobber.throw', 'entity.fishing_bobber.retrieve', 'entity.fishing_bobber.splash']], [/^bone_meal$/, ['item.bone_meal.use']], [/_(helmet|chestplate|leggings|boots)$/, ['item.armor.equip_generic']],
-  [/bundle$/, ['item.bundle.insert', 'item.bundle.insert_fail', 'item.bundle.remove_one', 'item.bundle.drop_contents']], [/^spyglass$/, ['item.spyglass.use', 'item.spyglass.stop_using']], [/book$/, ['item.book.page_turn', 'item.book.put']],
+  [/_goat_horn$/, ['item.goat_horn.sound.0', 'item.goat_horn.sound.1', 'item.goat_horn.sound.2', 'item.goat_horn.sound.3', 'item.goat_horn.sound.4', 'item.goat_horn.sound.5', 'item.goat_horn.sound.6', 'item.goat_horn.sound.7']], [/bundle$/, ['item.bundle.insert', 'item.bundle.insert_fail', 'item.bundle.remove_one', 'item.bundle.drop_contents']], [/^spyglass$/, ['item.spyglass.use', 'item.spyglass.stop_using']], [/book$/, ['item.book.page_turn', 'item.book.put']],
   [/^glass_bottle$/, ['item.bottle.fill']], [/_dye$/, ['item.dye.use']],
 ];
 const KEPT = new Map<string, readonly SoundName[]>();
