@@ -245,7 +245,8 @@ describe('a troop of gorillas', () => {
       won++;
       expect([young.variant, boss.variant, boss.outcast]).toEqual(['silverback', 'silverback', true]);
       expect(boss.rivalWait).toBeGreaterThan(20000);
-      ticks(server, 1200);
+      // Beaten is beaten: he does not turn round and take it back while he still smarts.
+      for (let i = 0; i < 12; i++) { ticks(server, 100); expect([boss.outcast, boss.target], `seed ${seed}`).toEqual([true, null]); }
       expect(away(boss, young)).toBeGreaterThan(9);
       const back = server.mobs.load(JSON.parse(JSON.stringify(boss.save())))!;
       expect([back.outcast, leads(back)]).toEqual([true, false]);
@@ -301,7 +302,7 @@ describe('meals', () => {
     const m = wild(server, 'lion', 0.5);
     m.health = 12; m.rivalWait = 1021; dine(m, server.mobs);
     const n = server.mobs.load(JSON.parse(JSON.stringify(m.save())))!;
-    expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([30, 1021, true]);
+    expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([Math.ceil(52 * 0.6), 1021, true]);
     const old = JSON.parse(JSON.stringify(m.save())); delete old.rivalWait; delete old.healing; delete old.canPickUpLoot;
     const o = server.mobs.load(old)!;
     expect(o.rivalWait).toBeGreaterThan(1000);

@@ -1300,6 +1300,12 @@ function outOfReach(m: Mob, env: MobEnv): void {
 
 /** Two of a kind are done with it. Among gorillas it was about the troop: who beats the leader is the leader, and the old one has to go. */
 function decided(won: Mob, lost: Mob): void {
+  // Nor does the loser bear a grudge, and turn round once it has got its breath back.
+  if (won.type === lost.type) {
+    const by = `mob:${won.id}`;
+    if (lost.lastHurtBy === by) lost.lastHurtBy = null;
+    if (lost.target === by) lost.target = null;
+  }
   if (won.type !== 'gorilla' || lost.type !== 'gorilla') return;
   lost.rivalWait = 24000;
   if (leads(won) || !leads(lost)) return;
