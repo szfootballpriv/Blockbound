@@ -100,7 +100,7 @@ const SHADOW_RADIUS: Record<MobType, number> = {
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
 uniform float uHideWool;
-uniform float uHideHeld;
+uniform float uHideHeld; // bits: all of them, then those on each bone
 in float bone;
 in float wool;
 out vec2 vUv;
@@ -109,7 +109,7 @@ out float vShade;
 out float vFogDepth;
 void main() {
   // 'wool' marks wool (1, tinted, hidden when sheared) and baked held items (2, hidden when not held).
-  if ((wool > 0.5 && wool < 1.5 && uHideWool > 0.5) || (wool > 1.5 && uHideHeld > 0.5)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  if ((wool > 0.5 && wool < 1.5 && uHideWool > 0.5) || (wool > 1.5 && (int(uHideHeld + 0.5) & (1 | (2 << int(bone + 0.5)))) != 0)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   mat4 b = uBones[int(bone + 0.5)];
   vec4 mv = viewMatrix * modelMatrix * (b * vec4(position, 1.0));
   gl_Position = projectionMatrix * mv;
@@ -522,6 +522,9 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
+/** Zombies and skeletons that hold what they have in the left hand. */
+const lefty = (r: Replica): boolean => !!r.extra?.lefty && (familyOf(r.type) === 'zombie' || familyOf(r.type) === 'skeleton');
+
 /** What a mount wears on its body, as a layer over its bones (null: nothing). */
 export function bodyArmorOf(type: MobType, extra: MobExtra | null): { key: string; make: () => ModelDef } | null {
   if (familyOf(type) === 'llama') {
@@ -535,7 +538,8 @@ export function bodyArmorOf(type: MobType, extra: MobExtra | null): { key: strin
   const n = extra?.body ? getItem(extra.body)?.nautilusArmor?.material : undefined;
   if (n && familyOf(type) === 'nautilus') return { key: `nautilus:${n}`, make: () => nautilusArmorModel(n) };
   const m = extra?.body ? getItem(extra.body)?.horseArmor?.material : undefined;
-  return m && type === 'horse' ? { key: `horse:${m}`, make: () => horseArmorModel(m) } : null;
+  const dye = m === 'leather' ? extra?.dyes?.body : undefined;
+  return m && type === 'horse' ? { key: `horse:${m}#${dye ?? ''}`, make: () => horseArmorModel(m, dye) } : null;
 }
 
 /** A mount standing about (its inventory screen). */
@@ -861,6 +865,16 @@ export class MobRenderer {
     return null;
   }
 
+  /** Whose eyes the player looks out of: that one is not drawn. */
+  unseen: number | null = null;
+  /** Those eyes: where they are and where they look (vanilla Camera.setup with a creature). */
+  eyesOf(id: number, a: number): { x: number; y: number; z: number; yaw: number; pitch: number; type: MobType } | null {
+    const r = this.mobs.get(id);
+    if (!r) return null;
+    const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
+    return { x: r.px + (r.x - r.px) * a, y: r.py + (r.y - r.py) * a + d.eyeHeight * k, z: r.pz + (r.z - r.pz) * a, yaw: lerpAngle(r.phead, r.head, a), pitch: r.ppitch + (r.pitch - r.ppitch) * a, type: r.type };
+  }
+
   /** What a mob looks like, for drawing it elsewhere. */
   lookOf(id: number): { type: MobType; flags: number; extra: MobExtra | null } | null {
     const r = this.mobs.get(id);
@@ -885,7 +899,7 @@ export class MobRenderer {
     const equip = r.extra?.equip ?? {};
     if (fam === 'wolf') {
       const crack = r.extra?.armorCrack ?? 0;
-      this.wear(r, 1, equip.chest === 'blockbound:wolf_armor' ? `wolf:${crack}` : null, () => wolfArmorModel(crack));
+      this.wear(r, 1, equip.chest === 'blockbound:wolf_armor' ? `wolf:${crack}#${r.extra?.dyes?.chest ?? ''}` : null, () => wolfArmorModel(crack, r.extra?.dyes?.chest));
       return;
     }
     if (r.type === 'slime') { this.wear(r, 1, 'slime:jelly', () => SLIME_JELLY, true); return; }
@@ -928,7 +942,7 @@ export class MobRenderer {
     if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'pillager' && fam !== 'illusioner' && fam !== 'vindicator' && fam !== 'vex' && fam !== 'iron_golem' && fam !== 'copper_golem' && fam !== 'allay' && fam !== 'villager' && fam !== 'wandering_trader') return;
     if (fam === 'pillager' || fam === 'vindicator') this.wear(r, 0, equip.head?.endsWith('_banner') ? `captain:${r.type}` : null, () => captainBanner(r.type as 'pillager' | 'vindicator'));
     if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
-      const worn = wornModel(slot, equip[slot], r.extra?.trims?.[slot]);
+      const worn = wornModel(slot, equip[slot], r.extra?.trims?.[slot], r.extra?.dyes?.[slot]);
       // A piglin's head is broader than most (vanilla's helmet for it is a hair larger, so the two do not flicker).
       const broad = fam === 'piglin' && slot === 'head';
       this.wear(r, i, worn && `${worn.key}${broad ? ':broad' : ''}`, () => (broad ? roomy(worn!.make()) : worn!.make()));
@@ -936,7 +950,7 @@ export class MobRenderer {
     const shine = r.extra?.glint ?? 0;
     r.armor.forEach((a, i) => { if (a && clothed) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
     let held = equip.mainhand ?? null;
-    const baked = fam === 'skeleton' && held === 'blockbound:bow';
+    const baked = fam === 'skeleton' && held === 'blockbound:bow' && !r.extra?.lefty;
     r.material.uniforms.uHideHeld.value = baked ? 0 : 1;
     r.material.uniforms.uShine.value = baked && shine & 1 ? 2 : 0;
     if (baked) held = null;
@@ -1562,6 +1576,7 @@ export class MobRenderer {
       // Under an invisibility effect only what it wears and holds shows.
       const hidden = (r.flags & MOB_INVISIBLE) !== 0 && !r.dying;
       r.material.visible = !hidden;
+      if (!r.dragon) r.mesh.visible = r.id !== this.unseen;
       if (r.type === 'illusioner') this.mirror(r, hidden, a);
       // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
@@ -1813,13 +1828,13 @@ export class MobRenderer {
     const lowered = heldKind(r.heldId!), kind = lowered === 'spear' && r.flags & MOB_DRAWING && !r.dying ? 'spearDown' : lowered;
     const thin = familyOf(r.type) === 'skeleton';
     const own = r.type === 'vex' || r.type === 'iron_golem' || r.type === 'copper_golem' || r.type === 'allay' ? r.type : '';
-    const key = `${kind}:${thin}:${own}`;
+    const left = lefty(r), arm_ = left ? 'armL' : 'armR', key = `${kind}:${thin}:${own}${left ? ':lefty' : ''}`;
     let hand = HELD_MATRICES.get(key);
     if (!hand) {
-      const arm = r.pose.model.parts[r.pose.model.index.get('armR')!];
+      const arm = r.pose.model.parts[r.pose.model.index.get(arm_)!];
       // vanilla SkeletonModel.translateToHand: the thin arm's hand sits a pixel further in.
-      const pivot = thin ? [arm.pivot[0] - 1, arm.pivot[1], arm.pivot[2]] : arm.pivot;
-      hand = heldMatrix(kind, pivot as [number, number, number], new THREE.Matrix4());
+      const pivot = thin ? [arm.pivot[0] + (left ? 1 : -1), arm.pivot[1], arm.pivot[2]] : arm.pivot;
+      hand = heldMatrix(kind, pivot as [number, number, number], new THREE.Matrix4(), left);
       if (own) {
         // A vex's little fist, and a golem's at the end of its long arm.
         const [px, py, pz] = pivot.map((v) => v / 16), small = own === 'vex' || own === 'allay', k = own === 'allay' ? 0.42 : small ? 0.55 : own === 'copper_golem' ? 0.75 : 1, up = own === 'allay' ? -1.5 / 16 : small ? 2.5 / 16 : own === 'copper_golem' ? -1.5 / 16 : -17 / 16;
@@ -1827,7 +1842,7 @@ export class MobRenderer {
       }
       HELD_MATRICES.set(key, hand);
     }
-    r.held!.matrix.multiplyMatrices(r.pose.world[r.pose.model.index.get('armR')!], hand);
+    r.held!.matrix.multiplyMatrices(r.pose.world[r.pose.model.index.get(arm_)!], hand);
     r.held!.matrixWorldNeedsUpdate = true;
   }
 
@@ -2481,6 +2496,11 @@ export class MobRenderer {
         armL.rz -= Math.cos(age * 0.09) * 0.05 + 0.05;
         armR.rx += Math.sin(age * 0.067) * 0.05;
         armL.rx -= Math.sin(age * 0.067) * 0.05;
+        if (lefty(r)) {
+          const { rx, ry, rz } = armR;
+          armR.rx = armL.rx; armR.ry = -armL.ry; armR.rz = -armL.rz;
+          armL.rx = rx; armL.ry = -ry; armL.rz = -rz;
+        }
         if (r.flags & MOB_BABY) head.scale = 1.5;
         break;
       }

@@ -62,6 +62,22 @@ describe('the way to the End', () => {
     expect(p.dimension).toBe(OVER);
     expect(Math.hypot(p.x - main.spawn.x, p.z - main.spawn.z)).toBeLessThan(16);
     expect(p.y).toBeGreaterThanOrEqual(64);
+    // The first time there is something to read, and nothing harms whoever reads it.
+    const told = () => messages.filter((m) => m.t === 'credits').length;
+    expect([told(), p.sawCredits]).toEqual([1, true]);
+    p.gameMode = 'survival';
+    main.damage(p, 5, 'outOfWorld');
+    expect(p.stats.health).toBe(20);
+    main.handle('p', { t: 'creditsRead' });
+    main.damage(p, 5, 'outOfWorld');
+    expect(p.stats.health).toBe(15);
+    over.setBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z), B.END_PORTAL);
+    p.stepped = undefined;
+    run(4); settle(p); run(1);
+    expect(p.dimension).toBe(AWAY);
+    p.x = 1.5; p.y = y; p.z = 0.5; p.stepped = undefined;
+    run(4); settle(p); run(1);
+    expect([p.dimension, told()]).toEqual([OVER, 1]);
   });
   it('nobody comes home into an open portal built where the world begins, only to be sent off again', () => {
     const { over, main } = endSetup({ radius: 0 }), X = Math.floor(main.spawn.x), Z = Math.floor(main.spawn.z), at = main.findSpawnPoint(X, Z);

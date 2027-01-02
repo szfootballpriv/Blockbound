@@ -1,6 +1,7 @@
-import { MAP_KINDS, MAP_SIZE, MAX_SCALE, mapCentre, packPixels, unpackPixels, type MapKind, type MapMark, type MarkKind } from '../game/maps';
+import { MAP_KINDS, MAP_SIZE, MAX_SCALE, mapCentre, packPixels, unpackPixels, type MapKind, type MapMark, type MapRef, type MarkKind } from '../game/maps';
 import type { ItemStack } from '../inventory/Inventory';
-import { AIR } from '../world/blocks';
+import { AIR, BANNER_STATE } from '../world/blocks';
+import { DYE_LIGHT } from '../world/beacon';
 import { MIN_Y } from '../world/constants';
 import { MAP, MAP_COLOUR } from '../world/mapColors';
 import type { World } from '../world/World';
@@ -9,7 +10,9 @@ import type { GameServer, ServerPlayer } from './GameServer';
 
 const MAP_ITEM = 'blockbound:filled_map', TELL_EVERY = 5;
 /** A place on a map, in the world. */
-interface Spot { k: MarkKind; x: number; z: number }
+interface Spot { k: MarkKind; x: number; z: number; /** A banner: at which height, in which colour, called what. */ y?: number; c?: string; n?: string }
+/** So many banners at most are on one map (vanilla isTrackedCountOverLimit). */
+const MOST_BANNERS = 256;
 interface Rect { x0: number; z0: number; x1: number; z1: number }
 interface MapData {
   id: number; dimension: string; scale: number; x: number; z: number; locked: boolean;
@@ -109,6 +112,23 @@ export class Maps {
     return this.add({ dimension: from.dimension, scale, x: mapCentre(from.x, scale), z: mapCentre(from.z, scale), spots: [...from.spots] });
   }
 
+  /** A banner comes onto a map it is clicked with, or off it again (vanilla MapItemSavedData.toggleBanner). */
+  banner(world: World, map: MapRef, x: number, y: number, z: number, name?: string): boolean {
+    const m = this.get(map.id), b = BANNER_STATE[world.getBlock(x, y, z)], size = 1 << (m?.scale ?? 0);
+    if (!m || !b || world.dimension.id !== m.dimension || Math.abs((x + 0.5 - m.x) / size) > 63 || Math.abs((z + 0.5 - m.z) / size) > 63) return false;
+    const at = m.spots.findIndex((s) => s.k === 'banner' && s.x === x && s.z === z && s.y === y);
+    if (at >= 0) m.spots.splice(at, 1);
+    else if (m.spots.filter((s) => s.k === 'banner').length >= MOST_BANNERS) return false;
+    else m.spots.push({ k: 'banner', x, z, y, c: b.colour, ...(name ? { n: name } : {}) });
+    m.dirty = true;
+    return true;
+  }
+  /** Banners that are gone, as somebody carries the map past, are gone from it too (vanilla checkBanners). */
+  private missed(m: MapData, world: World): void {
+    const keep = m.spots.filter((s) => s.k !== 'banner' || !world.isLoadedAt(s.x, s.z) || BANNER_STATE[world.getBlock(s.x, s.y!, s.z)]?.colour === s.c);
+    if (keep.length !== m.spots.length) { m.spots = keep; m.dirty = true; }
+  }
+
   // --- Reading and writing ------------------------------------------------------------
 
   /** One by its number; one that is still in the store comes a little later. */
@@ -126,7 +146,7 @@ export class Maps {
     try { s = JSON.parse(text) as Saved; } catch { return; }
     const px = typeof s.p === 'string' ? unpackPixels(s.p, MAP_SIZE * MAP_SIZE) : null, int = Number.isInteger;
     if (!px || typeof s.d !== 'string' || !int(s.s) || s.s < 0 || s.s > MAX_SCALE || !int(s.x) || !int(s.z)) return;
-    const m: MapData = { id, dimension: s.d, scale: s.s, x: s.x, z: s.z, locked: !!s.l, px, spots: (Array.isArray(s.m) ? s.m : []).slice(0, 8), dirty: false, step: 0, ...(s.n ? { lost: true } : {}) };
+    const m: MapData = { id, dimension: s.d, scale: s.s, x: s.x, z: s.z, locked: !!s.l, px, spots: (Array.isArray(s.m) ? s.m : []).slice(0, 8 + MOST_BANNERS), dirty: false, step: 0, ...(s.n ? { lost: true } : {}) };
     this.all.set(id, m);
     if (s.k && Object.hasOwn(MAP_KINDS, s.k.kind)) { m.seek = s.k; this.look(m); }
   }
@@ -152,6 +172,7 @@ export class Maps {
       for (const st of hands) {
         const m = st?.map && !st.map.turn ? this.get(st.map.id) : null;
         if (!m) continue;
+        if (tell && m.dimension === s.world.dimension.id) this.missed(m, s.world);
         if (!m.locked && m.dimension === s.world.dimension.id && !m.seek) this.draw(m, s.world, p.x, p.z);
         if (tell) this.tell(p, m);
       }
@@ -241,14 +262,14 @@ export class Maps {
   /** Whoever carries it, and what it leads to (vanilla MapItemSavedData.addDecoration). */
   private marks(viewer: ServerPlayer, m: MapData): MapMark[] {
     const out: MapMark[] = [], size = 1 << m.scale, place = (v: number, mid: number) => (v - mid) / size, on = (v: number) => Math.max(-128, Math.min(127, Math.round(v * 2)));
-    for (const s of m.spots) out.push({ k: s.k, x: on(place(s.x, m.x)), z: on(place(s.z, m.z)), r: 0 });
+    for (const s of m.spots) out.push({ k: s.k, x: on(place(s.x, m.x)), z: on(place(s.z, m.z)), r: 0, ...(s.c ? { c: DYE_LIGHT[s.c] ?? 0xffffff } : {}), ...(s.n ? { n: s.n } : {}) });
     for (const q of this.main.commands.everyone()) {
       if (q !== viewer && (q.gameMode === 'spectator' || !this.has(q, m.id))) continue;
       const there = q === viewer ? viewer.dimension : q.dimension;
       if (there !== m.dimension) continue;
       const x = place(q.x, m.x), z = place(q.z, m.z), inside = Math.abs(x) <= 63 && Math.abs(z) <= 63;
       const k: MarkKind = inside ? (q === viewer ? 'you' : 'other') : Math.abs(x) <= 320 && Math.abs(z) <= 320 ? 'far' : 'farther';
-      if (k === 'farther' && !m.spots.length) continue; // (vanilla: only maps that lead somewhere show those so far away)
+      if (k === 'farther' && !m.spots.some((s) => s.k !== 'banner')) continue; // (vanilla: only maps that lead somewhere show those so far away)
       out.push({ k, x: on(x), z: on(z), r: inside ? ((Math.round((-q.yaw / (Math.PI * 2)) * 16) % 16) + 16) % 16 : 0 });
     }
     return out;

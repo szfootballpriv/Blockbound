@@ -1,6 +1,7 @@
 import { GlowPass } from './glow';
 import * as THREE from 'three';
 import { Sight } from './Sight';
+import { PostEffect } from './PostEffect';
 import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
 import { tileIndex } from './tiles';
 import { BEHIND_ALL, Celestial, SKY_ORDER } from './Celestial';
@@ -248,12 +249,18 @@ export class Renderer {
 
   /** The crosshair, once there is one (see Sight). */
   sight: Sight | null = null;
+  readonly post = new PostEffect();
   private gui = 2;
   setGuiScale(scale: number): void { this.gui = scale; this.placeSight(); }
   placeSight(): void { const { width, height } = this.canvas; this.sight?.resize(width, height, this.gui * height / Math.max(1, window.innerHeight)); }
 
   private queasy = false;
   /** vanilla GameRenderer's nausea: the picture is squeezed along an axis that keeps turning. */
+  /** The shine of magic things: 0.5 and 0.75 are as usual. */
+  glint = { speed: 0.5, strength: 0.75 };
+  private foil = 0;
+  private foilAt = 0;
+
   setNausea(amount: number, angle: number): void {
     if (amount <= 0 && !this.queasy) return;
     this.queasy = amount > 0;
@@ -465,7 +472,10 @@ export class Renderer {
     const began = performance.now();
     this.gl.info.reset();
     this.uniforms.uTime.value = time;
-    FOIL_TIME.value = time % 1000;
+    // (Counted on by what has passed, or another speed would make it jump.)
+    this.foil = (this.foil + Math.max(0, Math.min(1, time - this.foilAt)) * this.glint.speed * 2) % 1000;
+    this.foilAt = time;
+    FOIL_TIME.value.set(this.foil, this.glint.strength / 0.75);
     this.sky.position.copy(this.camera.position);
     this.celestial.group.position.copy(this.camera.position);
     this.gl.render(this.scene, this.camera);
@@ -475,6 +485,7 @@ export class Renderer {
       overlay(this.gl);
       this.gl.autoClear = true;
     }
+    this.post.render(this.gl);
     this.sight?.render(this.gl);
     this.drawn = performance.now() - began;
   }
@@ -504,6 +515,7 @@ export class Renderer {
   dispose(): void {
     this.glow.dispose();
     this.sight?.dispose();
+    this.post.dispose();
     this.gl.dispose();
   }
 }

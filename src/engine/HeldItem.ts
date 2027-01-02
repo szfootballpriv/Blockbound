@@ -171,6 +171,9 @@ export class HeldItem {
   private side = 1;
   /** The main hand is the left one (vanilla Options > Skin Customization > Main Hand). */
   lefty = false;
+  /** What of the outer layer of one's skin is not shown (settings SKIN_LAYERS). */
+  set hides(bits: number) { this.hidden = bits; if (this.bare) this.bare.material.uniforms.uHideHeld.value = bits & (this.lefty ? 8 : 4) ? 1 : 0; }
+  private hidden = 0;
   visible = true;
 
   /** Where the pictures of maps come from. */
@@ -523,6 +526,7 @@ export class HeldItem {
         uBones: { value: Float32Array.from({ length: MAX_BONES * 16 }, (_, i) => (i % 16 % 5 === 0 ? 1 : 0)) },
       },
     }) };
+    this.hides = this.hidden;
     for (const h of Object.values(this.hands)) this.fill(h);
   }
   /** Put what a hand shows into its mesh. */

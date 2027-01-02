@@ -1,5 +1,5 @@
 import { cleanMap, type MapRef } from '../game/maps';
-import { ARMOR_SLOTS, getItem, isAmmo, wornOn } from './items';
+import { ARMOR_SLOTS, dyeable, getItem, isAmmo, wornOn } from './items';
 import { cleanPatterns, cleanSherds, type BannerPatterns } from '../world/blockData';
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { POTIONS, type PotionId } from './potions';
@@ -145,7 +145,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
-  const dye = def.armor?.material === 'leather' && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
+  const dye = dyeable(s.item) && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
   return { item: s.item, count, ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 

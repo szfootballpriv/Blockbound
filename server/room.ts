@@ -302,7 +302,7 @@ export class Room {
       const { mode: first } = this.server.commands, begins = !saved && first && first !== this.baseMode && this.persistent ? first : undefined, mode: GameMode = set ?? begins ?? this.baseMode;
       const p = createServerPlayer({
         id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, rank: m.rank ?? 0, tags: saved?.tags, inventory, stats,
-        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, ender: saved?.ender, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
+        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, ender: saved?.ender, sawCredits: saved?.sawCredits, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
       });
       p.outfit = m.account.outfit;
       if (set ?? begins) this.set.set(id, (set ?? begins)!); else this.set.delete(id);
@@ -375,7 +375,7 @@ export class Room {
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
       x: p.x, y: p.y, z: p.z, dimension: p.dimension, ...(p.portal.wait ? { portalWait: p.portal.wait } : {}), yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
-      spawnPoint: p.spawnPoint, ender: savedEnder(p), shoulders: p.shoulders, ...(p.tags.size ? { tags: [...p.tags] } : {}), waypoints: this.server.waypoints.savePlayer(p.id), set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
+      spawnPoint: p.spawnPoint, ender: savedEnder(p), ...(p.sawCredits ? { sawCredits: true } : {}), shoulders: p.shoulders, ...(p.tags.size ? { tags: [...p.tags] } : {}), waypoints: this.server.waypoints.savePlayer(p.id), set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
     };
   }
 

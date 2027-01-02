@@ -14,6 +14,8 @@ const SHEET = { low: 6 / 16, high: 12 / 16 };
 const REST = 40, HOLD = 200, LET_BE = 100;
 /** Someone whose client is still loading the new place is safe for this long at most. */
 const SETTLE = 60 * 20;
+/** So long at most nothing harms someone who reads the credits: ten minutes. */
+const READING = 12000;
 
 type Body = { x: number; y: number; z: number };
 interface Hole { x: number; y: number; z: number; gate: boolean }
@@ -95,7 +97,11 @@ export class EndGates {
   private cross(p: ServerPlayer): boolean {
     const dims = this.s.dimensions;
     if (!dims) return false;
-    if (this.s.world.dimension.id === END.id) return this.s.goHome(p);
+    if (this.s.world.dimension.id === END.id) {
+      // vanilla ServerPlayer.showEndCredits: the first time there is something to read on the way.
+      if (!p.sawCredits && !p.helper) { p.sawCredits = true; p.reading = READING; p.send({ t: 'credits' }); }
+      return this.s.goHome(p);
+    }
     return dims.travel(p, { to: END.id, x: ARRIVAL.x + 0.5, y: ARRIVAL.y, z: ARRIVAL.z + 0.5, reach: 1, arrive: (there) => { layArrival(there); return { x: ARRIVAL.x + 0.5, y: ARRIVAL.y, z: ARRIVAL.z + 0.5, yaw: Math.PI / 2 }; } });
   }
 

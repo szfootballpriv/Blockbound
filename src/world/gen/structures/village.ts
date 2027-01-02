@@ -43,6 +43,8 @@ const pane = (v: House, w = v.seed): number => (v.style.name === 'desert' ? (w %
 
 /** Someone who lives here; the dead of a lost village walk in its houses. */
 function people(b: Brush, v: House, a: number, h: number, d: number, note = ''): void {
+  // (vanilla villagers pools: one in twelve never learns anything.)
+  if (!note && !v.dead && (Math.imul(v.seed + a * 31 + d * 7 + h, 0x9e3779b1) >>> 0) % 12 === 0) note = 'nitwit';
   b.mob(v.dead ? 'zombie_villager' : 'villager', a, h, d, note ? { note } : undefined);
 }
 const bed = (b: Brush, v: House, a: number, h: number, d: number, way: Horizontal): void => {

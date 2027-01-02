@@ -163,10 +163,11 @@ describe('mob behaviour', () => {
     send({ t: 'interact', id: sheep.id });
     expect(sheep.sheared).toBe(true);
     expect(p.inventory.slots[0]?.damage).toBe(1);
-    ticks(server, 30);
-    const wool = [...server.entities.items.values()].filter((e) => e.stack.item.endsWith('_wool'));
-    expect(wool.length).toBeGreaterThanOrEqual(1);
-    expect(wool.length).toBeLessThanOrEqual(3);
+    // (Looked at before any of it rolls to the player's feet and is picked up.)
+    ticks(server, 2);
+    const wool = [...server.entities.items.values()].filter((e) => e.stack.item.endsWith('_wool')).reduce((n, e) => n + e.stack.count, 0);
+    expect(wool).toBeGreaterThanOrEqual(1);
+    expect(wool).toBeLessThanOrEqual(3);
     // Shearing again does nothing.
     expect(server.interactEntity(p, sheep.id)).toBe(false);
     // Keep it grazing until it eats: the grass below turns to dirt and the wool is back.

@@ -79,7 +79,10 @@ export const ARMADILLO: ModelDef = {
 };
 
 /** Wolf armor over the wolf's own bones; `crack` 0-3 as it wears out (vanilla Crackiness.WOLF_ARMOR). */
-export function wolfArmorModel(crack: number): ModelDef {
+export function wolfArmorModel(crack: number, dye?: number): ModelDef {
+  // (vanilla: what is between and round the plates takes the dye.)
+  const own: RGB | null = dye === undefined ? null : [dye >> 16, dye >> 8 & 255, dye & 255], rim = own ?? EDGE, dark = own ? mul(own, 0.72) : DEEP;
+  const shell = (along: number, across: number, p: [number, number, number], band = 3): RGB => { const c = plates(along, across, p, band); return own ? mix(c, own, 0.42) : c; };
   const base = wolfModel('pale', false);
   const grow: Record<string, number> = { body: 0.45, mane: 0.55, head: 0.35 };
   return {
@@ -94,21 +97,21 @@ export function wolfArmorModel(crack: number): ModelDef {
       }
       if (part === 'head') {
         // A cap with a rim, open at the face, with ear holes.
-        if (face === 'front') return v === 0 ? grain(EDGE, p, 0.05) : null;
+        if (face === 'front') return v === 0 ? grain(rim, p, 0.05) : null;
         if (face === 'back') return null;
-        if (face === 'top') return grain(plates(v, u, p, 2), p, 0.05);
-        return v > 2 ? null : v === 2 ? grain(DEEP, p, 0.05) : grain(mix(SHELL, EDGE, v === 0 ? 0.4 : 0), p, 0.05);
+        if (face === 'top') return grain(shell(v, u, p, 2), p, 0.05);
+        return v > 2 ? null : v === 2 ? grain(dark, p, 0.05) : grain(mix(own ? mix(SHELL, own, 0.42) : SHELL, rim, v === 0 ? 0.4 : 0), p, 0.05);
       }
       const side = face === 'left' || face === 'right';
       const drop = part === 'mane' ? 5 : 4;
       if (face !== 'top' && v > drop) {
         // Below the plates only the strap round the chest.
-        return part === 'mane' && side && Math.abs(p[2] + 4) < 1 ? grain([84, 56, 46], p, 0.06) : null;
+        return part === 'mane' && side && Math.abs(p[2] + 4) < 1 ? grain(own ? mul(own, 0.6) : [84, 56, 46], p, 0.06) : null;
       }
       if (part === 'mane' && face === 'front' && v > 2) return null;
       if (part === 'body' && face === 'front') return null;
-      if (face !== 'top' && v === drop) return grain(EDGE, p, 0.05);
-      return grain(shade(plates(p[2] + 32, side ? p[1] : p[0] + 32, p), face, u, v, w, h, 0.1), p, 0.05);
+      if (face !== 'top' && v === drop) return grain(rim, p, 0.05);
+      return grain(shade(shell(p[2] + 32, side ? p[1] : p[0] + 32, p), face, u, v, w, h, 0.1), p, 0.05);
     },
   };
 }

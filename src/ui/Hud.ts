@@ -44,6 +44,14 @@ export class Hud {
   private armor = 0;
   private fire: HTMLDivElement;
   private frost!: HTMLElement;
+  private sick = 0;
+  /** Nausea as a green veil, as far as the view is not to be bent by it (vanilla renderConfusionOverlay). */
+  queasy(v: number): void {
+    v = Math.round(v * 100) / 100;
+    if (v === this.sick) return;
+    this.sick = v;
+    this.root.querySelector<HTMLElement>('.queasy-overlay')!.style.opacity = String(v);
+  }
   private mask: HTMLDivElement;
   private hurtEl: HTMLDivElement;
   private stats: StatsSnapshot | null = null;
@@ -67,6 +75,7 @@ export class Hud {
       <div class="hurt-flash"></div>
       <div class="pumpkin-view hidden" data-testid="pumpkin-view"></div>
       <div class="frost-overlay" data-testid="frost"></div>
+      <div class="queasy-overlay" data-testid="queasy"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
@@ -571,11 +580,13 @@ export class Hud {
     this.nameTimer = window.setTimeout(() => { this.itemName.style.opacity = '0'; }, 1800);
   }
 
+  /** Notices stay so many times as long (vanilla notificationDisplayTime). */
+  toastTime = 1;
   toast(msg: string, ms = 1500): void {
     this.toastEl.textContent = msg;
     this.toastEl.style.opacity = '1';
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => { this.toastEl.style.opacity = '0'; }, ms);
+    this.toastTimer = window.setTimeout(() => { this.toastEl.style.opacity = '0'; }, ms * this.toastTime);
   }
 
   setDebug(lines: string[] | null): void {

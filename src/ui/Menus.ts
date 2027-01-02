@@ -4,7 +4,7 @@ import { GAME_VERSION } from '../version';
 import { clipName } from '../clips/lengths';
 import { modCards } from './Mods';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
-import { SETTING_LIMITS, VIEWS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
+import { MOST_FPS, SETTING_LIMITS, SKIN_LAYERS, VIEWS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
 import { variantOf } from '../world/gen/variants';
 import { canNarrate } from './Subtitles';
 import { KIND_NAMES, WorldSetup, type WorldChoice } from './WorldSetup';
@@ -72,6 +72,8 @@ export interface MenuActions {
   minigames(): void;
   skins(): void;
   options(back: () => void): void;
+  /** The words at the end of the End, and who made the game. */
+  credits(back: () => void): void;
   playWorld(meta: WorldMeta): void;
   createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, more: WorldChoice, cheats: boolean, bots: string[]): void;
   renameWorld(meta: WorldMeta, name: string): Promise<void>;
@@ -154,7 +156,7 @@ export class Menus {
     const el = this.show(`
       <div class="logo-wrap">
         <h1 class="logo">BLOCKBOUND</h1>
-        <div class="splash">${esc(splash)}</div>
+        ${this.settings().splashes ? `<div class="splash">${esc(splash)}</div>` : ''}
       </div>
       <button class="btn" data-action="singleplayer">Singleplayer</button>
       <button class="btn" data-action="multiplayer">Multiplayer</button>
@@ -566,9 +568,16 @@ export class Menus {
       b.addEventListener('click', () => { cheats = !cheats; this.actions.setCheats(cheats); label(); });
       grid.appendChild(b);
     }
+    toggle('particles', (v) => `Particles: ${{ all: 'All', decreased: 'Decreased', minimal: 'Minimal' }[v]}`, (v) => (v === 'all' ? 'decreased' : v === 'decreased' ? 'minimal' : 'all'));
+    slider('maxFps', (v) => `Max Framerate: ${v >= MOST_FPS ? 'Unlimited' : `${v} fps`}`, 10);
+    const again = () => this.options(back, inGame);
+    link('skinParts', 'Skin Customization...', () => this.skinParts(again, inGame));
+    link('chatSettings', 'Chat Settings...', () => this.chatSettings(again, inGame));
+    link('accessibility', 'Accessibility Settings...', () => this.accessibility(again, inGame));
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
     link('keyBinds', 'Key Binds...', () => this.keyBinds(() => this.options(back, inGame), inGame));
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
+    if (!inGame) link('roll', 'Credits...', () => this.actions.credits(again));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
       const here = defaultSettings();
@@ -578,6 +587,67 @@ export class Menus {
       }
       this.options(back, inGame);
     });
+  }
+
+  /** A page of Options with a title, some controls and Done. */
+  private page(id: string, title: string, back: () => void, inGame: boolean) {
+    const el = this.show(`
+      <h2>${title}</h2>
+      <div class="options-grid" data-grid></div>
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { outside: !inGame, dim: inGame, id });
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+    const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
+    return { grid, ...this.optionControls(grid, this.settings()) };
+  }
+
+  /** Which parts of the outer layer of one's skin are shown, and which hand is the main one (vanilla SkinCustomizationScreen). */
+  skinParts(back: () => void, inGame: boolean): void {
+    const s = this.settings(), { grid, toggle } = this.page('skin-parts', 'Skin Customization', back, inGame);
+    SKIN_LAYERS.forEach((name, i) => {
+      const b = document.createElement('button'), label = () => { b.textContent = `${name}: ${s.skinParts & (1 << i) ? 'OFF' : 'ON'}`; };
+      b.className = 'btn';
+      b.dataset.part = String(i);
+      label();
+      b.addEventListener('click', () => { s.skinParts ^= 1 << i; label(); this.actions.settingsChanged(s, 'skinParts'); });
+      grid.append(b);
+    });
+    toggle('mainHand', (v) => `Main Hand: ${v === 'left' ? 'Left' : 'Right'}`, (v) => (v === 'left' ? 'right' : 'left'));
+  }
+
+  /** What of the chat is shown over the world, and how (vanilla ChatOptionsScreen). */
+  chatSettings(back: () => void, inGame: boolean): void {
+    const { toggle, slider } = this.page('chat-settings', 'Chat Settings', back, inGame), onOff = (v: boolean) => (v ? 'ON' : 'OFF'), part = (name: string) => (v: number) => `${name}: ${v === 0 ? 'OFF' : `${Math.round(v * 100)}%`}`;
+    toggle('chat', (v) => `Chat: ${{ all: 'Shown', commands: 'Commands Only', off: 'Hidden' }[v]}`, (v) => (v === 'all' ? 'commands' : v === 'commands' ? 'off' : 'all'));
+    toggle('chatColours', (v) => `Colors: ${onOff(v)}`, (v) => !v);
+    slider('chatOpacity', part('Chat Text Opacity'), 0.05);
+    slider('chatBackground', part('Text Background Opacity'), 0.05);
+    slider('chatSize', part('Chat Text Size'), 0.05);
+    slider('chatSpacing', part('Line Spacing'), 0.05);
+    slider('chatWidth', part('Width'), 0.05);
+    slider('chatHeight', part('Height'), 0.05);
+    slider('chatTime', (v) => `Lines Stay: ${v} s`, 1);
+    toggle('chatSuggestions', (v) => `Command Suggestions: ${onOff(v)}`, (v) => !v);
+  }
+
+  /** What makes the game easier to look at, to hear and to bear (vanilla AccessibilityOptionsScreen). */
+  accessibility(back: () => void, inGame: boolean): void {
+    const { grid, toggle, slider } = this.page('accessibility', 'Accessibility Settings', back, inGame), onOff = (v: boolean) => (v ? 'ON' : 'OFF'), part = (name: string) => (v: number) => `${name}: ${v === 0 ? 'OFF' : `${Math.round(v * 100)}%`}`;
+    toggle('narrator', (v) => `Narrator: ${!canNarrate() ? 'Not Available' : { off: 'OFF', all: 'Narrates All', chat: 'Narrates Chat', system: 'Narrates System' }[v]}`, (v) => (v === 'off' ? 'all' : v === 'all' ? 'chat' : v === 'chat' ? 'system' : 'off'));
+    grid.querySelector<HTMLButtonElement>('[data-setting=narrator]')!.disabled = !canNarrate();
+    toggle('subtitles', (v) => `Show Subtitles: ${onOff(v)}`, (v) => !v);
+    toggle('autoJump', (v) => `Auto-Jump: ${onOff(v)}`, (v) => !v);
+    toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
+    toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
+    toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
+    slider('distortion', part('Distortion Effects'), 0.01);
+    slider('darknessPulse', part('Darkness Pulsing'), 0.01);
+    slider('damageTilt', part('Damage Tilt'), 0.01);
+    slider('glintSpeed', part('Glint Speed'), 0.01);
+    slider('glintStrength', part('Glint Strength'), 0.01);
+    toggle('hideFlashes', (v) => `Hide Sky Flashes: ${onOff(v)}`, (v) => !v);
+    toggle('splashes', (v) => `Hide Splash Texts: ${onOff(!v)}`, (v) => !v);
+    slider('toastTime', (v) => `Notification Time: ${v}x`, 0.5);
+    toggle('idleFps', (v) => `Fewer Pictures When Idle: ${onOff(v)}`, (v) => !v);
   }
 
   /** The built-in helpers, each a card with a switch. */

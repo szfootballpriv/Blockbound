@@ -95,6 +95,8 @@ export interface SavedMob {
   fallDistance?: number;
   /** Worn and held items, with their drop chances when they differ from the default. */
   equipment?: Partial<Record<EquipSlot, ItemStack>>;
+  /** Left-handed. */
+  lefty?: boolean;
   dropChances?: Partial<Record<EquipSlot, number>>;
   canPickUpLoot?: boolean;
   effects?: SavedEffect[];
@@ -368,6 +370,8 @@ export class Mob implements MovingBody {
   swingTime = 0;
   /** Ticks spent drawing a bow (skeletons), or -1 when not drawing (vanilla useItemRemaining). */
   drawTicks = -1;
+  /** One in twenty holds things in the left hand (vanilla Mob.finalizeSpawn). */
+  lefty = false;
   /** Held and worn items (vanilla equipment slots). */
   readonly equipment: Partial<Record<EquipSlot, ItemStack>> = {};
   /** Chance each item drops on death (vanilla handDropChances / armorDropChances). */
@@ -925,8 +929,10 @@ export class Mob implements MovingBody {
       if (!st) continue;
       (e.equip ??= {})[s] = st.item; any = true;
       if (st.trim) (e.trims ??= {})[s] = `${st.trim.pattern}:${st.trim.material}`;
+      if (st.dye !== undefined) (e.dyes ??= {})[s] = st.dye;
       if (st.ench) e.glint = (e.glint ?? 0) | (s === 'mainhand' ? 1 : 4 << ARMOR_SLOTS.indexOf(s));
     }
+    if (this.lefty && e.equip) e.lefty = true;
     if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
     if (this.glows || this.effects.has('glowing')) { e.glowing = true; any = true; }
     const c = this.effects.size ? effectColour(this.effects) : null;
@@ -962,7 +968,7 @@ export class Mob implements MovingBody {
     if (this.leash) { e.leash = this.leash.holder; any = true; }
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
-    if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
+    if (this.steed?.body) { e.body = this.steed.body.item; any = true; if (this.steed.body.dye !== undefined) (e.dyes ??= {}).body = this.steed.body.dye; }
     if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = Math.ceil(this.maxHealth); any = true; }
     return any ? e : undefined;
   }
@@ -982,6 +988,7 @@ export class Mob implements MovingBody {
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw,
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
     };
+    if (this.lefty) s.lefty = true;
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if ((this.type === 'bogged' || this.type === 'snow_golem') && this.sheared) s.sheared = true;
     if (this.creeper) { if (this.creeper.charged) s.charged = true; if (this.creeper.swell) s.swell = this.creeper.swell; if (this.creeper.lit) s.lit = true; }

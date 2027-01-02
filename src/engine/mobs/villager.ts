@@ -15,6 +15,7 @@ type Hat = 'none' | 'straw' | 'felt' | 'cap' | 'hood' | 'band' | 'goggles';
 interface Outfit { coat: RGB; trim: RGB; legs: RGB; hat: Hat; hatColour: RGB; apron?: RGB; shawl?: RGB }
 const OUTFITS: Record<Job, Outfit> = {
   none: { coat: [128, 98, 68], trim: [96, 72, 50], legs: [78, 68, 58], hat: 'none', hatColour: [0, 0, 0] },
+  nitwit: { coat: [86, 132, 62], trim: [60, 96, 44], legs: [78, 68, 58], hat: 'none', hatColour: [0, 0, 0] },
   farmer: { coat: [150, 116, 66], trim: [98, 122, 62], legs: [84, 74, 52], hat: 'straw', hatColour: [214, 178, 92], apron: [186, 160, 112] },
   fisherman: { coat: [78, 108, 126], trim: [214, 204, 178], legs: [62, 66, 74], hat: 'cap', hatColour: [196, 150, 62], shawl: [196, 150, 62] },
   shepherd: { coat: [204, 192, 166], trim: [148, 74, 62], legs: [96, 78, 60], hat: 'felt', hatColour: [122, 92, 64], shawl: [226, 220, 206] },
@@ -69,7 +70,7 @@ const PARTS: PartDef[] = [
 /** A model for a look ("job:face:level", and ":asleep" for shut eyes). `dead`: a zombie villager, its clothes in rags. */
 export function villagerModel(look: string, dead = false): ModelDef {
   const { job, face: person, level } = parseLook(look), o = OUTFITS[job], who = PEOPLE[person % PEOPLE.length];
-  return folk(o, who, PINS[Math.max(1, Math.min(5, level)) - 1], job === 'none', dead, look.endsWith(':asleep'));
+  return folk(o, who, PINS[Math.max(1, Math.min(5, level)) - 1], job === 'none' || job === 'nitwit', dead, look.endsWith(':asleep'));
 }
 
 function folk(o: Outfit, who: typeof PEOPLE[number], pin: RGB, plain: boolean, dead: boolean, asleep = false): ModelDef {

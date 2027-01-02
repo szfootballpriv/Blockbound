@@ -8,7 +8,7 @@ import {
 import { ARMOR_SLOTS, getItem } from '../../inventory/items';
 import type { Hand } from '../../inventory/Inventory';
 import { rayBox } from '../../interaction/raycast';
-import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
+import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../../player/physics';
 import { FOIL_TIME, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { crossbowPull, drawnLook } from '../HeldItem';
@@ -283,6 +283,15 @@ export class PlayerRenderer {
     return null;
   }
 
+  /** Whose eyes the player looks out of: that one is not drawn. */
+  unseen: number | null = null;
+  eyesOf(id: number, a: number): { x: number; y: number; z: number; yaw: number; pitch: number } | null {
+    const r = this.players.get(id);
+    if (!r) return null;
+    const turn = (p: number, q: number) => p + wrap(q - p) * a;
+    return { x: r.px + (r.x - r.px) * a, y: r.py + (r.y - r.py) * a + eyeHeight((r.flags & PLAYER_SNEAKING) !== 0, (r.flags & PLAYER_PRONE) !== 0), z: r.pz + (r.z - r.pz) * a, yaw: turn(r.pyaw, r.yaw), pitch: r.ppitch + (r.pitch - r.ppitch) * a };
+  }
+
   /** The feet of the player of this id between two ticks. */
   whereIs(playerId: string, a: number): { x: number; y: number; z: number } | null {
     for (const r of this.players.values()) if (r.playerId === playerId) return { x: r.px + (r.x - r.px) * a, y: r.py + (r.y - r.py) * a, z: r.pz + (r.z - r.pz) * a };
@@ -341,6 +350,8 @@ export class PlayerRenderer {
 
   /** Give a body the armor and items it carries. */
   private dress(r: Replica): void {
+    // (What of a skin's outer layer they do not show: see the shader.)
+    r.material.uniforms.uHideHeld.value = (r.look.bare ?? 0) * 2;
     ARMOR_SLOTS.forEach((slot, i) => {
       const worn = wornModel(slot, r.look.armor[i], r.look.trims?.[i] || undefined, r.look.dyes?.[i]), key = worn?.key ?? null;
       if (key === r.armorKey[i]) return;
@@ -458,7 +469,7 @@ export class PlayerRenderer {
     guests.length = 0;
     const ease = (p: number, q: number) => p + (q - p) * a, turn = (p: number, q: number) => p + wrap(q - p) * a;
     for (const r of this.players.values()) {
-      const dead = (r.flags & PLAYER_DEAD) !== 0, gone = dead && r.deathTime >= DEATH_TICKS;
+      const dead = (r.flags & PLAYER_DEAD) !== 0, gone = (dead && r.deathTime >= DEATH_TICKS) || r.id === this.unseen;
       r.mesh.visible = !gone;
       r.labels.begin();
       if (!gone) {

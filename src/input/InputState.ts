@@ -27,6 +27,8 @@ export class InputState {
   lookYaw = 0;
   lookPitch = 0;
   hotbarSelect: number | null = null;
+  /** The key to save or to load a hotbar is held with it. */
+  hotbarWith: 'save' | 'load' | null = null;
   hotbarScroll = 0;
   private presses: { a: PressAction; t: number }[] = [];
 

@@ -278,7 +278,7 @@ function checkPlaces(m: Mob, env: MobEnv): void {
     const job = jobAt(w.getBlock(t.work.x, t.work.y, t.work.z));
     if (!job || (t.job !== 'none' && job !== t.job)) t.work = null;
   }
-  if (!t.work && t.job !== 'none' && t.xp === 0 && t.level <= 1 && t.customer === null) takeJob(m, 'none', env);
+  if (!t.work && t.job !== 'none' && t.job !== 'nitwit' && t.xp === 0 && t.level <= 1 && t.customer === null) takeJob(m, 'none', env);
 }
 
 // --- Goals ---------------------------------------------------------------------

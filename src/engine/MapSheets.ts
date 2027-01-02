@@ -18,6 +18,7 @@ const PALETTE: Record<string, string> = {
   w: '#ffffff', k: '#1c1712', r: '#d0281e', R: '#8c1712', g: '#3f7d33', G: '#28521f', b: '#3f78c8', B: '#26487c', y: '#ecc94b', n: '#7a5230', N: '#4c321c', s: '#9c9890', S: '#6a665f', t: '#d7b878', T: '#a98a4e', c: '#7ec4b4', C: '#3f8576', o: '#d9803a', O: '#9a5424', v: '#6b4b7c',
 };
 const GLYPHS: Record<MarkKind, string[]> = {
+  banner: ['...nn...', '.knnnnk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwkkwk.', '.kk..kk.'],
   you: ['...kk...', '..kwwk..', '..kwwk..', '.kwwwwk.', '.kwwwwk.', 'kwwkkwwk', 'kwk..kwk', '.k....k.'],
   other: ['...kk...', '..kbbk..', '..kbbk..', '.kbbbbk.', '.kbbbbk.', 'kbbkkbbk', 'kbk..kbk', '.k....k.'],
   far: ['........', '..kkkk..', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '..kkkk..', '........'],
@@ -35,14 +36,15 @@ const GLYPHS: Record<MarkKind, string[]> = {
   ruins: ['kk....kk', 'kykkkkyk', 'kyTTTTyk', 'kykkkkyk', 'kyk..kyk', 'kTk..kTk', 'kykkkkyk', 'kkkkkkkk'],
   village: ['...kk...', '..krrk..', '.krrrrk.', 'kRRRRRRk', '.kttttk.', '.ktNNtk.', '.ktNNtk.', '.kkkkkk.'],
 };
-const glyphs = new Map<MarkKind, HTMLCanvasElement>();
-function glyph(k: MarkKind): HTMLCanvasElement {
-  let c = glyphs.get(k);
+const glyphs = new Map<string, HTMLCanvasElement>();
+function glyph(k: MarkKind, dye?: number): HTMLCanvasElement {
+  const key = dye === undefined ? k : `${k}#${dye}`;
+  let c = glyphs.get(key);
   if (c) return c;
   c = document.createElement('canvas'); c.width = c.height = 8;
   const g = c.getContext('2d')!;
-  GLYPHS[k].forEach((row, y) => [...row].forEach((d, x) => { if (d !== '.') { g.fillStyle = PALETTE[d]; g.fillRect(x, y, 1, 1); } }));
-  glyphs.set(k, c);
+  GLYPHS[k].forEach((row, y) => [...row].forEach((d, x) => { if (d !== '.') { g.fillStyle = d === 'w' && dye !== undefined ? `#${dye.toString(16).padStart(6, '0')}` : PALETTE[d]; g.fillRect(x, y, 1, 1); } }));
+  glyphs.set(key, c);
   return c;
 }
 
@@ -116,7 +118,14 @@ export class MapSheets {
       g.save();
       g.translate((m.x / 2 + 64 + RIM) * K, (m.z / 2 + 64 + RIM) * K);
       if (m.k === 'you' || m.k === 'other') g.rotate((m.r / 16) * Math.PI * 2);
-      g.drawImage(glyph(m.k), -4 * K, -4 * K, 8 * K, 8 * K);
+      g.drawImage(glyph(m.k, m.c), -4 * K, -4 * K, 8 * K, 8 * K);
+      if (m.n) {
+        // (vanilla: a banner's name stands under it.)
+        g.font = `${5 * K}px ui-monospace, monospace`; g.textAlign = 'center'; g.textBaseline = 'top';
+        const w = g.measureText(m.n).width;
+        g.fillStyle = 'rgba(0, 0, 0, 0.35)'; g.fillRect(-w / 2 - K, 4 * K, w + 2 * K, 6 * K);
+        g.fillStyle = '#fff'; g.fillText(m.n, 0, 4.5 * K);
+      }
       g.restore();
     }
     if (s.texture) s.texture.needsUpdate = true;

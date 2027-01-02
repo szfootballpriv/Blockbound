@@ -74,6 +74,8 @@ export interface PlayerData {
   inventory: InventorySnapshot;
   /** What is in their ender chest, 27 places (missing: nothing). */
   ender?: (ItemStack | null)[];
+  /** They have come home from the End before (vanilla seenCredits). */
+  sawCredits?: boolean;
   /** Health, food, air, fire (missing in Stage 1-2 saves: full health). */
   stats?: SavedStats;
   /** The dimension it is in (missing in saves from before there were others: the overworld). */

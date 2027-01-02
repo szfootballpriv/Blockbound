@@ -70,7 +70,7 @@ describe('trade lists', () => {
     }
   });
   it('have two or more lines at every level in the end, never the same twice', () => {
-    for (const job of JOBS) if (job !== 'none') {
+    for (const job of JOBS) if (job !== 'none' && job !== 'nitwit') {
       const known = learnt(job, 1, [], Math.random);
       for (let l = 2; l <= 5; l++) known.push(...learnt(job, l, known, Math.random));
       expect(new Set(known.map((o) => `${o.a.item}>${o.gives.item}${o.gives.item === it_('enchanted_book') ? JSON.stringify(o.gives.ench) + Math.random() : ''}`)).size, job).toBe(known.length);

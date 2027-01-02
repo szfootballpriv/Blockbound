@@ -147,7 +147,7 @@ export class KeyboardMouse {
       else if (a === 'sneak') this.input.sneakOn = this.settings().toggleSneak && !this.input.sneakOn;
       else if (a === 'sprint') this.input.sprintOn = this.settings().toggleSprint && !this.input.sprintOn;
       else if (a === 'forward') { if (at - this.lastForward < 300) this.sprintLatch = true; this.lastForward = at; }
-      else if (a.startsWith('hotbar')) this.input.hotbarSelect = Number(a.slice(6)) - 1;
+      else if (a.startsWith('hotbar')) { this.input.hotbarSelect = Number(a.slice(6)) - 1; this.input.hotbarWith = this.holds('loadHotbar') ? 'load' : this.holds('saveHotbar') ? 'save' : null; }
     }
     this.sync();
   }

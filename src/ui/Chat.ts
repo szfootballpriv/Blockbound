@@ -1,5 +1,6 @@
 import type { ChatLine, Online } from '../net/Online';
 import { LEVELS } from '../commands/names';
+import type { Settings } from '../game/settings';
 import type { Rich } from '../commands/rich';
 import { CommandLine, type Advice } from './CommandLine';
 import { LIMITS, type ChatScope } from '../net/wire';
@@ -125,8 +126,21 @@ export class Chat {
   add(l: ChatLine): void {
     if (l.asks) this.askedUntil = performance.now() + ASKED_MS;
     this.onLine?.(`<${l.tag ?? ''}> ${l.text}`, true);
+    if (this.shows !== 'all') return;
     this.put(this.lineOf(l));
     if (l.asks && this.open) this.drawScope();
+  }
+  private shows: Settings['chat'] = 'all';
+  private shownMs = SHOWN_MS;
+  /** How the player wants it (vanilla's Chat Settings). */
+  setLook(s: Settings): void {
+    this.shows = s.chat;
+    this.shownMs = s.chatTime * 1000;
+    this.line.proposes = s.chatSuggestions;
+    this.root.classList.toggle('plain', !s.chatColours);
+    // (The letters and what is behind them fade apart from each other, though a line is one thing.)
+    const look = { '--chat-text': s.chatOpacity, '--chat-back': Math.min(1, s.chatBackground / s.chatOpacity), '--chat-size': s.chatSize, '--chat-gap': s.chatSpacing, '--chat-wide': s.chatWidth, '--chat-high': s.chatHeight };
+    for (const [k, v] of Object.entries(look)) this.root.style.setProperty(k, String(v));
   }
   /** Nothing said before is to be seen any more (F3+D). */
   clear(): void { this.log.replaceChildren(); }
@@ -137,7 +151,9 @@ export class Chat {
     const el = document.createElement('div');
     el.className = `line rich${tone ? ` ${tone}` : ''}`;
     el.innerHTML = richHtml(text);
-    this.onLine?.(el.textContent ?? '', /^</.test(el.textContent ?? ''));
+    const said = /^</.test(el.textContent ?? '');
+    this.onLine?.(el.textContent ?? '', said);
+    if (this.shows === 'off' || (said && this.shows === 'commands')) return;
     this.put(el);
   }
   private lineOf(l: ChatLine): HTMLElement {
@@ -151,7 +167,7 @@ export class Chat {
   private put(el: HTMLElement): void {
     this.log.appendChild(el);
     this.tidy();
-    setTimeout(() => el.classList.add('old'), SHOWN_MS);
+    setTimeout(() => el.classList.add('old'), this.shownMs);
     if (this.open || this.log.scrollTop + this.log.clientHeight > this.log.scrollHeight - 80) this.log.scrollTop = this.log.scrollHeight;
   }
   private tidy(): void {

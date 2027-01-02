@@ -28,7 +28,7 @@ export class ActiveEffects {
   private dark = 0;
   private beat = 0;
   /** How far Darkness has closed in, 0 to 1; it swells and ebbs with a slow heartbeat (vanilla MobEffects.DARKNESS, LightTexture). */
-  darkness(a: number): number { return this.dark && this.dark * (0.72 + 0.28 * Math.cos((this.beat + a) * Math.PI * 0.025)); }
+  darkness(a: number, pulse = 1): number { return this.dark && this.dark * (1 - 0.28 * pulse * (1 - Math.cos((this.beat + a) * Math.PI * 0.025))); }
 
   get all(): readonly ActiveEffect[] { return this.list; }
   get(id: EffectId): ActiveEffect | undefined { return this.list.find((e) => e.id === id); }

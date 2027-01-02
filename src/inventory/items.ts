@@ -106,6 +106,9 @@ export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' |
   | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing'
   | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation' | 'breath_of_the_nautilus' | 'infested' | 'oozing' | 'weaving' | 'freezing';
 
+/** What takes the colour of dyes (vanilla #dyeable). */
+export const dyeable = (item: string): boolean => /^blockbound:(leather_(helmet|chestplate|leggings|boots|horse_armor)|wolf_armor)$/.test(item);
+
 export interface ItemDef {
   id: string;
   displayName: string;

@@ -160,9 +160,9 @@ export class TouchControls {
   }
   private useIcon: string | null = null;
 
-  /** Spectators have no inventory: its button goes. */
-  setSpectator(on: boolean): void {
-    this.root.querySelector('.btn-inventory')!.classList.toggle('hidden', on);
+  /** Spectators have no inventory: its button shows where they could go (but not in a minigame). */
+  setSpectator(on: boolean, menu = true): void {
+    this.root.querySelector('.btn-inventory')!.classList.toggle('hidden', on && !menu);
   }
 
   private buttonDown(name: string, at: number): void {

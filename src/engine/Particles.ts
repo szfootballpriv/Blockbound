@@ -45,20 +45,20 @@ export class Particles {
   private geometry: THREE.InstancedBufferGeometry;
   private material: THREE.ShaderMaterial;
   private count = 0;
-  private x = new F(MAX_PARTICLES); private y = new F(MAX_PARTICLES); private z = new F(MAX_PARTICLES);
-  private px = new F(MAX_PARTICLES); private py = new F(MAX_PARTICLES); private pz = new F(MAX_PARTICLES);
-  private vx = new F(MAX_PARTICLES); private vy = new F(MAX_PARTICLES); private vz = new F(MAX_PARTICLES);
-  private age = new Int32Array(MAX_PARTICLES); private life = new Int32Array(MAX_PARTICLES);
+  private x = new F(MAX_PARTICLES + 1); private y = new F(MAX_PARTICLES + 1); private z = new F(MAX_PARTICLES + 1);
+  private px = new F(MAX_PARTICLES + 1); private py = new F(MAX_PARTICLES + 1); private pz = new F(MAX_PARTICLES + 1);
+  private vx = new F(MAX_PARTICLES + 1); private vy = new F(MAX_PARTICLES + 1); private vz = new F(MAX_PARTICLES + 1);
+  private age = new Int32Array(MAX_PARTICLES + 1); private life = new Int32Array(MAX_PARTICLES + 1);
   /** Collision box size (vanilla 0.2, scaled with the particle). */
-  private box = new F(MAX_PARTICLES);
-  private kind = new Uint8Array(MAX_PARTICLES);
+  private box = new F(MAX_PARTICLES + 1);
+  private kind = new Uint8Array(MAX_PARTICLES + 1);
   /** Gravity (vanilla Particle.gravity, applied as vy -= 0.04 * g) and drag per tick. */
-  private grav = new F(MAX_PARTICLES); private fric = new F(MAX_PARTICLES);
-  private back = new Uint8Array(MAX_PARTICLES);
+  private grav = new F(MAX_PARTICLES + 1); private fric = new F(MAX_PARTICLES + 1);
+  private back = new Uint8Array(MAX_PARTICLES + 1);
   /** The colour a spark of a firework turns to, or -1. */
-  private fade = new Int32Array(MAX_PARTICLES);
+  private fade = new Int32Array(MAX_PARTICLES + 1);
   /** Base half-size of sprite particles (their drawn size changes with age). */
-  private size = new F(MAX_PARTICLES);
+  private size = new F(MAX_PARTICLES + 1);
   // Render attributes (one entry per particle instance).
   private aPos: THREE.InstancedBufferAttribute;
   private aSize: THREE.InstancedBufferAttribute;
@@ -72,7 +72,7 @@ export class Particles {
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     const inst = (n: number) => {
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PARTICLES * n), n);
+      const a = new THREE.InstancedBufferAttribute(new Float32Array((MAX_PARTICLES + 1) * n), n);
       a.setUsage(THREE.DynamicDrawUsage);
       return a;
     };
@@ -100,11 +100,24 @@ export class Particles {
     this.mesh = new THREE.Mesh(g, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+    for (const name of ['blockBreak', 'blockHit', 'crumbs', 'explosion', 'flash', 'boom'] as const) {
+      const show = (this[name] as (...a: unknown[]) => void).bind(this);
+      (this as Record<string, unknown>)[name] = (...a: unknown[]) => { this.always = true; show(...a); this.always = false; };
+    }
   }
 
   get liveCount(): number {
     return this.count;
   }
+
+  /** How many the player wants to see (vanilla ParticleStatus). */
+  amount: 'all' | 'decreased' | 'minimal' = 'all';
+  /** True while what breaks or is hit flies apart: that is always shown. */
+  private always = false;
+  /** vanilla LevelRenderer.calculateParticleLevel: of fewer, a third is left out; of few, all. */
+  /** Where the last one added is. */
+  private newest = 0;
+  private left(): boolean { return this.amount !== 'all' && !this.always && (this.amount === 'minimal' || Math.random() < 1 / 3); }
 
   /**
    * Add one particle and return its index. Velocity is randomised and
@@ -112,8 +125,10 @@ export class Particles {
    */
   private spawn(x: number, y: number, z: number, xa: number, ya: number, za: number, layer: number,
     r: number, g: number, b: number, size: number): number {
-    // Past the cap, overwrite a random particle (they are all short-lived).
-    const i = this.count < MAX_PARTICLES ? this.count++ : Math.floor(Math.random() * MAX_PARTICLES);
+    // Past the cap, overwrite a random particle (they are all short-lived). One that is not
+    // wanted goes to the place behind the last, where it is neither moved nor drawn.
+    const i = this.left() ? MAX_PARTICLES : this.count < MAX_PARTICLES ? this.count++ : Math.floor(Math.random() * MAX_PARTICLES);
+    this.newest = i;
     let vx = xa + (Math.random() * 2 - 1) * 0.4;
     let vy = ya + (Math.random() * 2 - 1) * 0.4;
     let vz = za + (Math.random() * 2 - 1) * 0.4;
@@ -481,8 +496,7 @@ export class Particles {
   /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
   spray(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
     this.drip(x, y, z, 0.62, 0.78, 1);
-    const i = this.count - 1;
-    if (i < 0) return;
+    const i = this.newest;
     this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
   }
   /** White breath and fine spray, blown up and hanging a moment before it sinks. */

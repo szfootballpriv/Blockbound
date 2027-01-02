@@ -120,6 +120,12 @@ export interface GameHooks {
   onTotem?(): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
+  /** Home from the End for the first time. */
+  onCredits?(): void;
+  /** A number key with the key to save or load a hotbar held, in creative. */
+  onHotbarKeys?(slot: number, load: boolean): void;
+  /** A spectator's number keys, wheel and middle button: true where they did something. */
+  spectator?: { key(slot: number): void; scroll(by: number): boolean; take(): void; players(list: { id: string; name: string }[]): void };
   /** Something for the chat, the writing in it, or the big words and the list of scores over the world. */
   onWords?(msg: Words): void;
 }
@@ -213,7 +219,7 @@ export class Game {
   yaw = 0;
   pitch = 0;
   state: GameState = 'loading';
-  private nausea = 0;
+  nausea = 0;
   /** How far a portal has taken hold of the view, 0 to 1: a tick ago, now, and as drawn. */
   private portalWas = 0;
   private portalNow = 0;
@@ -240,6 +246,7 @@ export class Game {
   private jumpQueued = false;
   /** What the server was told of the main hand. */
   private lefty = false;
+  private unshown = 0;
   /** Mesh everything anew (F3+A). */
   redraw(): void { this.chunkRenderer.remeshAll(); }
   /** A step ahead is jumped up by itself in the next tick. */
@@ -730,6 +737,14 @@ export class Game {
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
       case 'particle': showSparks(this.particles, msg); break;
       case 'map': this.maps.receive(msg); break;
+      case 'credits': this.hooks.onCredits?.(); break;
+      case 'camera':
+        this.watching = this.mobs.unseen = this.others.unseen = msg.id;
+        this.leaving = false;
+        this.follow();
+        this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
+        break;
+      case 'spectators': this.hooks.spectator?.players(msg.players); break;
       case 'waypoints': this.waypoints = msg.list; this.mayGo = msg.go; this.beams.set(this.waypointsHere()); this.hooks.onWaypoints(); break;
       case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
       case 'gamerule': this.told[msg.name] = msg.value; break;
@@ -851,6 +866,10 @@ export class Game {
     this.renderer.setGamma(s.brightness, s.fullbright);
     const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
     this.hand.lefty = s.mainHand === 'left';
+    this.hand.hides = s.skinParts;
+    if (this.unshown !== s.skinParts) { this.unshown = s.skinParts; this.send({ t: 'skinParts', hide: this.unshown }); }
+    this.particles.amount = s.particles;
+    this.renderer.glint = { speed: s.glintSpeed, strength: s.glintStrength };
     if (this.lefty !== this.hand.lefty) { this.lefty = this.hand.lefty; this.send({ t: 'mainHand', left: this.lefty }); }
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
     if (prev && meshChanged) this.chunkRenderer.remeshAll();
@@ -916,7 +935,7 @@ export class Game {
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
-      spawnPoint: saved?.spawnPoint ?? null, ender: saved?.ender, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
+      spawnPoint: saved?.spawnPoint ?? null, ender: saved?.ender, sawCredits: saved?.sawCredits, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
       rank: this.cheats ? 4 : 0, tags: saved?.tags,
     });
     const { server } = dims.main;
@@ -1145,6 +1164,28 @@ export class Game {
     } else if (mortal(mode)) p.flying = false;
     this.hooks.onFlyingChanged(p.flying);
     this.hooks.onGameMode?.(mode);
+  }
+
+  /** Whose eyes one looks out of, as a spectator. */
+  watching: number | null = null;
+  private leaving = false;
+  /** Carried along with whoever is watched. */
+  private follow(): void {
+    const at = this.watching === null ? null : this.mobs.positionOf(this.watching) ?? this.others.positionOf(this.watching), p = this.physics;
+    if (!at) return;
+    p.x = at.x; p.y = at.y; p.z = at.z;
+    p.vx = p.vy = p.vz = 0;
+  }
+  /** Clicks of a spectator: into somebody's head, or a look into a chest. */
+  private spectatorClicks(): void {
+    const t = this.interaction.target, e = this.interaction.entityTarget;
+    while (this.input.consume('attack')) if (e && this.watching === null) this.send({ t: 'attack', id: e.id });
+    while (this.input.consume('use')) if (t && this.watching === null && B.BLOCKS[t.block].menu) this.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face, height: 0 });
+    while (this.input.consume('tap')) {
+      if (e && this.watching === null) this.send({ t: 'attack', id: e.id });
+      else if (t && this.watching === null && B.BLOCKS[t.block].menu) this.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face, height: 0 });
+    }
+    while (this.input.consume('pick')) this.hooks.spectator?.take();
   }
 
   get spectating(): boolean {
@@ -1512,6 +1553,10 @@ export class Game {
       cam.position.set(e.x + dx * d, e.y + dy * d, e.z + dz * d);
       if (s > 0) cam.rotation.set(-this.pitch, this.yaw + Math.PI, 0);
     }
+    const eyes = this.watching === null ? null : this.mobs.eyesOf(this.watching, a) ?? this.others.eyesOf(this.watching, a);
+    if (eyes) { cam.position.set(eyes.x, eyes.y, eyes.z); cam.rotation.set(eyes.pitch, eyes.yaw, 0); }
+    const kind = eyes && 'type' in eyes ? eyes.type : null;
+    this.renderer.post.kind = kind === 'creeper' ? 'creeper' : kind === 'spider' || kind === 'cave_spider' ? 'spider' : kind === 'enderman' ? 'invert' : 'none';
     // Hurt shake, death roll and view bobbing (vanilla bobHurt + bobView, applied in view space).
     const hurt = this.hurtTime > 0 ? Math.max(0, (this.hurtTime - a) / 10) : 0;
     const walked = this.bobPhase + (this.bobPhase - this.prevBobPhase) * a;
@@ -1540,19 +1585,20 @@ export class Game {
     this.nausea = Math.max(0, Math.min(1, this.nausea + (this.stats.effects.includes('nausea') ? dt / 7.5 : -dt)));
     // vanilla: a portal does the same to the view, spinning faster.
     this.portalView = this.portalWas + (this.portalNow - this.portalWas) * a;
-    this.renderer.setNausea(Math.max(this.nausea, this.portalView), (this.ticks + a) * (this.nausea > 0 ? 7 : 20) * DEG);
+    this.renderer.setNausea(Math.max(this.nausea, this.portalView) * s.distortion, (this.ticks + a) * (this.nausea > 0 ? 7 : 20) * DEG);
 
     // Targeting and interaction.
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     const ex = px, ey = py + this.eyeAt(a), ez = pz;
     this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     if (this.state === 'playing') this.handleHotbarInput();
-    if (this.state === 'playing' && !this.held && !this.trip) {
+    if (this.state === 'playing' && this.spectating) this.spectatorClicks();
+    else if (this.state === 'playing' && !this.held && !this.trip) {
       this.interaction.frame(this.input);
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
     this.link?.flush(); // a click does not wait for the next tick
-    const t = this.mode === 'adventure' || this.bare ? null : this.interaction.target; // (nothing to be broken there: vanilla shows no frame)
+    const aim = this.interaction.target, t = this.mode === 'adventure' || this.bare || this.watching !== null || (this.spectating && aim && !B.BLOCKS[aim.block].menu) ? null : aim; // (nothing to be broken there: vanilla shows no frame)
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
     this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
     const b = this.interaction.breaking;
@@ -1638,7 +1684,7 @@ export class Game {
     env.rain = w.rain;
     env.thunder = w.thunder;
     env.dayTime = this.hour ?? this.dayTime + this.partialTick;
-    env.flash = this.lightning.flash > 0 ? Math.min(1, this.lightning.flash - this.partialTick) : 0;
+    env.flash = this.lightning.flash > 0 && !this.settings().hideFlashes ? Math.min(1, this.lightning.flash - this.partialTick) : 0;
 
     // Is the eye inside a fluid? Fluid fills its cell up to its surface, or fully under more of it.
     const ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
@@ -1656,7 +1702,7 @@ export class Game {
 
     env.nightVision = Math.max(this.effects.nightVision(this.partialTick), env.porthole ? 0.45 : 0);
     env.blindness = this.spectating ? 0 : this.effects.blindness(this.partialTick);
-    env.darkness = this.spectating ? 0 : this.effects.darkness(this.partialTick);
+    env.darkness = this.spectating ? 0 : this.effects.darkness(this.partialTick, this.settings().darknessPulse);
 
     const dark = !this.world.dimension.hasSkyLight || this.spectating || eye.y > this.world.seaLevel - 6 || this.lightAt(eye.x, eye.y, eye.z)[0] > 0 ? 0 : 1;
     this.cavern += Math.sign(dark - this.cavern) * Math.min(Math.abs(dark - this.cavern), dt * 0.8);
@@ -1692,7 +1738,7 @@ export class Game {
         env.enclosed = here.hasSkyLight ? null : { haze: here.starless ? pack(hr * 0.15, hg * 0.15, hb * 0.15) : pack(hr, hg, hb), ambient: here.ambientLight, ...(here.starless ? { end: this.endGlow } : {}) };
       }
     }
-    if (this.world.dimension.starless) Object.assign(this.endGlow, endFlash(env.dayTime));
+    if (this.world.dimension.starless) Object.assign(this.endGlow, endFlash(env.dayTime), this.settings().hideFlashes ? { flash: 0 } : null);
     this.renderer.setEnvironment(env);
     const s = this.settings();
     const ring = this.ringNow();
@@ -1725,14 +1771,20 @@ export class Game {
   private handleHotbarInput(): void {
     const inv = this.inventory;
     let slot = inv.selected;
-    if (this.input.hotbarSelect !== null) { slot = this.input.hotbarSelect; this.input.hotbarSelect = null; }
+    if (this.input.hotbarSelect !== null) {
+      slot = this.input.hotbarSelect; this.input.hotbarSelect = null;
+      const held = this.input.hotbarWith;
+      if (this.spectating) { this.hooks.spectator?.key(slot); slot = inv.selected; }
+      else if (held && this.mode === 'creative') { this.hooks.onHotbarKeys?.(slot, held === 'load'); return; }
+    }
+    if (this.input.hotbarScroll !== 0 && this.spectating && this.hooks.spectator?.scroll(this.input.hotbarScroll)) this.input.hotbarScroll = 0;
     if (this.input.hotbarScroll !== 0 && this.spectating) {
       // vanilla MouseHandler.onScroll: a spectator's wheel changes flying speed by 0.005 a notch, 0 to 0.2.
       const p = this.physics;
       p.flySpeed = Math.min(0.2, Math.max(0, (p.flySpeed ?? 0.05) - this.input.hotbarScroll * 0.005));
       this.input.hotbarScroll = 0;
     }
-    if (this.spectating) { this.input.hotbarSelect = null; return; } // no hotbar while spectating
+    if (this.spectating) return; // no hotbar while spectating
     if (this.input.hotbarScroll !== 0) {
       slot = (((slot + this.input.hotbarScroll) % 9) + 9) % 9;
       this.input.hotbarScroll = 0;
@@ -1856,6 +1908,11 @@ export class Game {
     if (inPortal && !this.fresh && this.portalNow === 0) this.ear.portal('trigger');
     this.portalNow = Math.max(0, Math.min(1, this.portalNow + (inPortal && !this.fresh ? 0.0125 : -0.05)));
     if (this.state === 'dead') { this.deathTicks++; return; }
+    if (this.watching !== null) {
+      this.follow();
+      if (this.input.sneak && !this.leaving && this.state === 'playing') { this.leaving = true; this.send({ t: 'spectate', do: 'stop' }); }
+      return;
+    }
     if (this.sleeping) {
       if (this.sleepTimer < 100) this.sleepTimer++;
       // Lie still; the server ignores positions while we sleep but still wants the view direction.
@@ -2032,7 +2089,7 @@ export class Game {
       id: this.playerId, x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch,
       flags: (p.crouching ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (this.stats.onFire ? PLAYER_ON_FIRE : 0) | (p.onGround ? PLAYER_ON_GROUND : 0) | (use ? PLAYER_USING : 0) | (use === 'off' ? PLAYER_USING_OFF : 0)
         | (this.state === 'dead' ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0),
-      look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId), this.hand.lefty),
+      look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId), this.hand.lefty, this.unshown),
     };
   }
 
@@ -2168,7 +2225,7 @@ export class Game {
           x: at.x, y: at.y, z: at.z, dimension: this.serverPlayer.dimension, portalWait: this.serverPlayer.portal.wait || undefined, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
-          spawnPoint: this.serverPlayer.spawnPoint, ender: savedEnder(this.serverPlayer), shoulders: this.serverPlayer.shoulders,
+          spawnPoint: this.serverPlayer.spawnPoint, ender: savedEnder(this.serverPlayer), ...(this.serverPlayer.sawCredits ? { sawCredits: true } : {}), shoulders: this.serverPlayer.shoulders,
           gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
           tags: this.serverPlayer.tags.size ? [...this.serverPlayer.tags] : undefined,
           waypoints: main.waypoints.savePlayer(this.playerId),

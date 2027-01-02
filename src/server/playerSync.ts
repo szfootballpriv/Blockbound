@@ -19,16 +19,17 @@ function flagsOf(p: ServerPlayer): number {
 }
 
 function lookOf(p: ServerPlayer): PlayerLook {
-  return lookFrom(p.inventory.selectedStack(), p.inventory.offhand, p.inventory.armor, p.stats.effects, p.bobber && !p.bobber.removed ? p.bobber.hand : null, p.lefty);
+  return lookFrom(p.inventory.selectedStack(), p.inventory.offhand, p.inventory.armor, p.stats.effects, p.bobber && !p.bobber.removed ? p.bobber.hand : null, p.lefty, p.bare);
 }
 /** What can be seen of somebody with these things in hand and on, and these effects. */
-export function lookFrom(hand: ItemStack | null, offhand: ItemStack | null, armor: readonly (ItemStack | null)[], effects: ReadonlyMap<EffectId, EffectInstance>, cast: Hand | null, lefty = false): PlayerLook {
+export function lookFrom(hand: ItemStack | null, offhand: ItemStack | null, armor: readonly (ItemStack | null)[], effects: ReadonlyMap<EffectId, EffectInstance>, cast: Hand | null, lefty = false, bare = 0): PlayerLook {
   const inv = { selectedStack: () => hand, offhand, armor };
   const look: PlayerLook = {
     main: inv.selectedStack()?.item ?? '', off: inv.offhand?.item ?? '',
     armor: [0, 1, 2, 3].map((i) => inv.armor[i]?.item ?? '') as PlayerLook['armor'],
   };
   if (lefty) look.lefty = true;
+  if (bare) look.bare = bare;
   const c = effects.size ? effectColour(effects) : null;
   if (c !== null) look.effectColour = c;
   if (effects.has('invisibility')) look.invisible = true;

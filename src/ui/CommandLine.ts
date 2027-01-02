@@ -57,6 +57,9 @@ export class CommandLine {
   }
 
   /** Tab: the next one, if one was put in just before. */
+  /** Is what could come next shown without being asked for? */
+  proposes = true;
+  private wanted = false;
   tab(back: boolean): void {
     if (this.kept) this.step(back ? -1 : 1);
     if (this.listed || this.kept) this.apply(); else this.edited(true);
@@ -72,6 +75,7 @@ export class CommandLine {
 
   /** The line is another than it was. */
   edited(now = false): void {
+    this.wanted = now;
     if (!this.command) { this.forget(); return; }
     this.o.changed?.(true);
     this.drawPaint();
@@ -89,7 +93,8 @@ export class CommandLine {
   /** What could come next, as whoever runs commands here says. */
   advise(a: Advice): void {
     if (!this.on || a.id !== this.asked || !this.command) return;
-    this.advice = a;
+    // (Who does not want to be told still sees the line in its colours, and may ask with Tab.)
+    this.advice = this.proposes || this.wanted ? a : { ...a, list: [] };
     if (!this.kept) this.pick = 0;
     this.draw();
   }

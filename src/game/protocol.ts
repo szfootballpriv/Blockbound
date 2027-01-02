@@ -274,6 +274,10 @@ export interface MobExtra {
   glint?: number;
   /** The trims on its armor, as "pattern:material". */
   trims?: Partial<Record<EquipSlot, string>>;
+  /** What of it was dyed, in which colour; `body`: a mount's armor. */
+  dyes?: Partial<Record<EquipSlot | 'body', number>>;
+  /** Holds things in its left hand. */
+  lefty?: true;
   /** Outlined, and seen through walls. */
   glowing?: true;
   /** The mob it rides. */
@@ -367,7 +371,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; /** Their main hand is the left one. */ lefty?: true; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; /** Their main hand is the left one. */ lefty?: true; /** Parts of the outer layer of their skin that they do not show, a bit each. */ bare?: number; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {
@@ -400,6 +404,8 @@ export type ClientMessage =
   | { t: 'selectSlot'; slot: number }
   /** Which hand is the main one. */
   | { t: 'mainHand'; left: boolean }
+  /** Which parts of the outer layer of one's skin are not shown. */
+  | { t: 'skinParts'; hide: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
   | { t: 'breakBlock'; x: number; y: number; z: number }
@@ -449,6 +455,10 @@ export type ClientMessage =
   | { t: 'extinguish'; x: number; y: number; z: number }
   /** Attack the entity `id` (vanilla ServerboundInteractPacket ATTACK); the server checks reach. */
   | { t: 'attack'; id: number }
+  /** A spectator: out of somebody's eyes again, who there is to go to, and there. */
+  /** The credits have been read, or skipped. */
+  | { t: 'creditsRead' }
+  | { t: 'spectate'; do: 'stop' | 'list' | 'go'; id?: string }
   /** A jab with a spear along the look. */
   | { t: 'stab' }
   /** Use the held item on the entity `id` (shears on a sheep). */
@@ -585,5 +595,10 @@ export type ServerMessage =
   | { t: 'waypoints'; list: Waypoint[]; go: boolean }
   /** A map as this player is to see it; `patch`: the part of its picture that is new. */
   | ({ t: 'map' } & MapView)
+  /** A spectator sees through the eyes of this one (null: their own). */
+  | { t: 'camera'; id: number | null }
+  /** Home from the End for the first time. */
+  | { t: 'credits' }
+  | { t: 'spectators'; players: { id: string; name: string }[] }
   /** A game rule clients go by. */
   | { t: 'gamerule'; name: 'immediate_respawn' | 'reduced_debug_info'; value: boolean };

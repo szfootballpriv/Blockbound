@@ -18,6 +18,9 @@ import { Gamepad } from '../input/Gamepad';
 import { Hud } from '../ui/Hud';
 import { Subtitles, narrate } from '../ui/Subtitles';
 import { ModeSwitch } from '../ui/ModeSwitch';
+import { SpectatorMenu } from '../ui/SpectatorMenu';
+import { CreditsScreen } from '../ui/Credits';
+import { readHotbars, saveHotbar } from '../inventory/savedHotbars';
 import { TIPS } from '../ui/itemText';
 import { paintHud } from '../clips/hudPainter';
 import { InventoryScreen } from '../ui/InventoryScreen';
@@ -29,7 +32,7 @@ import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/Soun
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
 import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
-import { VIEWS, keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
+import { MOST_FPS, VIEWS, keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { MccSession, mccMeta, ownAnswers } from '../mcc/MccSession';
@@ -230,6 +233,8 @@ export class App {
         armor?.forEach((s, i) => { if (s) clear(ARMOR_SLOT_BASE + i); });
         if (offhand) clear(OFFHAND_SLOT);
       },
+      hotbar: (row, load) => this.hotbarKeys(row, load),
+      hotbarKeys: () => (this.touchMode ? null : keyName(keyOf(this.settings.keys, 'saveHotbar'))),
       button: (index) => this.game?.send({ t: 'menuButton', index }),
       placeRecipe: (id, most) => this.game?.send({ t: 'placeRecipe', id, most }),
       bookPrefs: () => ({ open: this.settings.recipeBook, makeable: this.settings.recipesMakeable }),
@@ -247,6 +252,7 @@ export class App {
       minigames: () => this.mccMenus.home(),
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
+      credits: (back) => this.showCredits(true, back),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
       renameWorld: async (meta, name) => { await this.storage.saveWorld({ ...meta, name }); },
       backupWorld: async (meta) => {
@@ -280,6 +286,8 @@ export class App {
     }, () => this.settings);
     this.subtitles = new Subtitles(uiRoot);
     this.sound.onHeard = (name, at) => this.subtitles.heard(name, at);
+    this.credits = new CreditsScreen(uiRoot);
+    this.spectators = new SpectatorMenu(uiRoot, { ask: () => this.game?.send({ t: 'spectate', do: 'list' }), go: (id) => this.game?.send({ t: 'spectate', do: 'go', id }), heading: () => 'Teleport to Player' });
     this.modes = new ModeSwitch(uiRoot, (m) => this.game?.send({ t: 'command', text: `gamemode ${m}` }));
     this.kbm.onDebug = (code) => this.debugKey(code);
     this.kbm.onDebugUp = () => { if (this.game) this.modes.take(this.game.mode); };
@@ -343,7 +351,7 @@ export class App {
     this.netSkins.onNews = () => this.skinMenus.told();
     this.netSkins.onTrouble = (t) => this.hud.toast(`Your skin could not be sent: ${t}`);
     faces.skin = (own) => (this.wardrobe.others || own.id === this.online.me?.outfit.own?.id ? this.netSkins.get(own) : null);
-    this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin });
+    this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin, hide: this.settings.skinParts });
     this.wireOnline();
     this.setVolumes(this.settings);
     this.setHelpers(this.settings);
@@ -361,6 +369,7 @@ export class App {
       if (!e.repeat) this.toggleFullscreen();
     });
     window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
+    for (const e of ['keydown', 'mousemove', 'mousedown', 'wheel', 'touchstart', 'touchmove'] as const) window.addEventListener(e, () => { this.touchedAt = performance.now(); }, { passive: true, capture: true });
     window.addEventListener('pagehide', () => { void this.game?.save(); });
     // Ctrl sprints (Java default), and Ctrl+W would close the tab: ask first while a world is open.
     window.addEventListener('beforeunload', (e) => {
@@ -494,8 +503,10 @@ export class App {
   }
   private readonly subtitles: Subtitles;
   private readonly modes: ModeSwitch;
+  private spectators!: SpectatorMenu;
+  private credits!: CreditsScreen;
 
-  private setHelpers(s: Settings): void { this.hud.setHands(s.attackIndicator, s.mainHand === 'left'); this.subtitles.on = s.subtitles; this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
+  private setHelpers(s: Settings): void { this.hud.toastTime = s.toastTime; this.chat.setLook(s); this.hud.setHands(s.attackIndicator, s.mainHand === 'left'); this.subtitles.on = s.subtitles; this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
 
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
@@ -505,6 +516,7 @@ export class App {
     if (key === 'clips') this.setClips();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (key === 'attackIndicator' || key === 'mainHand' || key === 'subtitles' || key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor' || key === 'showCombat') this.setHelpers(s);
+    if (key.startsWith('chat') || key === 'toastTime') this.setHelpers(s);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
@@ -862,6 +874,14 @@ export class App {
           this.inventoryScreen.update(snap);
         },
         onHotbar: () => this.ui.hotbar(),
+        onCredits: () => this.showCredits(true),
+        onHotbarKeys: (slot, load) => this.hotbarKeys(slot, load),
+        spectator: {
+          key: (slot) => { if (!this.mcc) this.spectators.press(slot); },
+          scroll: (by) => { const on = this.spectators.open; if (on) this.spectators.scroll(by); return on; },
+          take: () => { if (this.mcc) return; if (this.spectators.open) this.spectators.take(); else this.spectators.show(); },
+          players: (list) => this.spectators.receive(list),
+        },
         onFlyingChanged: (f) => this.touch.setFlying(f),
         onAttackStrength: (f, ready) => this.hud.setAttackStrength(f, ready),
         toast: (m) => this.hud.toast(m),
@@ -938,8 +958,9 @@ export class App {
     const labels: Record<GameMode, string> = { survival: '', creative: 'Creative Mode', adventure: 'Adventure Mode', spectator: 'Spectator Mode' };
     this.hud.setModeLabel(labels[g.mode]);
     this.hud.setSpectator(g.mode === 'spectator');
+    if (g.mode !== 'spectator') this.spectators.hide();
     this.hud.setStats(g.stats, !mortal(g.mode));
-    this.touch.setSpectator(g.mode === 'spectator');
+    this.touch.setSpectator(g.mode === 'spectator', !this.mcc);
   }
 
   /** `again`: back from a screen of the menu. */
@@ -1037,10 +1058,33 @@ export class App {
     if (this.game?.state === 'playing' && !this.touchMode && !this.deathScreen.visible) this.pause();
   }
 
+  /** The words after the dragon and who made the game; a world of one's own waits meanwhile. */
+  private showCredits(talk: boolean, back?: () => void): void {
+    const g = this.game;
+    if (talk && g) { this.closeInventory(); g.setState('paused'); this.kbm.unlock(); }
+    this.sound.unlock();
+    this.credits.show(g?.playerName ?? this.online.me?.username ?? 'Player', talk, () => {
+      if (back) { back(); return; }
+      g?.send({ t: 'creditsRead' });
+      if (this.game === g && g) this.resume();
+    });
+  }
+
+  /** Keep the hotbar there is, or bring a kept one back (vanilla CreativeModeInventoryScreen.handleHotbarLoadOrSave). */
+  private hotbarKeys(row: number, load: boolean): void {
+    const g = this.game;
+    if (!g || g.mode !== 'creative') return;
+    if (load) readHotbars()[row].forEach((stack, slot) => g.send({ t: 'creativeSetSlot', slot, stack }));
+    else { saveHotbar(row, g.inventory.slots.slice(0, 9)); this.inventoryScreen.redrawPage(); }
+    const with_ = (id: 'loadHotbar' | 'saveHotbar') => `${keyName(keyOf(this.settings.keys, id))} + ${row + 1}`;
+    this.hud.toast(load ? `Hotbar ${row + 1} is back` : this.touchMode ? `Saved as hotbar ${row + 1}` : `Saved as hotbar ${row + 1} (${with_('loadHotbar')} brings it back)`);
+  }
+
   openInventory(): void {
     const g = this.game;
-    // Spectators have no inventory to open.
-    if (!g || g.state !== 'playing' || g.spectating) return;
+    if (!g || g.state !== 'playing') return;
+    // Spectators have no inventory to open: where they could go instead.
+    if (g.spectating) { if (!this.mcc) { if (this.spectators.open) this.spectators.hide(); else this.spectators.show(); } return; }
     if (this.mcc && this.mcc.view?.at === 'lobby') { this.openMcc(() => this.mccMenus.home()); return; }
     // The server answers with the 2x2 crafting menu (synchronously in singleplayer).
     g.send({ t: 'openInventory' });
@@ -1250,8 +1294,26 @@ export class App {
     return `${k('forward')}/${k('back')}: ahead and astern. ${k('left')}/${k('right')}: steer. ${b.type === 'submarine' ? `${k('jump')}: up. ${k('flyDown')}: down. ` : ''}${out}`;
   }
 
+  /** When something was last touched, and when the next picture is due, if there are to be fewer than the screen shows. */
+  private touchedAt = performance.now();
+  private nextAt = 0;
+  /** Pictures a second at most; fewer once nobody has touched anything for a minute, and fewer still after ten (vanilla FramerateLimitTracker). */
+  private most(now: number): number {
+    const { maxFps, idleFps } = this.settings, away = idleFps && this.game?.state === 'playing' ? now - this.touchedAt : 0;
+    return Math.min(maxFps, away > 600_000 ? 10 : away > 60_000 ? 30 : MOST_FPS);
+  }
+  private tooSoon(now: number): boolean {
+    if (this.pad.active) this.touchedAt = now;
+    const most = this.most(now), every = 1000 / most;
+    if (most >= MOST_FPS) return false;
+    if (now < this.nextAt - 1) return true;
+    this.nextAt = now - this.nextAt > every ? now + every : this.nextAt + every;
+    return false;
+  }
+
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
+    if (this.tooSoon(now)) return;
     const interval = now - this.lastFrame, dt = Math.min(0.25, interval / 1000);
     this.lastFrame = now;
     this.fpsFrames++;
@@ -1262,7 +1324,7 @@ export class App {
     }
     const g = this.game, began = performance.now();
     this.pad.update(dt, { playing: g?.state === 'playing', craft: g ? this.craft : null });
-    if (this.settings.dynamicResolution && g?.state === 'playing' && !document.hidden) {
+    if (this.settings.dynamicResolution && this.most(now) > 60 && g?.state === 'playing' && !document.hidden) {
       if (this.pace.frame(interval, this.worked - this.renderer.drawn)) { this.renderer.setPaceScale(this.pace.scale); keepPace(this.pace.kept); }
       if (this.pace.capped && !this.toldCapped) { this.toldCapped = true; this.hud.toast('Your browser allows only 30 pictures a second. Turn off Low Power Mode, or plug in, for more.', 9000); }
     }
@@ -1303,6 +1365,7 @@ export class App {
       const next = this.input.consume('attack') || this.input.consume('tap'), back = this.input.consume('use');
       if (next || back) void this.mcc.ask({ do: 'next', back });
     }
+    this.spectators.frame();
     this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.commandEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
@@ -1324,6 +1387,7 @@ export class App {
     }
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.setPortal(g.portalView);
+    this.hud.queasy(g.nausea * (1 - this.settings.distortion));
     this.marks.frame(this.renderer.camera, innerWidth, innerHeight, this.settings.waypoints !== 'off' && (g.state === 'playing' || g.state === 'inventory') && !g.travelling);
     this.hud.update(now);
     this.titles.frame(now);

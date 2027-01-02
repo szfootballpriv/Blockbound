@@ -10,11 +10,11 @@ import * as B from '../world/blocks';
  * 26.4), as far as this game has the items.
  */
 
-export const JOBS = ['none', 'farmer', 'fisherman', 'shepherd', 'fletcher', 'butcher', 'leatherworker', 'mason', 'toolsmith', 'weaponsmith', 'armorer', 'cleric', 'librarian', 'cartographer'] as const;
+export const JOBS = ['none', 'farmer', 'fisherman', 'shepherd', 'fletcher', 'butcher', 'leatherworker', 'mason', 'toolsmith', 'weaponsmith', 'armorer', 'cleric', 'librarian', 'cartographer', 'nitwit'] as const;
 export type Job = (typeof JOBS)[number];
 export const JOB_NAMES: Record<Job, string> = {
   none: 'Villager', farmer: 'Farmer', fisherman: 'Fisherman', shepherd: 'Shepherd', fletcher: 'Fletcher', butcher: 'Butcher', leatherworker: 'Leatherworker',
-  mason: 'Mason', toolsmith: 'Toolsmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', cleric: 'Cleric', librarian: 'Librarian', cartographer: 'Cartographer',
+  mason: 'Mason', toolsmith: 'Toolsmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', cleric: 'Cleric', librarian: 'Librarian', cartographer: 'Cartographer', nitwit: 'Nitwit',
 };
 /** Novice to master (vanilla VillagerData), and the experience each level starts at. */
 export const LEVEL_NAMES = ['', 'Novice', 'Apprentice', 'Journeyman', 'Expert', 'Master'];
@@ -78,7 +78,7 @@ const dyes = (colours: string[], max: number, xp: number) => colours.map((c) => 
 const chart = (map: MapKind, price: number, xp: number): Ware => ({ a: ['emerald', price], b: ['compass', 1], gives: ['filled_map', 1], max: 12, xp, mult: 0.2, map });
 
 /** By job and level (index 0 is novice). A villager learns two of a level's lines when it gets there. */
-export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
+export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
   farmer: [
     [buy('wheat', 20, 16, 2), buy('potato', 26, 16, 2), buy('carrot', 22, 16, 2), buy('beetroot', 15, 16, 2), sell('bread', 1, 6, 16, 1)],
     [sell('pumpkin_pie', 1, 4, 12, 5), sell('apple', 1, 4, 16, 5), buy('pumpkin', 6, 12, 10)],
@@ -235,7 +235,7 @@ const sameOffer = (o: Offer, w: Ware) => o.gives.map?.kind === w.map && o.a.item
  * offer yet.
  */
 export function learnt(job: Job, level: number, known: readonly Offer[], rand: () => number, chart?: (kind: MapKind) => ItemStack | null): Offer[] {
-  if (job === 'none') return [];
+  if (job === 'none' || job === 'nitwit') return [];
   const list = TRADES[job], out: Offer[] = [];
   for (let l = level; l >= 1 && out.length < 2; l--) {
     // (Every enchanted book is another one.)

@@ -101,6 +101,10 @@ export class BlockUses {
     if (!held || held.item === 'blockbound:water_bucket' || !itemWorks(id, held.item) || !this.s.mayChange(x, y, z)) return null;
     const mid = [x + 0.5, y + 0.5, z + 0.5] as const, fire = B.CAMPFIRE_STATE[id], more = fire ? null : this.more.work(p, x, y, z, face);
     if (more !== null) return more;
+    if (held.map) {
+      const kept = this.s.blockEntities.keptAt(x, y, z)?.data;
+      return this.s.maps.banner(w, held.map, x, y, z, kept?.kind === 'banner' ? kept.name : undefined);
+    }
     if (held.item === potionItem('water')) {
       // vanilla PotionItem.useOn: earth and water make mud.
       if (face === 3) return null;

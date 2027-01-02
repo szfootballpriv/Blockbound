@@ -1450,6 +1450,7 @@ export class MobManager implements MobEnv {
       m.ramWait = ramPause(m, this);
       m.jumpWait = jumpPause(this);
     }
+    m.lefty = this.rand() < 0.05;
     if (type === 'armadillo') m.scuteTime = scutePause(this);
     if (type === 'panda') { setGenes(m, randomGene(() => this.rand()), randomGene(() => this.rand())); m.canPickUpLoot = true; }
     if (type === 'frog') { m.variant = frogVariantFor(this.biomeAt(x, z) ?? ''); m.jumpWait = frogJumpPause(this); }
@@ -2982,7 +2983,7 @@ export class MobManager implements MobEnv {
    * breeding food; its owner can dye its collar, and anything else tells it
    * to sit or stand. 'used' takes one of the item.
    */
-  interactPet(m: Mob, playerId: string, item: string | null, damage = 0): 'used' | 'done' | 'sheared' | false {
+  interactPet(m: Mob, playerId: string, item: string | null, damage = 0, held?: ItemStack | null): 'used' | 'done' | 'sheared' | false {
     if (!m.alive || !m.def.tameable) return false;
     if (m.type === 'parrot') return this.interactParrot(m, playerId, item);
     const food = !!item && m.def.food.includes(item);
@@ -3013,7 +3014,7 @@ export class MobManager implements MobEnv {
       // vanilla Wolf.mobInteract: put armor on it, cut it off with shears, or mend it with scutes while it sits.
       const worn = m.wolfArmor;
       if (item === 'blockbound:wolf_armor' && !worn && !m.baby) {
-        m.setEquip('chest', damage > 0 ? { item, count: 1, damage } : { item, count: 1 });
+        m.setEquip('chest', held ? copyStack(held, 1) : damage > 0 ? { item, count: 1, damage } : { item, count: 1 });
         m.dropChances.chest = 2;
         this.sound(m, 'item.armor.equip_generic');
         return 'used';
@@ -3336,6 +3337,7 @@ export class MobManager implements MobEnv {
     const m = this.spawnFinalized(b.type as MobType, b.x, b.y, b.z, b.yaw, 'structure');
     m.persistent = true;
     if (b.note === 'baby') { if (m.isAnimal) m.setGrowAge(bornAt(m.type)); else m.baby = true; }
+    if (b.note === 'nitwit' && m.trader) { m.trader.job = 'nitwit'; dress(m); }
     if (b.note === 'captain') m.setEquip('head', { item: 'blockbound:white_banner', count: 1 });
   }
 
@@ -3437,6 +3439,7 @@ export class MobManager implements MobEnv {
     };
     if (m.type === 'shulker_bullet') return null;
     this.endow(m);
+    m.lefty = s.lefty === true;
     if (m.shell && Number.isInteger(s.face)) m.shell.face = Math.max(0, Math.min(5, s.face!));
     if (m.def.thing) { m.based = s.based === true; m.loadMarks(s); m.age = Math.max(0, Math.round(num(s.age, 0))); this.add(m); return m; }
     if (m.def.craft || m.def.cart) {

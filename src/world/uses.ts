@@ -1,4 +1,4 @@
-import { CAULDRON, CAULDRON_LEVEL, IS_CAULDRON, stOf, ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASSES, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { BANNER_STATE, CAULDRON, CAULDRON_LEVEL, IS_CAULDRON, stOf, ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASSES, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -81,6 +81,7 @@ export function itemWorks(id: number, held: string | null): boolean {
   if (kind === 'shovel') return !!CAMPFIRE_STATE[id]?.lit || PATHS.has(id);
   if (kind === 'shears') return id === PUMPKIN;
   if (held === 'blockbound:compass') return id === LODESTONE;
+  if (held === 'blockbound:filled_map') return !!BANNER_STATE[id];
   if (held === 'blockbound:honeycomb') return WAXED.has(id);
   const st = ST_STATE[id];
   if (held === 'blockbound:brush') return st?.kind === 'suspicious';

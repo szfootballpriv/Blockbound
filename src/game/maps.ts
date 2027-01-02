@@ -35,10 +35,10 @@ export const MAP_KINDS = {
   warm_ruins: { name: 'Warm Ocean Ruins Map', mark: 'ruins', to: 'ocean_ruin:warm', scale: 2 },
 } as const;
 export type MapKind = keyof typeof MAP_KINDS;
-export type MarkKind = (typeof MAP_KINDS)[MapKind]['mark'] | 'you' | 'other' | 'far' | 'farther';
+export type MarkKind = (typeof MAP_KINDS)[MapKind]['mark'] | 'banner' | 'you' | 'other' | 'far' | 'farther';
 
 /** Something on a map: where (from -128 to 127 across it), and which way it looks, in sixteenths of a turn to the right from north. */
-export interface MapMark { k: MarkKind; x: number; z: number; r: number }
+export interface MapMark { k: MarkKind; x: number; z: number; r: number; /** A banner's colour (0xrrggbb) and name. */ c?: number; n?: string }
 
 /** Part of a map's picture, packed. */
 export interface MapPatch { x: number; z: number; w: number; h: number; px: string }

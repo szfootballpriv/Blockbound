@@ -28,6 +28,9 @@ export const BINDS = [
   { id: 'hotbar9', name: 'Hotbar Slot 9', group: 'Inventory', key: 'Digit9' },
   { id: 'inventory', name: 'Open/Close Inventory', group: 'Inventory', key: 'KeyE' },
   { id: 'swapHands', name: 'Swap Item With Offhand', group: 'Inventory', key: 'KeyF' },
+  // (Held, with the key of a hotbar slot.)
+  { id: 'saveHotbar', name: 'Save Hotbar Activator', group: 'Creative Mode', key: 'KeyC', held: true },
+  { id: 'loadHotbar', name: 'Load Hotbar Activator', group: 'Creative Mode', key: 'KeyX', held: true },
   { id: 'chat', name: 'Open Chat', group: 'Multiplayer', key: 'KeyT', also: 'Enter' },
   { id: 'command', name: 'Open Command', group: 'Multiplayer', key: 'Slash' },
   { id: 'players', name: 'List Players', group: 'Multiplayer', key: 'Tab' },
@@ -39,7 +42,7 @@ export const BINDS = [
   { id: 'screenshot', name: 'Take Screenshot', group: 'Miscellaneous', key: 'F2' },
   { id: 'fullscreen', name: 'Toggle Fullscreen', group: 'Miscellaneous', key: 'F11' },
   { id: 'debug', name: 'Debug Info', group: 'Miscellaneous', key: 'F3' },
-] as const satisfies readonly { id: string; name: string; group: string; key: string; also?: string }[];
+] as const satisfies readonly { id: string; name: string; group: string; key: string; also?: string; held?: true }[];
 
 export type BindId = (typeof BINDS)[number]['id'];
 /** Only what the player has changed: action -> key. */
@@ -67,8 +70,9 @@ export function withKey(keys: Keys, id: BindId, code: string | null): Keys {
 
 /** The other actions on the same key as this one. */
 export function clashes(keys: Keys, id: BindId): BindId[] {
-  const k = keyOf(keys, id);
-  return k ? BINDS.filter((b) => b.id !== id && keyOf(keys, b.id) === k).map((b) => b.id) : [];
+  const k = keyOf(keys, id), held = (b: (typeof BINDS)[number]) => 'held' in b;
+  if (!k || BINDS.some((b) => b.id === id && held(b))) return [];
+  return BINDS.filter((b) => b.id !== id && !held(b) && keyOf(keys, b.id) === k).map((b) => b.id);
 }
 
 /**

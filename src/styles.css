@@ -1049,14 +1049,15 @@ body:has(.screen:not(.hidden)) .match-hud { display: none; }
 
 /* ---------- Chat ---------- */
 .chat { position: fixed; inset: 0; z-index: 4; pointer-events: none !important; }
-.chat-log { position: absolute; left: calc(2 * var(--px)); bottom: calc(48 * var(--px)); width: min(calc(220 * var(--px)), 60vw); max-height: calc(90 * var(--px)); overflow: hidden; font-size: calc(7 * var(--px)); line-height: 1.35; }
-.chat-log .line { background: rgba(0, 0, 0, .5); padding: calc(.6 * var(--px)) calc(3 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; overflow-wrap: anywhere; transition: opacity .8s; }
+.chat-log { position: absolute; left: calc(2 * var(--px)); bottom: calc(48 * var(--px)); width: min(calc(220 * var(--px) * var(--chat-wide, 1)), 90vw); max-height: calc(90 * var(--px) * var(--chat-high, 1)); overflow: hidden; font-size: calc(7 * var(--px) * var(--chat-size, 1)); line-height: calc(1.35 + var(--chat-gap, 0)); }
+.chat.plain .chat-log .line, .chat.plain .chat-log .line * { color: #fff !important; }
+.chat-log .line { opacity: var(--chat-text, 1); background: rgba(0, 0, 0, var(--chat-back, .5)); padding: calc(.6 * var(--px)) calc(3 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; overflow-wrap: anywhere; transition: opacity .8s; }
 .chat:not(.open) .chat-log .line.old { opacity: 0; }
 .chat-log b { font-weight: normal; } .chat-log b.owner { color: #ffaa00; } .chat-log b.admin { color: #ff8a7a; }
 .chat-log i { color: #9ad7ff; font-style: normal; }
 .chat-log .private { color: #d9a8ff; } .chat-log .private i { color: #b98be0; }
 .chat-log .join, .chat-log .leave { color: #ffff55; } .chat-log .info { color: #c8d8ff; } .chat-log .warn { color: #ff7a6a; }
-.chat.open .chat-log { pointer-events: auto; overflow-y: auto; max-height: min(calc(150 * var(--px)), 60vh); bottom: calc(24 * var(--px)); width: min(calc(300 * var(--px)), 80vw); }
+.chat.open .chat-log { pointer-events: auto; overflow-y: auto; max-height: min(calc(150 * var(--px) * var(--chat-high, 1)), 60vh); bottom: calc(24 * var(--px)); width: min(calc(300 * var(--px) * var(--chat-wide, 1)), 90vw); }
 .chat.open .chat-log [data-from] { cursor: pointer; }
 .chat-bar { position: absolute; left: calc(2 * var(--px)); right: calc(2 * var(--px)); bottom: calc(2 * var(--px)); display: flex; gap: calc(2 * var(--px)); pointer-events: auto; }
 .chat-bar.hidden { display: none; }
@@ -1495,3 +1496,16 @@ body:has(.mcc-hud:not(.hidden):is([data-game=hole_in_the_wall], [data-game=tgtto
 .beacon-pay { display: flex; align-items: center; justify-content: flex-end; gap: calc(3 * var(--px)); }
 .beacon-takes { display: flex; gap: calc(2 * var(--px)); margin-right: auto; }
 .beacon-takes img { width: calc(16 * var(--px)); height: calc(16 * var(--px)); image-rendering: pixelated; }
+
+/* Hotbars one has kept: a line with the number and two buttons over each. */
+.palette.kept .kept-head { grid-column: 1 / -1; display: flex; align-items: center; gap: calc(3 * var(--px)); height: calc(13 * var(--px)); padding-top: calc(2 * var(--px)); } .palette.kept .kept-head span { flex: 1; color: #404040; text-shadow: none; }
+.palette.kept .kept-head .btn { width: auto; min-width: 0; height: calc(11 * var(--px)); padding: 0 calc(5 * var(--px)); margin: 0; font-size: calc(7 * var(--px)); line-height: 1; } .palette.kept .none-yet { opacity: 0.6; }
+/* Where a spectator could go. */
+.spectator-menu { position: fixed; left: 50%; bottom: calc(4 * var(--px)); transform: translateX(-50%); text-align: center; z-index: 6; } .spectator-menu.hidden { display: none; }
+.spectator-menu .tip { color: #fff; margin-bottom: calc(4 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; white-space: nowrap; }
+.spectator-menu .places { display: flex; background: rgba(0, 0, 0, 0.55); padding: var(--px); } .spectator-menu .slot { position: relative; width: calc(20 * var(--px)); height: calc(20 * var(--px)); padding: 0; border: var(--px) solid #ffffff38; background: none; color: #fff; font: inherit; overflow: hidden; cursor: pointer; } .spectator-menu .slot:disabled { cursor: default; }
+.spectator-menu .slot.selected { border-color: #fff; background: #ffffff30; } .spectator-menu .slot img { position: static; width: calc(13 * var(--px)); height: calc(13 * var(--px)); display: block; margin: 0 auto; image-rendering: pixelated; } .spectator-menu .slot b { font-size: calc(12 * var(--px)); line-height: calc(17 * var(--px)); } .spectator-menu .who { display: block; font-size: calc(4 * var(--px)); line-height: 1; white-space: nowrap; }
+
+/* Nausea for whoever does not want the view bent. */
+.queasy-overlay { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(40, 110, 30, .18), rgba(30, 120, 20, .62)); }
+.hud.spectator .queasy-overlay { display: none; }

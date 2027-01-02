@@ -320,8 +320,9 @@ const ARMOR: Record<HorseArmorMaterial, { plate: RGB; dark: RGB; light: RGB; clo
 };
 
 /** Horse armor over the same bones: a crinet and chamfron, a breastplate and a skirted barding. */
-export function horseArmorModel(material: HorseArmorMaterial): ModelDef {
-  const c = ARMOR[material];
+export function horseArmorModel(material: HorseArmorMaterial, dye?: number): ModelDef {
+  const own: RGB = dye === undefined ? [0, 0, 0] : [dye >> 16, dye >> 8 & 255, dye & 255];
+  const c = dye === undefined ? ARMOR[material] : { ...ARMOR[material], plate: own, dark: mul(own, 0.62), light: mix(own, [255, 255, 255], 0.22), cloth: mul(own, 0.8) };
   const worn: Record<string, CubeDef[]> = {
     body: [{ from: [-5, 11, -12], size: [10, 10, 22], inflate: 0.3 }],
     head: [

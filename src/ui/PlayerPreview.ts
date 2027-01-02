@@ -98,7 +98,8 @@ export class PlayerPreview {
 
   private look: unknown = '';
   /** Another set of clothes, or a skin over them all. */
-  setLook(o: Outfit | null, skin: Skin | null = null): void {
+  setLook(o: Outfit | null, skin: Skin | null = null, hide = 0): void {
+    if (this.player) (this.player.mesh.material as THREE.ShaderMaterial).uniforms.uHideHeld.value = hide * 2;
     const key = skin ?? (o ? `${o.shirt},${o.hair},${o.skin}` : '');
     if (!this.player || key === this.look) return;
     this.look = key;

@@ -2,7 +2,8 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { BOAT_WOODS, boatType } from '../mobs/crafts';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { PAINTS } from '../world/colourBlocks';
-import { TAGS, getItem } from './items';
+import { TAGS, dyeable, getItem } from './items';
+import { DYE_LIGHT } from '../world/beacon';
 import { ALL_WOODS, NEW_WOODS } from '../world/buildingBlocks';
 import { arrowItem } from './potions';
 import { copyStack, fitsInBox, type ItemStack } from './Inventory';
@@ -561,13 +562,28 @@ function dippedResult(grid: (ItemStack | null)[]): ItemStack | null {
   return at?.lingers && at.potion && grid.every((s, i) => i === 4 || s?.item === 'blockbound:arrow') ? { item: arrowItem(at.potion), count: 8 } : null;
 }
 
+/** Leather, a horse's of leather too, and a wolf's armor in the colour dyes make together, over the one it has (vanilla DyedItemColor.applyDyes). */
+function dyedResult(grid: (ItemStack | null)[]): ItemStack | null {
+  const all = grid.filter((s): s is ItemStack => !!s), worn = all.filter((s) => dyeable(s.item)), dyes = all.filter((s) => s.item.endsWith('_dye'));
+  if (worn.length !== 1 || !dyes.length || dyes.length + 1 !== all.length) return null;
+  return { ...copyStack(worn[0], 1), dye: mixDyes(worn[0].dye, dyes.map((s) => DYE_LIGHT[s.item.slice('blockbound:'.length, -'_dye'.length)])) };
+}
+export function mixDyes(has: number | undefined, dyes: readonly number[]): number {
+  const all = has === undefined ? dyes : [has, ...dyes], sum = [0, 0, 0];
+  let most = 0;
+  for (const c of all) { const rgb = [c >> 16, c >> 8 & 255, c & 255]; most += Math.max(...rgb); rgb.forEach((v, i) => { sum[i] += v; }); }
+  const mean = sum.map((v) => Math.floor(v / all.length)), bright = most / all.length, top = Math.max(...mean);
+  const [r, g, b] = mean.map((v) => Math.floor(v * bright / top));
+  return r << 16 | g << 8 | b;
+}
+
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
   const maps = mapResult(grid);
   if (maps) return maps;
   const bang = fireworkResult(grid);
   if (bang) return bang;
-  const dipped = dippedResult(grid);
+  const dipped = dippedResult(grid) ?? dyedResult(grid);
   if (dipped) return dipped;
   const r = findCraftingRecipe(grid, size);
   // A decorated pot shows what it was made of: back, left, right and front (vanilla DecoratedPotRecipe).

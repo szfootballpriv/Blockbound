@@ -5,6 +5,7 @@ import { placeTip } from './tip';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
+import { readHotbars } from '../inventory/savedHotbars';
 import { CREATIVE_TABS, creativeRank, creativeTabs, type CreativeTab } from '../inventory/creativeTabs';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
@@ -38,6 +39,9 @@ export interface InventoryActions {
   creativeKey(stack: ItemStack, to: number): void;
   /** What is held goes; or, on one's own page with Shift, everything one has (vanilla). */
   creativeTrash(all: boolean): void;
+  /** Keep the hotbar as the one of this number, or bring that one back; and the key that keeps one (null: touch). */
+  hotbar(row: number, load: boolean): void;
+  hotbarKeys(): string | null;
   /** A stonecutter's pattern or a trader's offer was picked. */
   button(index: number): void;
   /** A name was written at an anvil. */
@@ -47,6 +51,8 @@ export interface InventoryActions {
 
 /** The creative page that shows one's own things (vanilla's Survival Inventory tab). */
 const MINE = 'mine';
+/** And the one with the hotbars one has kept. */
+const KEPT = 'hotbars';
 const LIST_HINT = 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.', OWN_HINT = 'Everything you have. Shift-click moves an item between the hotbar and the rest. Shift-click the bin to clear it all.';
 
 /** Touch: holding a slot this long acts as a right click (split a stack / place one). */
@@ -81,7 +87,7 @@ export class InventoryScreen {
   mapPicture: ((id: number) => HTMLCanvasElement) | undefined;
   mapsChanged(): void { if (this.menu?.kind === 'cartography' && this.root.querySelector('[data-chart]')) renderChart(this.root, this.menu, this.mapPicture); }
   /** What the player looks like. */
-  look: () => { outfit: Outfit | null; skin: Skin | null } = () => ({ outfit: null, skin: null });
+  look: () => { outfit: Outfit | null; skin: Skin | null; hide?: number } = () => ({ outfit: null, skin: null });
   /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
   private mountPreview: MountPreview | null = null;
   /** The book on the enchanting screen. */
@@ -113,7 +119,7 @@ export class InventoryScreen {
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
   /** The page of the creative inventory one is on; it stays when it is closed. */
-  private page: CreativeTab | typeof MINE = 'all';
+  private page: CreativeTab | typeof MINE | typeof KEPT = 'all';
 
   constructor(parent: HTMLElement, private actions: InventoryActions) {
     this.root = document.createElement('div');
@@ -352,7 +358,7 @@ export class InventoryScreen {
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
       search.addEventListener('input', () => { this.search = search.value.toLowerCase(); if (this.search) this.page = 'all'; this.renderPalette(); });
-      for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.addEventListener('click', () => { this.page = b.dataset.creative as CreativeTab | typeof MINE; this.search = search.value = ''; this.renderPalette(); });
+      for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.addEventListener('click', () => { this.page = b.dataset.creative as CreativeTab | typeof MINE | typeof KEPT; this.search = search.value = ''; this.renderPalette(); });
       search.addEventListener('keydown', (e) => {
         e.stopPropagation(); // typing "e" must not close the screen
         if (e.key === 'Escape') { search.blur(); this.actions.close(); }
@@ -513,6 +519,8 @@ export class InventoryScreen {
     pal.innerHTML = '';
     this.showOwn(this.page === MINE);
     if (this.page === MINE) return;
+    pal.classList.toggle('kept', this.page === KEPT);
+    if (this.page === KEPT) { this.renderKept(pal); return; }
     // Every enchantment has its book, at its highest level; a search finds the others too (vanilla's ingredients and search tabs).
     const books = ENCHANTMENTS.flatMap((e) => Array.from({ length: this.search ? e.max : 1 }, (_, i): ItemStack => ({ item: ENCHANTED_BOOK, count: 1, ench: { [e.id]: this.search ? i + 1 : e.max } })));
     const all: ItemStack[] = [...creativeItems().map((i) => ({ item: i.id, count: 1 })), ...books];
@@ -532,6 +540,36 @@ export class InventoryScreen {
       pal.appendChild(el);
     }
   }
+
+  /** The hotbars one has kept (vanilla's Saved Hotbars tab): each with its number, and paper where there is none yet. */
+  private renderKept(pal: HTMLElement): void {
+    this.root.querySelector('[data-page]')!.textContent = 'Saved Hotbars';
+    const key = this.actions.hotbarKeys();
+    readHotbars().forEach((bar, row) => {
+      const head = document.createElement('div'), empty = bar.every((s) => !s);
+      head.className = 'kept-head';
+      head.innerHTML = `<span class="mc-text">Hotbar ${row + 1}</span><button class="btn" data-keep="${row}">Save</button><button class="btn" data-load="${row}"${empty ? ' disabled' : ''}>Load</button>`;
+      head.querySelector('[data-keep]')!.addEventListener('click', () => this.actions.hotbar(row, false));
+      head.querySelector('[data-load]')!.addEventListener('click', () => this.actions.hotbar(row, true));
+      pal.appendChild(head);
+      bar.forEach((s, i) => {
+        const el = document.createElement('div');
+        el.className = 'inv-slot';
+        if (s) {
+          el.innerHTML = stackHtml(s);
+          this.bindSlot(el, (b, shift) => this.actions.creativeTake(s, b, shift), () => tooltipHtml(s));
+          this.palette.set(el, s);
+        } else if (empty && i === row) {
+          el.innerHTML = stackHtml({ item: 'blockbound:paper', count: 1 });
+          el.classList.add('none-yet');
+          this.bindSlot(el, () => this.actions.hotbar(row, false), () => `<div>${esc(key ? `Save your hotbar here with ${key} + ${row + 1}` : 'Tap to save your hotbar here')}</div>`);
+        }
+        pal.appendChild(el);
+      });
+    });
+  }
+  /** What the open page shows is another now. */
+  redrawPage(): void { const pal = this.root.querySelector<HTMLElement>('[data-palette]'), at = pal?.scrollTop ?? 0; this.renderPalette(); if (pal) pal.scrollTop = at; }
 
   /**
    * One's own things in place of the list: the armor about the figure, what
@@ -568,8 +606,8 @@ export class InventoryScreen {
   }
   /** The tabs at both sides of the creative inventory. */
   private creativeTabs(): string {
-    const tabs = Object.keys(CREATIVE_TABS) as CreativeTab[], half = tabs.length / 2, own = `<button class="recipe-tab own-tab" data-creative="${MINE}" title="Your Inventory" aria-label="Your Inventory"><img src="${itemIcon('blockbound:chest')}" alt=""></button>`;
-    return [tabs.slice(0, half), tabs.slice(half)].map((side, i) => `<div class="creative-tabs ${i ? 'right' : 'left'}">${side.map((t) => `<button class="recipe-tab" data-creative="${t}" title="${CREATIVE_TABS[t][0].replace('&', '&amp;')}" aria-label="${CREATIVE_TABS[t][0].replace('&', '&amp;')}">${stackHtml({ item: `blockbound:${CREATIVE_TABS[t][1]}`, count: 1 })}</button>`).join('')}${i ? own : ''}</div>`).join('');
+    const tabs = Object.keys(CREATIVE_TABS) as CreativeTab[], half = tabs.length / 2, own = `<button class="recipe-tab own-tab" data-creative="${MINE}" title="Your Inventory" aria-label="Your Inventory"><img src="${itemIcon('blockbound:chest')}" alt=""></button>`, kept = `<button class="recipe-tab" data-creative="${KEPT}" title="Saved Hotbars" aria-label="Saved Hotbars"><img src="${itemIcon('blockbound:bookshelf')}" alt=""></button>`;
+    return [tabs.slice(0, half), tabs.slice(half)].map((side, i) => `<div class="creative-tabs ${i ? 'right' : 'left'}">${side.map((t) => `<button class="recipe-tab" data-creative="${t}" title="${CREATIVE_TABS[t][0].replace('&', '&amp;')}" aria-label="${CREATIVE_TABS[t][0].replace('&', '&amp;')}">${stackHtml({ item: `blockbound:${CREATIVE_TABS[t][1]}`, count: 1 })}</button>`).join('')}${i ? own : kept}</div>`).join('');
   }
 
   /** What a recipe wants in this slot of the grid. */
@@ -607,8 +645,8 @@ export class InventoryScreen {
       const armor = made && on >= 0 ? ARMOR_SLOTS.map((_, i) => (i === on ? made : snap.armor?.[i] ?? null)) : snap.armor ?? [];
       this.preview ??= new PlayerPreview(this.uniforms);
       if (this.preview.ok) {
-        const { outfit, skin } = this.look();
-        this.preview.setLook(outfit, skin);
+        const { outfit, skin, hide } = this.look();
+        this.preview.setLook(outfit, skin, hide);
         this.preview.setArmor(armor);
         this.preview.setHeld(made && on < 0 ? made : snap.slots[snap.selected], snap.offhand ?? null);
         this.preview.mount(host);

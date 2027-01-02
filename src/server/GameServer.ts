@@ -1,4 +1,5 @@
 import type { SoundName } from '../audio/names';
+import { goTo, tellPlayers, watch, watchTick } from './watching';
 import { cauldronHolds, dousedIn, ripen } from './restLife';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
 import { END, OVERWORLD, isGround } from '../world/dimensions';
@@ -193,6 +194,8 @@ export interface ServerPlayer {
   outfit?: Outfit;
   /** The main hand is the left one. */
   lefty?: boolean;
+  /** Parts of their skin's outer layer that they do not show. */
+  bare?: number;
   /** The number attacks name this player by. */
   entityId: number;
   /**
@@ -257,6 +260,11 @@ export interface ServerPlayer {
   shoulderTick: number;
   /** The mob it rides, or null (see `mounted`). */
   riding: number | null;
+  /** As a spectator: whose eyes they look out of. */
+  watching: number | null;
+  /** They have come home from the End before; and how many ticks longer nothing harms them while they read. */
+  sawCredits: boolean;
+  reading: number;
   /** Moves sent before the latest teleport are ignored (their `tp` is stale). */
   /** The tick their own game last said where they are. */
   stirred: number;
@@ -279,7 +287,7 @@ export const savedEnder = (p: ServerPlayer): (ItemStack | null)[] | undefined =>
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; rank?: number; tags?: string[]; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
-  spawnPoint?: SpawnPoint | null; ender?: (ItemStack | null)[]; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
+  spawnPoint?: SpawnPoint | null; ender?: (ItemStack | null)[]; sawCredits?: boolean; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
 }): ServerPlayer {
   const inventory = init.inventory ?? new Inventory(), stats = init.stats ?? new PlayerStats();
   stats.burning = (ticks) => burnTicks(ticks, inventory.armor);
@@ -288,7 +296,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, ender: { items: loadStacks(BOX_SIZE, init.ender), version: 0, removed: false }, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, wingless: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, swimming: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, swimming: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, watching: null, sawCredits: !!init.sawCredits, reading: 0, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -300,7 +308,7 @@ const TOTEM = 'blockbound:totem_of_undying';
 const LURE = 'blockbound:warped_fungus_on_a_stick', PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
-const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
+const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot', 'attack', 'spectate', 'placeBlock']);
 
 /** Ticks it takes to eat or drink something up; what is neither never is. */
 const mealTicks = (item: string): number => { const d = getItem(item); return d?.food ? d.food.ticks ?? EAT_TICKS : d?.use === 'drink' ? EAT_TICKS : Infinity; };
@@ -1028,6 +1036,7 @@ export class GameServer {
         this.handleRide(p, msg);
         return;
       case 'mainHand': p.lefty = msg.left; return;
+      case 'skinParts': p.bare = msg.hide; return;
       case 'selectSlot':
         p.inventory.select(msg.slot);
         if (p.using?.hand === 'main' && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
@@ -1149,7 +1158,15 @@ export class GameServer {
         return;
       case 'stab': jab(this, p); break;
       case 'attack':
+        if (p.gameMode === 'spectator') { watch(this, p, msg.id); return; }
         this.attackEntity(p, msg.id);
+        return;
+      case 'creditsRead': p.reading = 0; return;
+      case 'spectate':
+        if (p.gameMode !== 'spectator') return;
+        if (msg.do === 'stop') watch(this, p, null);
+        else if (msg.do === 'list') tellPlayers(this, p);
+        else if (msg.id) goTo(this, p, msg.id);
         return;
       case 'interact':
         this.interactEntity(p, msg.id);
@@ -1183,6 +1200,7 @@ export class GameServer {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
     p.stirred = this.tickCount;
+    if (p.watching !== null) return;
     if (p.sleeping || p.riding !== null) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed, or carried
     // Before a round begins everyone stays where they were put.
     if ((this.rules?.frozen || this.rules?.frozenFor?.(p)) && Math.hypot(msg.x - p.x, msg.z - p.z) > 0.5) { this.teleport(p, p.x, p.y, p.z); return; }
@@ -1472,7 +1490,7 @@ export class GameServer {
     const none: Hit = { dealt: 0, fresh: false, blocked: false };
     const creative = p.gameMode === 'creative';
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
-    if (p.gameMode === 'spectator' || p.unsettled || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
+    if (p.gameMode === 'spectator' || p.unsettled || p.reading > 0 || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
     if (this.rules && !this.rules.hurts(p)) return none;
     if ((cause === 'fall' && !this.gamerules.get('fall_damage')) || (cause === 'drown' && !this.gamerules.get('drowning_damage')) || (FIRE_CAUSES.has(cause) && !this.gamerules.get('fire_damage'))) return none;
     // vanilla Player.canHarmPlayer: nothing a team-mate does by hand or shoots.
@@ -1627,9 +1645,11 @@ export class GameServer {
       // vanilla Soul Speed: one new block of soul sand or soil in 25 wears the boots.
       if (p.riding === null && enchantLevel(p.inventory.armor[3], 'soul_speed') && this.rand() < 0.04 && onSouls(this.world, p)) this.wearPiece(p, 3, 1);
     }
+    if (p.reading > 0) p.reading--;
     if (p.gameMode === 'spectator') {
       // No hunger, air, fire or damage while spectating.
       st.fire = 0;
+      watchTick(this, p);
     } else if (p.unsettled) {
       if (this.tickCount >= p.unsettled) p.unsettled = 0;
     } else if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
@@ -1767,6 +1787,7 @@ export class GameServer {
    */
   setGameMode(p: ServerPlayer, mode: GameMode): void {
     if (p.gameMode === mode) return;
+    watch(this, p, null);
     p.gameMode = mode;
     if (mode === 'spectator') {
       this.releaseShoulders(p, true);
@@ -2725,7 +2746,7 @@ export class GameServer {
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking, p.prone),
-      attackable: p.gameMode !== 'creative' && !p.stats.dead && this._difficulty !== 'peaceful', // (vanilla LivingEntity.canAttack)
+      attackable: p.gameMode !== 'creative' && !p.stats.dead && p.reading <= 0 && this._difficulty !== 'peaceful', // (vanilla LivingEntity.canAttack)
       held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p), hat: p.inventory.armor[0]?.item,
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking, p.prone), riding: p.riding ?? undefined,
@@ -3042,7 +3063,7 @@ export class GameServer {
     // vanilla PiglinAi.mobInteract: an ingot for something in return.
     if (held && this.mobs.offerGold(m, held.item)) { useOne(); return true; }
     if (m.def.tameable) {
-      const used = this.mobs.interactPet(m, p.id, held?.item ?? null, held?.damage);
+      const used = this.mobs.interactPet(m, p.id, held?.item ?? null, held?.damage, held);
       if (used === 'used') useOne();
       if (used === 'sheared') this.damageHeldItem(p, 1);
       return used !== false;
@@ -3624,6 +3645,7 @@ export class GameServer {
 
   /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
   private lift(p: ServerPlayer, kind: LidKind, x: number, y: number, z: number): void {
+    if (p.gameMode === 'spectator') return; // (nobody hears or sees them look)
     const key = `${x},${y},${z}`, others = this.lookers(key);
     p.lid = { key, kind, x, y, z };
     if (!others.length) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
@@ -3713,10 +3735,10 @@ export class GameServer {
     const id = this.world.getBlock(x, y, z);
     const kind = getBlock(id).menu;
     if (!kind) return false;
-    if (kind === 'command') return this.commandBlocks.show(p, x, y, z);
+    if (kind === 'command') return p.gameMode !== 'spectator' && this.commandBlocks.show(p, x, y, z);
     this.closeMenu(p, false);
     // vanilla: piglins who see it take it ill when their chests are opened.
-    if (kind === 'chest' || kind === 'barrel' || kind === 'shulker' || kind === 'ender_chest') this.mobs.angerPiglins(this.mobPlayer(p), true);
+    if (p.gameMode !== 'spectator' && (kind === 'chest' || kind === 'barrel' || kind === 'shulker' || kind === 'ender_chest')) this.mobs.angerPiglins(this.mobPlayer(p), true);
     const valid = () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead;
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
@@ -4174,6 +4196,8 @@ export class GameServer {
 
   /** Right-click on a block: open its menu, or place the held block. */
   useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0, across?: number, hand: Hand = 'main'): boolean {
+    // A spectator looks into things, and no more (vanilla ServerPlayerGameMode.useItemOn).
+    if (p.gameMode === 'spectator') return p.watching === null && !p.stats.dead && this.inReach(p, x, y, z) && this.openBlockMenu(p, x, y, z);
     // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
     const bypass = p.sneaking && (p.inventory.selectedStack() !== null || p.inventory.offhand !== null);
     if (!bypass && BLOCKS[this.world.getBlock(x, y, z)].bedPart) {
@@ -4190,7 +4214,7 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       if (byHand(this.world.getBlock(x, y, z))) return this.redstone.use(x, y, z, lookOf(p.yaw));
     }
-    if (KIND[this.world.getBlock(x, y, z)] && !bypass && p.gameMode !== 'spectator' && !p.stats.dead && this.inReach(p, x, y, z) && this.mayChange(x, y, z)) {
+    if (KIND[this.world.getBlock(x, y, z)] && !bypass && !p.stats.dead && this.inReach(p, x, y, z) && this.mayChange(x, y, z)) {
       // (A head goes on top of a note block, instead of tuning it.)
       const head = face === 2 && B.RS_STATE[this.world.getBlock(x, y, z)]?.kind === 'note' && /_(skull|head)$/.test(p.inventory.selectedStack()?.item ?? '');
       if (!head && this.redstone.use(x, y, z, lookOf(p.yaw))) return true;
@@ -4212,12 +4236,12 @@ export class GameServer {
       return true;
     }
     if (!bypass && B.ANCHOR_CHARGE[this.world.getBlock(x, y, z)] >= 0 && this.inReach(p, x, y, z) && this.useAnchor(p, x, y, z)) return true;
-    if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || (this.mayChange(x, y, z) && p.gameMode !== 'spectator' && !p.stats.dead && this.uses.rest.cauldron(p, x, y, z)))) return true;
+    if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || (this.mayChange(x, y, z) && !p.stats.dead && this.uses.rest.cauldron(p, x, y, z)))) return true;
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
     }
-    if (!p.stats.dead && p.gameMode !== 'spectator' && this.inReach(p, x, y, z)) {
+    if (!p.stats.dead && this.inReach(p, x, y, z)) {
       const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand, height)) ?? (p.gameMode === 'adventure' ? null : this.uses.work(p, x, y, z, face));
       if (done !== null) return done;
     }
