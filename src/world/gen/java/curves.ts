@@ -18,6 +18,10 @@ export function follow(c: number | Curve, by: ArrayLike<number>): number {
   return a + t * (b - a) + t * (1 - t) * (k + t * (l - k));
 }
 type Point = [number, number | Curve, number?];
+/** The same curve with every value of it changed; its slopes stay (vanilla's BoundedFloatFunction of CubicSpline.builder). */
+export function turned(c: number | Curve, how: (v: number) => number): number | Curve {
+  return typeof c === 'number' ? how(c) : [c[0], ...(c.slice(1) as Point[]).map(([at, v, slope]): Point => [at, turned(v, how), ...(slope === undefined ? [] : [slope])] as Point)];
+}
 
 const O0: Curve = [2,[-1,-.08880186,.389401],[1,.6900001,.389401]];
 const O1: Curve = [2,[-1,-.1157604,.3778802],[1,.6400001,.3778802]];

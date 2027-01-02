@@ -28,7 +28,8 @@ export async function createWorld(page: Page, opts: { name?: string; seed?: stri
   // The Game Mode button cycles Survival, Hardcore, Creative (vanilla's order).
   const clicks = { survival: 0, hardcore: 1, creative: 2 }[opts.mode ?? 'survival'];
   for (let i = 0; i < clicks; i++) await page.click('[data-action=mode]');
-  if (opts.flat) await page.click('[data-action=worldType]');
+  // (Without the villages a superflat world has in Java: tests want nothing but grass.)
+  if (opts.flat) { await page.click('[data-action=worldType]'); await page.click('[data-action=structures]'); }
   await page.click('[data-screen=create] [data-action=create]');
   await waitPlaying(page);
 }

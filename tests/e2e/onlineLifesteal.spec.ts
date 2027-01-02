@@ -28,7 +28,7 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await a.press('[data-rule=elytraCombat]');
   await expect(a.page.locator('[data-rule=elytraCombat]')).toHaveText('Elytra in Combat: Not Allowed');
   await a.page.fill('input[name=border]', '2000');
-  await a.press('[data-pick=land]');
+  await a.press('[data-action=worldType]'); await a.press('[data-action=structures]');
   // (The note stays within its column.)
   expect(await a.page.getByTestId('mode-note').evaluate((e) => e.getBoundingClientRect().right <= e.parentElement!.getBoundingClientRect().right + 1 && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await a.shot('lifesteal-create');

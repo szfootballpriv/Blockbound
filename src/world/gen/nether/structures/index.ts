@@ -40,7 +40,10 @@ export class NetherStructures {
     return p;
   }
   /** All that could have something in a chunk. */
+  /** A world without structures. */
+  none = false;
   near(cx: number, cz: number): Placed[] {
+    if (this.none) return [];
     const out: Placed[] = [], lo = (c: number) => Math.floor((c - REACH) / SPACING), hi = (c: number) => Math.floor((c + REACH) / SPACING), here: Box = { x0: cx * 16, x1: cx * 16 + 15, z0: cz * 16, z1: cz * 16 + 15, y0: 0, y1: 127 };
     for (let rz = lo(cz); rz <= hi(cz); rz++) for (let rx = lo(cx); rx <= hi(cx); rx++) { const p = this.region(rx, rz); if (meets(p.box, here)) out.push(p); }
     return out;

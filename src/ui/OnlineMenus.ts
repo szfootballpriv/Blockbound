@@ -1,3 +1,4 @@
+import { KIND_NAMES, WorldSetup } from './WorldSetup';
 import { DIFFICULTIES } from '../game/protocol';
 import { COMMAND_NAMES, HOUSE, LEVELS, REACHES, type Reach } from '../commands/names';
 import type { Online } from '../net/Online';
@@ -455,24 +456,24 @@ export class OnlineMenus {
   create(fresh = true): void {
     if (fresh) { this.draft = {}; this.newRules = { mode: 'survival', difficulty: 'normal', pvp: true, keepInventory: false }; }
     const d = this.draft, r = this.newRules;
-    let visibility = d.visibility ?? 'private', capacity = Number(d.capacity ?? LIMITS.capacity.usual), world = d.world ?? '', flat = d.flat === 'yes', worlds: WorldInfo[] = [];
-    const el = this.show(`<h2>Create Server</h2><div class="net-form"><div>
+    let visibility = d.visibility ?? 'private', capacity = Number(d.capacity ?? LIMITS.capacity.usual), world = d.world ?? '', worlds: WorldInfo[] = [];
+    const el = this.show(`<div data-form><h2>Create Server</h2><div class="net-form"><div>
       ${this.field('name', 'Server name', { value: d.name ?? `${this.online.me?.tag ?? 'My'}'s Server`.slice(0, LIMITS.serverName.max), max: LIMITS.serverName.max })}
       ${this.field('description', 'Description', { value: d.description, max: LIMITS.serverDescription, place: 'Optional' })}
       ${this.field('password', 'Password', { type: 'password', value: d.password, max: LIMITS.serverPassword, place: 'Optional', auto: 'new-password' })}
       <div class="net-pair"><button class="btn" data-pick="visibility"></button><button class="btn" data-pick="capacity"></button></div></div>
       <div><div class="net-choices" data-rules></div><div data-world><button class="btn" data-pick="world"></button>
-      <div data-new>${this.field('worldName', 'World name', { value: d.worldName ?? 'World', max: LIMITS.worldName })}${this.field('seed', 'Seed', { value: d.seed, max: 40, place: 'Leave blank for a random seed' })}<button class="btn" data-pick="land"></button></div></div></div></div>
+      <div data-new>${this.field('worldName', 'World name', { value: d.worldName ?? 'World', max: LIMITS.worldName })}${this.field('seed', 'Seed', { value: d.seed, max: 40, place: 'Leave blank for a random seed' })}${WorldSetup.buttons({ bonus: false, rules: false })}</div></div></div></div>
       <p class="mc-text net-text grey" data-who></p><div class="net-error" role="alert"></div>
-      <div class="btn-row"><button class="btn half" data-main data-action="create">Create Server</button><button class="btn half" data-action="back">Cancel</button></div>`, 'net-create');
+      <div class="btn-row"><button class="btn half" data-main data-action="create">Create Server</button><button class="btn half" data-action="back">Cancel</button></div></div>`, 'net-create');
+    const land = new WorldSetup(el, el.querySelector<HTMLElement>('[data-form]')!, { bonus: false, rules: false, debug: false });
     const pick = (k: string) => el.querySelector<HTMLButtonElement>(`[data-pick=${k}]`)!;
-    const save = () => { for (const i of el.querySelectorAll('input')) d[i.name] = i.value; Object.assign(d, { visibility, capacity: String(capacity), world, flat: flat ? 'yes' : '' }); };
+    const save = () => { for (const i of el.querySelectorAll('input')) d[i.name] = i.value; Object.assign(d, { visibility, capacity: String(capacity), world }); };
     const draw = () => {
       pick('visibility').textContent = visibility === 'public' ? 'Public' : 'Private';
       pick('capacity').textContent = `Players: ${capacity}`;
       const w = worlds.find((x) => x.id === world);
       pick('world').textContent = `World: ${w ? w.name : 'New'}`;
-      pick('land').textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`;
       pick('world').classList.toggle('hidden', !worlds.length);
       el.querySelector('[data-world]')!.classList.toggle('hidden', r.mode === 'arena' || r.mode === 'mcc');
       el.querySelector('[data-new]')!.classList.toggle('hidden', !!w);
@@ -482,13 +483,12 @@ export class OnlineMenus {
     this.rulesForm(el, r, 'new', draw);
     pick('visibility').addEventListener('click', () => { visibility = visibility === 'public' ? 'private' : 'public'; draw(); });
     pick('capacity').addEventListener('click', () => { capacity = next([2, 4, 6, 8, 10, 15, 20], capacity); draw(); });
-    pick('land').addEventListener('click', () => { flat = !flat; draw(); });
     pick('world').addEventListener('click', () => { world = next(['', ...worlds.map((w) => w.id)], world); draw(); });
     draw();
     void this.online.ask<WorldInfo[]>('worlds').then((w) => { worlds = w.filter((x) => !x.usedBy); if (el.isConnected) draw(); }, () => undefined);
     this.on(el, 'create', async () => {
       save();
-      const s = await this.online.ask<ServerInfo>('createServer', { name: d.name, description: d.description, password: d.password || undefined, visibility, capacity, rules: r, world: world || undefined, worldName: d.worldName, seed: d.seed, flat });
+      const s = await this.online.ask<ServerInfo>('createServer', { name: d.name, description: d.description, password: d.password || undefined, visibility, capacity, rules: r, world: world || undefined, worldName: d.worldName, seed: d.seed, land: land.choice.land, layers: land.choice.layers });
       this.tab = 'mine';
       await this.server(s.id, () => this.lobby('mine'));
     });
@@ -573,7 +573,7 @@ export class OnlineMenus {
   private async worlds(): Promise<void> {
     const all = await this.online.ask<WorldInfo[]>('worlds'), here = () => this.worlds();
     const el = this.show(`<h2>My Online Worlds</h2><p class="mc-text net-text grey">These are kept on the server. A world stays when its server is deleted; use it again when you create another.</p>
-      <div class="world-list net-list">${all.map((w) => `<div class="net-row"><span class="grow">${esc(w.name)}<small> Seed ${esc(w.seed)}${w.flat ? ' &middot; Superflat' : ''} &middot; played ${ago(w.lastPlayed)} &middot; ${w.usedBy ? `used by ${esc(w.usedBy)}` : 'free'}</small></span>
+      <div class="world-list net-list">${all.map((w) => `<div class="net-row"><span class="grow">${esc(w.name)}<small> Seed ${esc(w.seed)}${w.kind ? ` &middot; ${KIND_NAMES[w.kind]}` : ''} &middot; played ${ago(w.lastPlayed)} &middot; ${w.usedBy ? `used by ${esc(w.usedBy)}` : 'free'}</small></span>
       <button class="btn" data-action="rename" data-id="${esc(w.id)}">Rename</button>${w.usedBy ? '' : `<button class="btn" data-action="delete" data-id="${esc(w.id)}">Delete</button>`}</div>`).join('') || '<div class="world-empty">No worlds yet. Creating a server makes one.</div>'}</div>
       <div class="net-error" role="alert"></div><button class="btn" data-action="back">Back</button>`, 'net-worlds');
     const of = (b: HTMLElement) => all.find((w) => w.id === b.dataset.id)!;

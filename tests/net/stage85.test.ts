@@ -87,8 +87,8 @@ describe('a superflat world', () => {
       expect(app.body(n).y).toBeCloseTo(-60, 1);
     }
     const mine = await c.ask('worlds');
-    expect(mine).toMatchObject([{ flat: true }]);
-    expect((await a.ask('worlds'))[0].flat).toBeUndefined();
+    expect(mine).toMatchObject([{ kind: 'flat' }]);
+    expect((await a.ask('worlds'))[0].kind).toBeUndefined();
     c.close?.(); d.close?.();
   }, 40_000);
 });

@@ -16,7 +16,7 @@ test('two bots come along, are talked to, build, are renamed, and are there agai
   await page.fill('#world-name', 'Together');
   await page.fill('#world-seed', 'friends');
   await press('[data-action=mode]'); await press('[data-action=mode]');
-  await press('[data-action=worldType]');
+  await press('[data-action=worldType]'); await press('[data-action=structures]');
   await expect(page.locator('#bot-0')).toHaveCount(0);
   await press('[data-action=bots]'); await press('[data-action=bots]');
   await expect(page.locator('[data-action=bots]')).toHaveText('Bots: 2');

@@ -30,10 +30,10 @@ export const MAX_LIGHT = 15;
 /**
  * Added to the generator version a world is saved with when its Overworld is
  * superflat (vanilla's "Classic Flat"): everything that makes chunks is told
- * the one number, here and on the servers.
+ * the one number, here and on the servers. All it can say: gen/variants.ts.
  */
 export const FLAT = 100;
-export const isFlat = (generator: number | undefined): boolean => (generator ?? 1) >= FLAT;
+export const isFlat = (generator: number | undefined): boolean => Math.floor((generator ?? 1) / FLAT) % 10 === 1;
 /** The lowest layer of such a world. Those from before Stage 8.6 (generator version 4) stand at y 0. */
 export const flatBase = (generator: number): number => (generator % FLAT >= 4 ? MIN_Y : 0);
 /** The topmost layer, its grass, counted from the lowest: bedrock, dirt, dirt, grass. */

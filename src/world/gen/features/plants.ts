@@ -29,15 +29,19 @@ export interface Meadow {
   /** The highest block of the ground, and the biome, of any column. */
   top(x: number, z: number): number;
   biome(x: number, z: number): number;
+  /** The highest y of the sea, where that is another than usual; and as high as anything grows. */
+  sea?: number; roof?: number;
 }
 const short = (biome: number): string => BIO.biomeById(biome).name.slice('blockbound:'.length);
 
 export class Plants {
   private readonly salt: number;
+  private readonly sea: number;
   private readonly noise: FractalNoise;
   private readonly lists = new Map<number, readonly number[]>();
   constructor(readonly seed: number, private readonly land: Meadow) {
     this.salt = hashInts(seed, 0x9ea6);
+    this.sea = land.sea ?? SEA_LEVEL;
     this.noise = new FractalNoise(hashInts(seed, 0x2345), 1);
   }
   private grows(biome: number): readonly number[] {
@@ -83,7 +87,7 @@ export class Plants {
   }
 
   private put(c: ProtoChunk, x: number, y: number, z: number, id: number, v: number): void {
-    if (y + 4 >= LAND_TOP || c.get(x, y, z) !== AIR) return;
+    if (y + 4 >= (this.land.roof ?? LAND_TOP) || c.get(x, y, z) !== AIR) return;
     const under = c.get(x, y - 1, z);
     if (id === B.LILY_PAD) { if (under === WATER) c.set(x, y, z, id); return; }
     if (id === B.SUGAR_CANE) {
@@ -110,7 +114,7 @@ export class Plants {
   }
   /** Is this beside a block (over the edge of the chunk: is there sea or river)? */
   private beside(c: ProtoChunk, x: number, y: number, z: number, id: number): boolean {
-    for (const [dx, dz] of SIDES) { const a = x + dx, b = z + dz; if (((a | b) & ~15 ? (y <= SEA_LEVEL && this.land.top(c.cx * 16 + a, c.cz * 16 + b) < y ? WATER : 0) : c.get(a, y, b)) === id) return true; }
+    for (const [dx, dz] of SIDES) { const a = x + dx, b = z + dz; if (((a | b) & ~15 ? (y <= this.sea && this.land.top(c.cx * 16 + a, c.cz * 16 + b) < y ? WATER : 0) : c.get(a, y, b)) === id) return true; }
     return false;
   }
   private clear(c: ProtoChunk, x: number, y: number, z: number): boolean {
@@ -133,9 +137,9 @@ export class Plants {
           if (oneIn > 1 && roll.nextInt(oneIn)) continue;
           const px = x0 + roll.nextInt(CHUNK_SIZE), pz = z0 + roll.nextInt(CHUNK_SIZE), own = roll.nextUint();
           if (px + out < ox || px - out > ox + 15 || pz + out < oz || pz - out > oz + 15 || !this.grows(land.biome(px, pz)).includes(k)) continue;
-          const top = land.top(px, pz), y = plant === 'waterlily' ? Math.max(top, SEA_LEVEL) + 1 : top + 1;
-          if (top < SEA_LEVEL && plant !== 'waterlily') continue;
-          if (wet && !SIDES.some(([a, b]) => land.top(px + a, pz + b) < Math.min(top, SEA_LEVEL + 1) && top === SEA_LEVEL)) continue;
+          const top = land.top(px, pz), y = plant === 'waterlily' ? Math.max(top, this.sea) + 1 : top + 1;
+          if (top < this.sea && plant !== 'waterlily') continue;
+          if (wet && !SIDES.some(([a, b]) => land.top(px + a, pz + b) < Math.min(top, this.sea + 1) && top === this.sea)) continue;
           const one = plant === 'forest_flowers' ? TALLS[own & 3] : 0;
           for (let n = 0; n < tries; n++) {
             const v = mix32(own + n * 0x9e3779b1), x = px + tri(v, out) - ox;
@@ -178,7 +182,7 @@ export class Plants {
         const px = x0 + r.nextInt(CHUNK_SIZE), pz = z0 + r.nextInt(CHUNK_SIZE), id = i < 3 ? B.SAND : i === 3 ? B.CLAY : i === 4 ? B.GRAVEL : B.GRASS_BLOCK, rad = 2 + r.nextInt(i < 3 || i === 5 ? 5 : i === 3 ? 2 : 4), half = i === 3 ? 1 : 2;
         if (px + rad < ox || px - rad > ox + 15 || pz + rad < oz || pz - rad > oz + 15) continue;
         const biome = this.land.biome(px, pz), swamp = biome === BIO.SWAMP || biome === BIO.MANGROVE_SWAMP, y = this.land.top(px, pz);
-        if (i === 5 ? biome !== BIO.MANGROVE_SWAMP || y < SEA_LEVEL : y >= SEA_LEVEL || (swamp && i !== 3)) continue;
+        if (i === 5 ? biome !== BIO.MANGROVE_SWAMP || y < this.sea : y >= this.sea || (swamp && i !== 3)) continue;
         for (let b = -rad; b <= rad; b++) for (let a = -rad; a <= rad; a++) {
           const x = px + a - ox, z = pz + b - oz;
           if ((x | z) & ~15 || a * a + b * b > rad * rad) continue;
@@ -194,7 +198,7 @@ export class Plants {
         const px = x0 + q.nextInt(CHUNK_SIZE), pz = z0 + q.nextInt(CHUNK_SIZE), rad = 2 + q.nextInt(2);
         if (px + rad < ox || px - rad > ox + 15 || pz + rad < oz || pz - rad > oz + 15 || this.land.biome(px, pz) !== BIO.ICE_SPIKES) continue;
         const y = this.land.top(px, pz);
-        if (y < SEA_LEVEL) continue;
+        if (y < this.sea) continue;
         for (let b = -rad; b <= rad; b++) for (let a = -rad; a <= rad; a++) {
           const x = px + a - ox, z = pz + b - oz;
           if ((x | z) & ~15 || a * a + b * b > rad * rad) continue;

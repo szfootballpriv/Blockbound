@@ -485,6 +485,8 @@ export class BlockEntityManager {
       if (s.type === 'moving') this.moveOn(s); else if (this.take(s)) chunk.dirty = chunk.modified = true;
     }
   }
+  /** Put what a loot table gives into a chest that stands there. */
+  fill(x: number, y: number, z: number, loot: string, seed: number): void { this.take({ type: 'chest', x, y, z, items: [], loot, seed } as unknown as SavedBlockEntity); }
   /** Take what was saved to the block it belongs to, if that is there; true when it is another than it was saved as. */
   private take(s: SavedBlockEntity): boolean {
     const at = key(s.x, s.y, s.z), id = this.world.getBlock(s.x, s.y, s.z);

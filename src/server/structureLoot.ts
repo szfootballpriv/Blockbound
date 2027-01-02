@@ -42,6 +42,12 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     ] },
     { rolls: 3, lines: [L('rail', 20, [4, 8]), L('powered_rail', 5, [1, 4]), L('detector_rail', 5, [1, 4]), L('activator_rail', 5, [1, 4]), L('torch', 15, [1, 16]), L('music_disc_bounce', 10)] },
   ],
+  spawn_bonus_chest: [
+    { rolls: 1, lines: [L('stone_axe'), L('wooden_axe', 3)] },
+    { rolls: 1, lines: [L('stone_pickaxe'), L('wooden_pickaxe', 3)] },
+    { rolls: 3, lines: [L('apple', 5, [1, 2]), L('bread', 3, [1, 2]), L('salmon', 3, [1, 2])] },
+    { rolls: 4, lines: [L('stick', 10, [1, 12]), L('oak_planks', 10, [1, 12]), ...['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove'].map((w) => L(`${w}_log`, 3, [1, 3]))] },
+  ],
   ancient_city: [
     { rolls: [5, 10], lines: [
       L('enchanted_golden_apple', 1, [1, 2]), L('music_disc_otherside'), L('compass', 2), L('sculk_catalyst', 2, [1, 2]), L('diamond_hoe', 2, 1, { left: [0.8, 1], levels: [30, 50] }), L('lead', 2),

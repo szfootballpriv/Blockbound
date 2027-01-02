@@ -67,6 +67,7 @@ import { GateShafts, endFlash } from '../engine/EndLight';
 import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import { PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF, mortal } from './protocol';
 import { OwnBody, roomBehind } from './OwnBody';
+import { variantOf } from '../world/gen/variants';
 import { lookFrom } from '../server/playerSync';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
@@ -1105,9 +1106,12 @@ export class Game {
       Object.assign(this.serverPlayer, s);
       this.meta.spawn = s;
       this.server.spawn = { ...s };
+      if (this.meta.bonusChest) { this.server.placeBonusChest(this.meta.seed); delete this.meta.bonusChest; }
       this.prev = { ...s };
       await this.save();
     }
+    // vanilla's debug world: nothing in it ever happens.
+    if (variantOf(this.meta.generator).kind === 'debug') { this.server.sim.still = true; this.server.mobs.spawning = false; }
     this.state = this.stats.dead ? 'dead' : 'playing';
     this.sessionStart = performance.now();
     this.setMode(this.mode, true);

@@ -8,7 +8,15 @@ import { arenaMeta } from '../src/pvp/PvpSession';
 import { mccMeta } from '../src/mcc/MccSession';
 import { SAVE_VERSION, type WorldMeta } from '../src/save/WorldStorage';
 import { CURRENT_GENERATOR } from '../src/world/gen/TerrainGenerator';
-import { FLAT, isFlat } from '../src/world/constants';
+import { FLAT } from '../src/world/constants';
+import { WORLD_KINDS, readLayers, variantOf } from '../src/world/gen/variants';
+
+/** The land somebody asks for: any kind but the debug one. */
+const landAsked = (d: Record<string, unknown>): number => {
+  if (d.flat === true) return FLAT;
+  const n = Number(d.land);
+  return Number.isSafeInteger(n) && n >= 0 && n < 2_000_000 && n % FLAT === 0 && !/debug/.test(variantOf(n).kind) && Math.floor(n / FLAT) % 10 < WORLD_KINDS.length ? n : 0;
+};
 import { seedFromString } from '../src/world/gen/random';
 import { DAY, hashPassword, matches, nameKey, type Account, type Accounts } from './accounts';
 import { Turns, type Db, type Sql } from './db';
@@ -37,7 +45,7 @@ export const readCode = (v: unknown): string => (typeof v === 'string' ? v.toUpp
 const DEFAULT_RULES: ServerRules = { mode: 'survival', difficulty: 'normal', pvp: true, keepInventory: false };
 /** `base` with what of `d` makes sense. */
 /** What a world is made from, as its owner may see it. */
-const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'flat'> => ({ seed: m.seedText, ...(isFlat(m.generator) ? { flat: true as const } : {}) });
+const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'kind'> => { const { kind } = variantOf(m.generator); return { seed: m.seedText, ...(kind !== 'default' ? { kind } : {}) }; };
 
 /** Servers whose world is made for fights or games, and never kept. */
 const made = (m: ServerRules['mode']): boolean => m === 'arena' || m === 'mcc';
@@ -207,7 +215,7 @@ export class Directory {
     const name = this.readText(d.worldName, LIMITS.worldName, 'world name') || 'World';
     const meta: WorldMeta = {
       id, name, seedText: seedText || String(seed), seed, gameMode: rules.mode === 'creative' ? 'creative' : 'survival', dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0,
-      spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (d.flat === true ? FLAT : 0), difficulty: rules.difficulty,
+      spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + landAsked(d), ...(typeof d.layers === 'string' && d.layers.length <= 600 && variantOf(landAsked(d)).kind === 'flat' && readLayers(d.layers) ? { explored: d.layers } : {}), difficulty: rules.difficulty,
     };
     await this.db.run('INSERT INTO worlds (id, owner, name, meta, created, last_played) VALUES (?, ?, ?, ?, ?, ?)', id, a.id, name, JSON.stringify(meta), now, now);
     return id;

@@ -5,7 +5,8 @@ import { clipName } from '../clips/lengths';
 import { modCards } from './Mods';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { SETTING_LIMITS, VIEWS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
-import { isFlat } from '../world/constants';
+import { variantOf } from '../world/gen/variants';
+import { KIND_NAMES, WorldSetup, type WorldChoice } from './WorldSetup';
 import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
 import { KEY_BINDS_HTML, bindKeys, hotbarKeys } from './KeyBinds';
@@ -71,7 +72,11 @@ export interface MenuActions {
   skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean, cheats: boolean, bots: string[]): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, more: WorldChoice, cheats: boolean, bots: string[]): void;
+  renameWorld(meta: WorldMeta, name: string): Promise<void>;
+  /** A file of it goes to whoever asks; what to tell them. */
+  backupWorld(meta: WorldMeta): Promise<string>;
+  restoreWorld(file: Blob): Promise<void>;
   /** Those who play along in this world; null: it is no world for that. */
   bots(): BotActions | null;
   /** May commands be used in the open world? Null where that is not for this menu to say. */
@@ -176,7 +181,11 @@ export class Menus {
         <button class="btn half" data-action="create">Create New World</button>
       </div>
       <div class="btn-row">
+        <button class="btn half" data-action="edit" disabled>Edit</button>
         <button class="btn half" data-action="delete" disabled>Delete</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn half" data-action="recreate" disabled>Re-Create</button>
         <button class="btn half" data-action="cancel">Cancel</button>
       </div>`, { outside: true, id: 'worlds' });
     const list = el.querySelector<HTMLDivElement>('[data-list]')!;
@@ -187,6 +196,9 @@ export class Menus {
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => this.mainMenu());
     play.addEventListener('click', () => selected && this.actions.playWorld(selected));
     del.addEventListener('click', () => selected && this.confirmDelete(selected));
+    const edit = el.querySelector<HTMLButtonElement>('[data-action=edit]')!, again = el.querySelector<HTMLButtonElement>('[data-action=recreate]')!;
+    edit.addEventListener('click', () => selected && this.editWorld(selected));
+    again.addEventListener('click', () => selected && this.createWorld(selected));
 
     const worlds = await this.actions.listWorlds();
     list.innerHTML = '';
@@ -201,17 +213,45 @@ export class Menus {
       const date = new Date(w.lastPlayed).toLocaleString();
       entry.innerHTML = `<div class="name">${esc(w.name)}</div>
         <div class="meta">${esc(date)} &middot; ${w.hardcore ? '<span class="hardcore-label">Hardcore Mode!</span>' : w.gameMode === 'creative' ? 'Creative' : 'Survival'}</div>
-        <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}${isFlat(w.generator) ? ' &middot; Superflat' : ''}</div>`;
+        <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}${variantOf(w.generator).kind !== 'default' ? ` &middot; ${KIND_NAMES[variantOf(w.generator).kind]}` : ''}</div>`;
       entry.addEventListener('click', () => {
         list.querySelectorAll('.selected').forEach((n) => n.classList.remove('selected'));
         entry.classList.add('selected');
         selected = w;
         play.disabled = false;
-        del.disabled = false;
+        del.disabled = edit.disabled = again.disabled = false;
       });
       entry.addEventListener('dblclick', () => this.actions.playWorld(w));
       list.appendChild(entry);
     }
+  }
+
+  /** vanilla EditWorldScreen: another name, and a copy to keep. */
+  private editWorld(w: WorldMeta): void {
+    const el = this.show(`
+      <h2>Edit World</h2>
+      <div class="field"><label for="world-rename">World Name</label><input id="world-rename" type="text" maxlength="32" value="${esc(w.name)}" autocomplete="off"></div>
+      <button class="btn" data-action="backup">Save a Backup File</button>
+      <button class="btn" data-action="restore">Open a Backup File...</button>
+      <div class="hint mc-text" data-said style="font-size:calc(6*var(--px));color:#a0a0a0">A backup is the whole world in one file. Keep it somewhere safe; opening it adds the world to your list again, here or on another device.</div>
+      <input type="file" class="hidden" data-file>
+      <div class="btn-row foot"><button class="btn half" data-action="save">Save</button><button class="btn half" data-action="cancel">Cancel</button></div>`, { outside: true, id: 'edit-world' });
+    const name = el.querySelector<HTMLInputElement>('#world-rename')!, said = el.querySelector<HTMLElement>('[data-said]')!, file = el.querySelector<HTMLInputElement>('[data-file]')!;
+    const back = () => void this.worldList(), save = async () => { if (name.value.trim()) await this.actions.renameWorld(w, name.value.trim()); back(); };
+    name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') void save(); });
+    el.querySelector('[data-action=save]')!.addEventListener('click', () => void save());
+    el.querySelector('[data-action=cancel]')!.addEventListener('click', back);
+    el.querySelector('[data-action=backup]')!.addEventListener('click', async () => {
+      said.textContent = 'Packing the world...';
+      try { said.textContent = await this.actions.backupWorld(w); } catch (e) { said.textContent = (e as Error).message; }
+    });
+    el.querySelector('[data-action=restore]')!.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      said.textContent = 'Opening the backup...';
+      try { await this.actions.restoreWorld(f); back(); } catch (e) { said.textContent = (e as Error).message; }
+    });
   }
 
   private confirmDelete(w: WorldMeta): void {
@@ -229,32 +269,33 @@ export class Menus {
     el.querySelector('[data-action=no]')!.addEventListener('click', () => void this.worldList());
   }
 
-  createWorld(): void {
+  /** `like`: with the seed and the choices of that one (vanilla's Re-Create). */
+  createWorld(like?: WorldMeta): void {
     // Game modes in vanilla's order: Survival, Hardcore (survival with one life at Hard), Creative.
     const modes = ['survival', 'hardcore', 'creative'] as const;
-    let mode: (typeof modes)[number] = 'survival';
-    let difficulty: Difficulty = 'normal';
+    let mode: (typeof modes)[number] = like?.hardcore ? 'hardcore' : like?.gameMode === 'creative' ? 'creative' : 'survival';
+    let difficulty: Difficulty = like?.difficulty ?? 'normal';
     const el = this.show(`
-      <h2>Create New World</h2>
+      <div data-form><h2>Create New World</h2>
       <div class="field">
         <label for="world-name">World Name</label>
-        <input id="world-name" type="text" maxlength="32" value="New World" autocomplete="off">
+        <input id="world-name" type="text" maxlength="32" value="${esc(like ? `Copy of ${like.name}`.slice(0, 32) : 'New World')}" autocomplete="off">
       </div>
       <div class="field">
         <label for="world-seed">Seed for the world generator</label>
-        <input id="world-seed" type="text" maxlength="64" placeholder="Random if blank" autocomplete="off">
+        <input id="world-seed" type="text" maxlength="64" value="${esc(like ? like.seedText || String(like.seed) : '')}" placeholder="Random if blank" autocomplete="off">
         <div class="hint">Numbers and text both work. The same seed always generates the same world.</div>
       </div>
       <div class="btn-row"><button class="btn half" data-action="mode">Game Mode: Survival</button><button class="btn half" data-action="difficulty">Difficulty: Normal</button></div>
       <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(4*var(--px))"></div>
-      <div class="btn-row"><button class="btn half" data-action="cheats">Allow Commands: OFF</button><button class="btn half" data-action="worldType">World Type: Default</button></div>
-      <button class="btn" data-action="bots">Bots: None</button>
+      <div class="btn-row"><button class="btn half" data-action="cheats">Allow Commands: OFF</button><button class="btn half" data-action="bots">Bots: None</button></div>
       <div class="hint mc-text" data-bots-hint style="font-size:calc(6*var(--px));color:#a0a0a0"></div>
       <div data-bot-names></div>
+      ${WorldSetup.buttons({ bonus: true, rules: true })}
       <div class="btn-row foot">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
-      </div>`, { outside: true, id: 'create' });
+      </div></div>`, { outside: true, id: 'create' });
     const modeBtn = el.querySelector<HTMLButtonElement>('[data-action=mode]')!;
     const hint = el.querySelector<HTMLDivElement>('[data-mode-hint]')!;
     const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
@@ -273,14 +314,13 @@ export class Menus {
     modeBtn.addEventListener('click', () => { mode = modes[(modes.indexOf(mode) + 1) % modes.length]; updateMode(); });
     diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); updateMode(); });
     // (Vanilla: on in Creative and off otherwise, until it is chosen; never on in Hardcore.)
-    let cheats: boolean | null = null;
+    let cheats: boolean | null = like?.commands?.cheats ?? null;
     const cheatBtn = el.querySelector<HTMLButtonElement>('[data-action=cheats]')!, may = () => mode !== 'hardcore' && (cheats ?? mode === 'creative');
     updateMode = ((was) => () => { was(); cheatBtn.disabled = mode === 'hardcore'; cheatBtn.textContent = `Allow Commands: ${may() ? 'ON' : 'OFF'}`; })(updateMode);
     updateMode();
     cheatBtn.addEventListener('click', () => { cheats = !may(); updateMode(); });
-    let flat = false;
-    const typeBtn = el.querySelector<HTMLButtonElement>('[data-action=worldType]')!;
-    typeBtn.addEventListener('click', () => { flat = !flat; typeBtn.textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`; });
+    const setup = new WorldSetup(el, el.querySelector<HTMLElement>('[data-form]')!, { bonus: true, rules: true, debug: true });
+    if (like) setup.copy(like);
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
     // Players who come along and can be talked to: none to three, each with a name of its own.
@@ -301,7 +341,7 @@ export class Menus {
       }
       fields.forEach((f, k) => f.parentElement!.classList.toggle('hidden', k >= bots));
     });
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat, may(), fields.slice(0, bots).map((f) => f.value));
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', setup.choice, may(), fields.slice(0, bots).map((f) => f.value));
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });

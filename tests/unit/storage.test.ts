@@ -70,6 +70,26 @@ describe('world storage (IndexedDB)', () => {
     s.close();
   });
 
+  it('packs a world into one file and makes a world of its own of that again', async () => {
+    const s = await WorldStorage.open('test-db-backup'), c = new Chunk(-4, 7);
+    await s.saveWorld({ ...meta('a', 100), name: 'Home' });
+    c.set(3, 70, 9, B.DIRT);
+    await s.saveChunks('a', [c]);
+    await s.savePlayer('a', { x: 1, y: 2, z: 3, yaw: 0.5, pitch: -0.25, flying: false, inventory: new Inventory().snapshot() });
+    const file = await s.backup('a');
+    await s.deleteWorld('a');
+    const w = await s.restore(file), again = await s.restore(file);
+    expect(new Set(['a', w.id, again.id]).size).toBe(3);
+    expect((await s.listWorlds()).map((x) => x.name)).toEqual(['Home', 'Home']);
+    for (const id of [w.id, again.id]) {
+      expect((await s.loadChunk(id, -4, 7))!.get(3, 70, 9)).toBe(B.DIRT);
+      expect((await s.loadPlayer(id))!.y).toBe(2);
+    }
+    expect(await s.loadChunk('a', -4, 7)).toBeNull();
+    await expect(s.restore(new Blob(['something else']))).rejects.toThrow('not a backup');
+    s.close();
+  });
+
   it('persists player position, rotation and inventory', async () => {
     const s = await WorldStorage.open('test-db-2');
     const inv = new Inventory();

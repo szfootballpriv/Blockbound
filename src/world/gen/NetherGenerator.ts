@@ -58,10 +58,11 @@ export class NetherGenerator implements ChunkGenerator {
   /** Ruined portals, in worlds that have them (generator version 3). */
   readonly ruins: Ruins | null;
 
-  constructor(readonly seed: number, readonly version = 2) {
+  constructor(readonly seed: number, readonly version = 2, bare = false) {
     this.noise = new NetherNoise(seed);
     this.structures = new NetherStructures(seed, (x, z) => this.noise.biomeAt(x, z));
-    this.ruins = version < 3 ? null : new Ruins(seed, {
+    this.structures.none = bare;
+    this.ruins = version < 3 || bare ? null : new Ruins(seed, {
       // Not where a fortress or a bastion may be: the one would cut through the other.
       land: (x, z) => (this.structures.near(x >> 4, z >> 4).length ? null : 'nether'), surface: () => NETHER_TOP - 1, cold: () => false,
       column: (x, z) => (y) => { const id = this.terrain.block(x, y, z); return id !== B.AIR && !FLUID_KIND[id]; },

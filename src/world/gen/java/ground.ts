@@ -30,7 +30,7 @@ export class Ground {
   private readonly n: Record<'surface' | 'second' | 'bands' | 'pillar' | 'roof' | 'spires' | 'bergs' | 'bergRoof' | 'berg' | 'swamp' | 'calcite' | 'gravel' | 'powder' | 'packed' | 'ice' | 'sulfur' | 'cold' | 'small', Normal>;
   private readonly bands = new Uint16Array(192).fill(SHADES[0]);
 
-  constructor(readonly seed: number) {
+  constructor(readonly seed: number, private readonly roof = LAND_TOP) {
     const all = Xoro.of(seed).fork(), four = [1, 1, 1, 1], three = [1, 1, 1], one = (name: string, octave: number, amps?: number[]) => named(all, name, octave, amps);
     this.n = {
       surface: one('surface', -6, three), second: one('surface_secondary', -6, [1, 1, 0, 1]), bands: one('clay_bands_offset', -8),
@@ -64,7 +64,7 @@ export class Ground {
     const d = Math.min(Math.abs(this.n.spires.at(x, 0, z) * 8.25), this.n.pillar.at(x * 0.2, 0, z * 0.2) * 15);
     if (d <= 0) return top;
     const f = Math.abs(this.n.roof.at(x * 0.75, 0, z * 0.75) * 1.5), g = Math.floor(64 + Math.min(d * d * 2.5, Math.ceil(f * 50) + 24));
-    return top <= g && top >= SEA_LEVEL ? Math.min(g, LAND_TOP - 8) : top;
+    return top <= g && top >= SEA_LEVEL ? Math.min(g, this.roof - 8) : top;
   }
   /** Do the pools of a swamp take the ground's top block away here? */
   pool(biome: number, x: number, z: number, top: number): boolean {

@@ -30,7 +30,7 @@ export class EndGenerator implements ChunkGenerator {
   private readonly features = new Map<number, Edits>();
   private readonly middle = new Map<number, Cell[]>();
 
-  constructor(readonly seed: number, readonly version = 5) {
+  constructor(readonly seed: number, readonly version = 5, bare = false) {
     this.shape = new EndShape(seed);
     this.pillars = pillarsOf(seed);
     this.fountain = Math.max(this.surface(0, 0), 40);
@@ -42,7 +42,7 @@ export class EndGenerator implements ChunkGenerator {
       seed, surface: (x, z) => this.surface(x, z), biome: (x, z) => this.shape.biomeAt(x, z), wet: () => false, lake: () => false,
       column: (x, z) => { const b = this.bare(x >> 4, z >> 4), col = (z & 15) << 4 | (x & 15); return (y) => !!b && y >= 0 && y < END_TOP && b[y << 8 | col] === 1; },
     };
-    this.structures = new Structures([END_CITY], land, null, () => []);
+    this.structures = new Structures(bare ? [] : [END_CITY], land, null, () => []);
   }
 
   private keep<T>(m: Map<number, T>, cx: number, cz: number, make: () => T): T {

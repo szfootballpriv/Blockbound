@@ -109,6 +109,7 @@ import { ARROW_SCALE, POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type 
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE, LAND_TOP } from '../world/constants';
 import { JavaLand } from '../world/gen/java/land';
+import { landKind, variantOf, type Variant } from '../world/gen/variants';
 import { FLOWER_FOREST, PLAINS, biomeById } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
 import { fertilizeNether } from './netherPlants';
@@ -365,9 +366,11 @@ export class GameServer {
   readonly land: { seed: number; version?: number; explored?: string };
   /** Works out the biomes of the caves, in worlds that have them (generator version 6 and later); made when first asked for. */
   private caves: JavaLand | null | undefined;
+  /** What kind of world it is (world/gen/variants.ts). */
+  get variant(): Variant { return variantOf(this.land.version ?? 0); }
   /** The biome of the caves at a block, where it is not that of the land above; 0: none. */
   below(x: number, y: number, z: number): number {
-    if (this.caves === undefined) this.caves = this.world.dimension.id === OVERWORLD.id && (this.land.version ?? 0) >= 6 ? new JavaLand(this.land.seed, 6000) : null;
+    if (this.caves === undefined) this.caves = this.world.dimension.id === OVERWORLD.id && this.variant.version >= 6 && !/flat|debug/.test(this.variant.kind) ? new JavaLand(this.land.seed, 6000, landKind(this.variant)) : null;
     if (!this.caves || y < MIN_Y || y >= LAND_TOP) return 0;
     return this.caves.layers(this.caves.near(Math.floor(x), Math.floor(z)))?.[(Math.floor(y) - MIN_Y) >> 2] ?? 0;
   }
@@ -2230,6 +2233,21 @@ export class GameServer {
     // (Nor in an open End portal: whoever comes home would be sent straight back.)
     if (a === B.END_PORTAL || b === B.END_PORTAL) return null;
     return !IS_SOLID[a] && !FLUID_KIND[a] && !IS_SOLID[b] && !FLUID_KIND[b] ? { x: px + 0.5, y: y + 1, z: pz + 0.5 } : null;
+  }
+
+  /** vanilla BonusChestFeature: a chest near where the world begins with what one needs first, and torches about it. */
+  placeBonusChest(seed: number): boolean {
+    const w = this.world, r = new Random(seed ^ 0xb0c5), cx = Math.floor(this.spawn.x) >> 4, cz = Math.floor(this.spawn.z) >> 4;
+    const free = (x: number, y: number, z: number) => w.getBlock(x, y, z) === B.AIR || (B.IS_REPLACEABLE[w.getBlock(x, y, z)] === 1 && !FLUID_KIND[w.getBlock(x, y, z)]);
+    for (let n = 0; n < 256; n++) {
+      const x = cx * 16 + r.nextInt(16), z = cz * 16 + r.nextInt(16), y = w.getHeight(x, z);
+      if (!free(x, y, z) || !IS_SOLID[w.getBlock(x, y - 1, z)] || (x === Math.floor(this.spawn.x) && z === Math.floor(this.spawn.z))) continue;
+      w.setBlock(x, y, z, B.blockIdByName('blockbound:chest'));
+      this.blockEntities.fill(x, y, z, 'spawn_bonus_chest', r.nextUint());
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (free(x + dx, y, z + dz) && B.IS_OPAQUE[w.getBlock(x + dx, y - 1, z + dz)]) w.setBlock(x + dx, y, z + dz, B.TORCH);
+      return true;
+    }
+    return false;
   }
 
   /** Find a dry, open surface near (x, z) to stand on (needs the area loaded). */

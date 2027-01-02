@@ -11,7 +11,8 @@
  * version 5 has structures: villages, temples, dungeons and all the rest. Worlds
  * of versions 2 to 4 get them as well, but only where nobody has been before
  * (`explored`, WorldMeta.explored): that land is theirs as it was.
- * A superflat world is 100 more than the version its other dimensions are of.
+ * Worlds of other kinds (superflat, large biomes, amplified, a single biome) are more
+ * than the version their other dimensions are of: see variants.ts.
  * What each dimension's terrain is made by; its other rules are in
  * world/dimensions.ts.
  */
@@ -22,7 +23,8 @@ import { LegacyOverworldGenerator } from './legacy/OverworldV1';
 import { NetherGenerator } from './NetherGenerator';
 import { EndGenerator } from './EndGenerator';
 import { FlatGenerator } from './FlatGenerator';
-import { FLAT, isFlat } from '../constants';
+import { DebugGenerator } from './DebugGenerator';
+import { flatPlan, landKind, variantOf } from './variants';
 import { ARENA, END, MCC, NETHER, OVERWORLD } from '../dimensions';
 import { MccGenerator } from '../../mcc/world';
 
@@ -34,9 +36,14 @@ export { LegacyOverworldGenerator } from './legacy/OverworldV1';
 export const CURRENT_GENERATOR = 7;
 
 const GENERATORS: Record<string, (seed: number, version: number, explored?: string) => ChunkGenerator> = {
-  [OVERWORLD.id]: (seed, version, explored) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version, explored)),
-  [NETHER.id]: (seed, version) => new NetherGenerator(seed, version % FLAT),
-  [END.id]: (seed) => new EndGenerator(seed),
+  [OVERWORLD.id]: (seed, number, explored) => {
+    const v = variantOf(number), flat = flatPlan(v, explored);
+    if (v.kind === 'flat' && !flat) return new FlatGenerator(seed, number);
+    if (v.kind === 'debug') return new DebugGenerator(seed);
+    return v.version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, v.version, explored, { ...landKind(v), bare: v.bare, flat });
+  },
+  [NETHER.id]: (seed, number) => { const v = variantOf(number); return new NetherGenerator(seed, v.version, v.bare); },
+  [END.id]: (seed, number) => new EndGenerator(seed, undefined, variantOf(number).bare),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
   [MCC.id]: (seed) => new MccGenerator(seed),
 };

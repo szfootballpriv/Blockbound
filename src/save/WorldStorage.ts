@@ -29,7 +29,12 @@ export interface WorldMeta {
   version: number;
   /** Terrain generator version (missing in Stage 1 saves, meaning 1). */
   generator?: number;
-  /** Where people had been when structures came into this world (worlds made before Stage 10): none are put there (world/gen/structures). */
+  /** A chest with first things is still to be put where it begins (vanilla's Bonus Chest). */
+  bonusChest?: true;
+  /**
+   * Where people had been when structures came into this world (worlds made before Stage 10): none are put there (world/gen/structures).
+   * Of a superflat world of one's own layers: these (world/gen/variants.ts).
+   */
   explored?: string;
   /** Rain/thunder state and timers (missing = clear, timers start fresh). */
   weather?: WeatherState;
@@ -123,6 +128,14 @@ export function chunkStorageKey(worldId: string, cx: number, cz: number): string
 
 function worldRange(worldId: string): IDBKeyRange {
   return IDBKeyRange.bound(`${worldId}/`, `${worldId}/￿`);
+}
+
+const toText = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
+const VIEWS = { Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array, Float32Array, Float64Array, Uint8ClampedArray } as const;
+function fromText(kind: string, text: string): ArrayBufferView {
+  const s = atob(text), b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return Object.hasOwn(VIEWS, kind) ? new VIEWS[kind as keyof typeof VIEWS](b.buffer) : b;
 }
 
 export function newWorldId(): string {
@@ -263,6 +276,36 @@ export class WorldStorage {
     const tx = await this.start('chunks', 'readonly');
     const rec = await req(tx.objectStore('chunks').get(chunkStorageKey(worldId, cx, cz)) as IDBRequest<StoredChunk | undefined>);
     return rec ? decodeChunk(rec, hasSky) : null;
+  }
+
+  /** Everything of a world in one file (vanilla's Make Backup): its record, the player with the maps, and the chunks. */
+  async backup(worldId: string): Promise<Blob> {
+    const tx = await this.start(['worlds', 'players', 'chunks'], 'readonly'), range = worldRange(worldId);
+    const [world, player, maps, chunks] = await Promise.all([
+      req(tx.objectStore('worlds').get(worldId) as IDBRequest<WorldMeta | undefined>), req(tx.objectStore('players').get(worldId) as IDBRequest<StoredPlayer | undefined>),
+      req(tx.objectStore('players').getAll(range) as IDBRequest<{ worldId: string; map?: string }[]>), req(tx.objectStore('chunks').getAll(range) as IDBRequest<StoredChunk[]>),
+    ]);
+    if (!world) throw new Error('This world is not there.');
+    const text = JSON.stringify({ blockbound: SAVE_VERSION, world, player, maps, chunks }, (_, v: unknown) => (ArrayBuffer.isView(v) ? { $: v.constructor.name, b: toText(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) } : v));
+    return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  }
+  /** A world from such a file, beside those there are. Says what is wrong with one that is none. */
+  async restore(file: Blob): Promise<WorldMeta> {
+    let d: { blockbound?: number; world?: WorldMeta; player?: StoredPlayer; maps?: { worldId: string; map?: string }[]; chunks?: StoredChunk[] };
+    try {
+      d = JSON.parse(await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text(), (_, v: { $?: string; b?: string } | null) => (v && typeof v === 'object' && typeof v.$ === 'string' && typeof v.b === 'string' ? fromText(v.$, v.b) : v)) as typeof d;
+    } catch { throw new Error('This file is not a backup of a world.'); }
+    const old = d?.world?.id;
+    if (!d || typeof d.blockbound !== 'number' || typeof old !== 'string' || typeof d.world!.seed !== 'number' || !Array.isArray(d.chunks)) throw new Error('This file is not a backup of a world.');
+    if (d.blockbound > SAVE_VERSION) throw new Error('This backup is from a newer version of the game.');
+    const id = newWorldId(), moved = (k: string) => (k.startsWith(old) ? id + k.slice(old.length) : k), world: WorldMeta = { ...d.world!, id, name: String(d.world!.name).slice(0, 32) };
+    const tx = await this.start(['worlds', 'players', 'chunks'], 'readwrite');
+    tx.objectStore('worlds').put(world);
+    if (d.player) tx.objectStore('players').put({ ...d.player, worldId: id });
+    for (const m of d.maps ?? []) if (m && typeof m.worldId === 'string' && m.worldId !== old) tx.objectStore('players').put({ ...m, worldId: moved(m.worldId) });
+    for (const c of d.chunks) if (c && typeof c.key === 'string') tx.objectStore('chunks').put({ ...c, key: moved(c.key), worldId: moved(c.worldId) });
+    await done(tx);
+    return world;
   }
 
   /** Approximate number of bytes used by a world's chunk records. */

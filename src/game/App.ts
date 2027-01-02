@@ -52,7 +52,8 @@ import { CRAFTS, craftItem, type CraftType } from '../mobs/crafts';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
 import { isGround, type DimensionType } from '../world/dimensions';
-import { FLAT } from '../world/constants';
+import { variantOf } from '../world/gen/variants';
+import type { WorldChoice } from '../ui/WorldSetup';
 import { NetSkins } from '../net/skins';
 import { Wardrobe } from '../skin/wardrobe';
 import { SkinMenus } from '../ui/SkinMenus';
@@ -243,7 +244,17 @@ export class App {
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
-      createWorld: (name, seed, mode, difficulty, hardcore, flat, cheats, bots) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat, cheats, bots)),
+      renameWorld: async (meta, name) => { await this.storage.saveWorld({ ...meta, name }); },
+      backupWorld: async (meta) => {
+        const blob = await this.storage.backup(meta.id), a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${meta.name.replace(/[^\w -]+/g, '').trim() || 'world'}.blockbound`;
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        return `Saved ${a.download} (${(blob.size / 1048576).toFixed(1)} MB) where this device keeps its downloads.`;
+      },
+      restoreWorld: async (file) => { await this.storage.restore(file); },
+      createWorld: (name, seed, mode, difficulty, hardcore, more, cheats, bots) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, more, cheats, bots)),
       bots: () => { const c = this.session ? null : this.game?.crew; return c ? { hardcore: c.hardcore, names: () => c.names, add: (n) => { c.add(n); }, remove: (n) => c.remove(n), rename: (a, b) => c.rename(a, b) } : null; },
       cheats: () => (this.game && !this.session && !this.game.link ? this.game.cheats : null),
       setCheats: (on) => { if (this.game) this.game.cheats = on; },
@@ -454,14 +465,15 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false, cheats = mode === 'creative', bots: string[] = []): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, more: WorldChoice = { land: 0, bonusChest: false, rules: {} }, cheats = mode === 'creative', bots: string[] = []): Promise<void> {
+    const debug = variantOf(more.land).kind === 'debug';
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
-      id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
-      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (flat ? FLAT : 0),
+      id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: debug ? 'spectator' : mode,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + more.land, ...(more.layers ? { explored: more.layers } : {}), ...(more.bonusChest && !debug ? { bonusChest: true } : {}),
       // Hardcore (vanilla): survival, Hard and locked.
-      difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}), commands: { cheats },
+      difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}), commands: { cheats, ...(Object.keys(more.rules).length ? { rules: more.rules as Record<string, boolean | number> } : {}) },
       ...(bots.length ? { crew: { buddies: bots.reduce<SavedCrew['buddies']>((l, n, look) => [...l, { name: tidyName(n, ['Player', ...l.map((b) => b.name)], USUAL_NAMES[look]), look }], []) } } : {}),
     };
     await this.storage.saveWorld(meta);

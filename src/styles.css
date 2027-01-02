@@ -185,6 +185,14 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
   -webkit-user-select: text;
 }
 .field input:focus { border-color: #fff; }
+/* The game rules of a new world: what it is and its name, and the value beside it. */
+.rule-row { display: flex; align-items: center; gap: calc(6 * var(--px)); padding: calc(2 * var(--px)) calc(5 * var(--px)); text-align: left; font-size: calc(7 * var(--px)); color: #fff; }
+.rule-row .grow { flex: 1; min-width: 0; }
+.rule-row small { display: block; color: #808080; font-size: calc(6 * var(--px)); }
+.rule-row .btn, .rule-row input { flex: none; width: calc(44 * var(--px)); margin: 0; }
+.rule-row input { height: calc(18 * var(--px)); background: #000; color: #fff; border: 1px solid #a0a0a0; font: inherit; text-align: center; box-sizing: border-box; }
+.setup-page .world-list h3 { margin: calc(5 * var(--px)) calc(5 * var(--px)) calc(1 * var(--px)); font-size: calc(8 * var(--px)); color: #ffff55; text-align: left; font-weight: normal; }
+.setup-page .world-list { height: clamp(calc(60 * var(--px)), calc(100vh - 110 * var(--px)), calc(170 * var(--px))); }
 .field .hint { color: #808080; font-size: calc(6 * var(--px)); margin-top: calc(2 * var(--px)); }
 
 /* Sliders styled like buttons */
