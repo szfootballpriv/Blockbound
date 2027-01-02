@@ -190,5 +190,15 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Day Jobs | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chillout-instrumentals-collection) | Music disc (Pigstep) |
 | Boredom | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/relaxing-instrumentals-collection) | Music disc (Tears) |
 | Pixel Party | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chill-chiptunes-collection) | Music disc (Lava Chicken) |
+| Cave 4 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/caves-collection) | Music disc (11) |
+| Childhood | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chillout-instrumentals-collection) | Music disc (Blocks) |
+| Families | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chill-beats-collection) | Music disc (Chirp) |
+| Dream Pop | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chill-beats-collection) | Music disc (Far) |
+| Autumn | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chill-beats-collection) | Music disc (Mall) |
+| Quiet Village 1 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/quiet-village-collection) | Music disc (Mellohi) |
+| Cave 5 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/caves-collection) | Music disc (Stal) |
+| Quiet Village 3 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/quiet-village-collection) | Music disc (Strad) |
+| Quiet Village 4 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/quiet-village-collection) | Music disc (Wait) |
+| Cave 1 | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/caves-collection) | Music disc (Ward) |
 | The Far Shore | BLOCKBOUND (played by tools/sounds/compose.py) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | written for this game | The End |
 | Last Wing | BLOCKBOUND (played by tools/sounds/compose.py) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | written for this game | While the dragon lives and its bar is up |

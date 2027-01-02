@@ -16,6 +16,7 @@ import {
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
   stretches, STRONGER,
+  FARM_ANIMALS, LED_BY,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, fallBy, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
@@ -774,7 +775,7 @@ export class Mob implements MovingBody {
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
   /** A player holds the reins: saddled, and someone in front (vanilla getControllingPassenger). */
-  get ridden(): boolean { return (this.type !== 'strider' || this.lured) && this.rideInput !== null && this.riders.length > 0 && (this.type === 'happy_ghast' ? this.still <= 0 && this.steed?.body : this.steed?.saddle) != null; }
+  get ridden(): boolean { return (!LED_BY[this.type] || this.lured) && this.rideInput !== null && this.riders.length > 0 && (this.type === 'happy_ghast' ? this.still <= 0 && this.steed?.body : this.steed?.saddle) != null; }
   get alive(): boolean { return !this.dead && !this.removed; }
 
   /** The held item's id, if any. */
@@ -966,7 +967,8 @@ export class Mob implements MovingBody {
     const c = this.effects.size ? effectColour(this.effects) : null;
     if (c !== null) { e.effectColour = c; any = true; }
     if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }
-    if (this.variant) { e.variant = this.variant; any = true; }
+    // (A farm animal of the plain kind says nothing of it: there are many.)
+    if (this.variant && !(this.variant === 'temperate' && FARM_ANIMALS.has(this.type))) { e.variant = this.variant; any = true; }
     if (this.type === 'goat') { e.horns = this.horns; any = true; }
     const crack = this.armorCrack;
     if (crack > 0) { e.armorCrack = crack; any = true; }
@@ -1649,11 +1651,11 @@ export class Mob implements MovingBody {
     const r = this.rideInput!, mount = this.steed!;
     this.yaw = this.headYaw = wrap(r.yaw);
     this.pitch = r.pitch * 0.5;
-    if (this.type === 'strider') {
-      // vanilla Strider.getRiddenInput and getRiddenSpeed, ItemBasedSteering: always onward after the fungus, in spurts when it is waved.
+    if (LED_BY[this.type]) {
+      // vanilla Strider and Pig.getRiddenInput and getRiddenSpeed, ItemBasedSteering: always onward after what hangs there, in spurts when it is waved.
       if (this.spurtFor > 0 && this.spurt++ > this.spurtFor) this.spurtFor = this.spurt = 0;
       const boost = this.spurtFor > 0 ? 1 + 1.15 * Math.sin(this.spurt / this.spurtFor * Math.PI) : 1;
-      this.speed = mount.speed * (this.cold ? 0.35 : 0.55) * boost;
+      this.speed = mount.speed * (this.type === 'pig' ? 0.225 : this.cold ? 0.35 : 0.55) * boost;
       this.forward = 1; this.strafe = 0; this.jumping = false; this.leap = 0;
       return;
     }

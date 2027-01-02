@@ -1,7 +1,7 @@
 import { CRAFTS, type CraftType } from '../../mobs/crafts';
 import type { Mob, RideInput } from './Mob';
 import { kneelTo, rear, tickGait, tickRear } from './stance';
-import { familyOf } from '../../mobs/defs';
+import { LED_BY, familyOf } from '../../mobs/defs';
 
 /** A tick of the rider's keys, numbered by who sends it from afar, with a jump let go then (0-100). */
 export interface ReinInput extends RideInput { n?: number; leap?: number }
@@ -45,7 +45,7 @@ export function wouldLead(m: Mob): boolean {
 
 /** What wears off with each step of a mount: rearing, kneeling, the breath a dash costs. */
 export function tickPose(m: Mob): void {
-  if (familyOf(m.type) === 'camel' || familyOf(m.type) === 'nautilus') tickGait(m); else if (m.steed && m.type !== 'strider' && m.type !== 'happy_ghast') tickRear(m);
+  if (familyOf(m.type) === 'camel' || familyOf(m.type) === 'nautilus') tickGait(m); else if (m.steed && !LED_BY[m.type] && m.type !== 'happy_ghast') tickRear(m);
 }
 
 /** A tick of the server for a mount: `step` as often as its rider has asked for by now. */
@@ -86,7 +86,7 @@ export function rideState(m: Mob): number[] {
   return [
     FLAGS.reduce((b, f, i) => b | (m[f] ? 1 << i : 0), 0), ...FIELDS.map((f) => fine(m[f])),
     // (Its own speed with what speeds it up or slows it; a strider goes by its own alone.)
-    ...(m.craft ? [fine(m.craft.spin), m.craft.bumpWait + (m.craft.aloft ? 1000 : 0)] : m.steed ? [fine(m.type === 'strider' ? m.steed.speed : m.moveSpeed / (m.cold ? 0.66 : 1)), fine(m.steed.jump)] : [0, 0]),
+    ...(m.craft ? [fine(m.craft.spin), m.craft.bumpWait + (m.craft.aloft ? 1000 : 0)] : m.steed ? [fine(LED_BY[m.type] ? m.steed.speed : m.moveSpeed / (m.cold ? 0.66 : 1)), fine(m.steed.jump)] : [0, 0]),
   ];
 }
 

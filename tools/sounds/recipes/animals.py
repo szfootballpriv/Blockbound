@@ -27,6 +27,8 @@ V('pig', 'hurt', 3, 'oc:ANMLFarm_PigSqueal_OS_0* r=.85 rj=.06 d=.42 lp=6500', 'a
 V('pig', 'death', 2, 'an:animalia_pig_death rj=.05', 'oc:ANMLFarm_PigSqueal_OS_0* g=-4 r=.72 lp=5500', d=0.8, f=0.25)
 hooves('pig', r=1.1, L=-16)
 V('pig', 'eat', 3, 'og:goblin-feast/goblinseating rj=.08 @0-.5 r=1 d=.4 lp=4500', d=0.4)
+same('entity.pig.saddle', 'item.saddle.equip')
+same('item.saddle.unequip', 'item.saddle.equip', .85)
 V('baby_pig', 'ambient', 3, 'an:animalia_pig.[12] r=1.5 rj=.07', 'og:baby-animals-sounds-pack/Squeal g=-9 r=1.2 rj=.08 @0-.5', d=0.45)
 V('cow', 'ambient', 4, 'an:animalia_cow r=.96 rj=.06', d=1.1, f=0.3)
 V('cow', 'hurt', 3, 'an:animalia_cow_hurt r=1 rj=.07', 'vl:mobs_mc_cow_hurt g=-5 r=1.1', d=0.5)

@@ -43,7 +43,7 @@ import { EnchantBooks } from '../engine/EnchantBooks';
 import { MobRenderer, type Replica } from '../engine/mobs/MobRenderer';
 import { CRAFTS, craftOf, type CraftType } from '../mobs/crafts';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
-import { MOBS , type MobType } from '../mobs/defs';
+import { LED_BY, MOBS, type MobType } from '../mobs/defs';
 import { effectColour } from '../mobs/effects';
 import { glints } from '../ui/itemText';
 import { ActiveEffects } from './activeEffects';
@@ -2072,8 +2072,9 @@ export class Game {
     const l = this.mount && this.mobs.lookOf(this.mount.id);
     if (l && craftOf(l.type)) return false; // a boat has a helm: it does not turn with the look
     if (!l || this.mount!.seat !== 0 || !(l.type === 'happy_ghast' ? l.extra?.body : l.extra?.saddle && MOBS[l.type].mount?.saddle)) return false;
-    // A strider goes where it likes unless warped fungus is held out before it (vanilla Strider.getControllingPassenger).
-    return l.type !== 'strider' || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === 'blockbound:warped_fungus_on_a_stick');
+    // A strider or a pig goes where it likes unless what it eats is held out before it (vanilla getControllingPassenger).
+    const led = LED_BY[l.type];
+    return !led || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === led.stick);
   }
 
   /** Where the line leaves this player's own rod, in the first person (vanilla: a point on the near plane, moved by the swing). */
@@ -2215,7 +2216,7 @@ export class Game {
   mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
     if (!l || craftOf(l.type) || MOBS[l.type].cart || MOBS[l.type].thing) return null;
-    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' && l.type !== 'happy_ghast' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
+    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && !LED_BY[l.type] && l.type !== 'happy_ghast' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 
   /**

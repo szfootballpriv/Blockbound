@@ -1,3 +1,4 @@
+import { LED_BY } from '../../mobs/defs';
 import { AIR, FLUID_KIND, FLUID_LAVA, LAVA, NETHER_PORTAL_X, NETHER_PORTAL_Z, RESPAWN_ANCHORS, WARPED, COLLISION } from '../../world/blocks';
 import { yawTowards, type Mob } from './Mob';
 import {
@@ -350,9 +351,9 @@ export function tickStrider(m: Mob, env: MobEnv): void {
   m.cold = m.vehicle?.type === 'strider' ? m.vehicle.cold : cold;
 }
 
-/** Wave the fungus: a spurt of 7 to 49 seconds (vanilla ItemBasedSteering.boost); false while one lasts. */
+/** Wave the fungus, or a pig's carrot: a spurt of 7 to 49 seconds (vanilla ItemBasedSteering.boost); false while one lasts. */
 export function spurt(m: Mob, rand: () => number): boolean {
-  if (m.type !== 'strider' || m.spurtFor > 0) return false;
+  if (!LED_BY[m.type] || m.spurtFor > 0) return false;
   m.spurt = 0;
   m.spurtFor = 140 + Math.floor(rand() * 841);
   return true;

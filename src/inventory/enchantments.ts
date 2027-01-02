@@ -51,7 +51,7 @@ const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot && !wings(
 const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), mace = kind('mace'), trident = kind('trident'), rod = id('fishing_rod');
 const digger = kind('pickaxe', 'axe', 'shovel', 'hoe'), miner = kind('pickaxe', 'axe', 'shovel', 'hoe', 'shears');
 const bow = id('bow'), crossbow = id('crossbow');
-const wears = either(armor, wings, blade, mace, trident, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
+const wears = either(armor, wings, blade, mace, trident, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'carrot_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [

@@ -1,5 +1,5 @@
 import type { ClientMessage, MobExtra, ServerMessage } from '../game/protocol';
-import { MOBS, type MobType } from '../mobs/defs';
+import { LED_BY, MOBS, type MobType } from '../mobs/defs';
 import { besideMount } from '../server/dismount';
 import { Mob } from '../server/mobs/Mob';
 import type { World } from '../world/World';
@@ -57,7 +57,7 @@ export class Boarding {
     if (held && (NOT_RIDING.test(held) || MOBS[type].food.includes(held))) return false;
     if (!MOBS[type].craft && type !== 'minecart') {
       // One's own saddle is a seat; an empty hand gets on any that will have it.
-      if (type === 'strider' ? !extra?.saddle || riders.length > 0 : type === 'happy_ghast' ? !extra?.body || !!held : !extra?.saddle && !!held) return false;
+      if (LED_BY[type] ? !extra?.saddle || riders.length > 0 : type === 'happy_ghast' ? !extra?.body || !!held : !extra?.saddle && !!held) return false;
       // (A nautilus lets nobody on that it does not know: what wears a saddle does.)
       if ((type === 'skeleton_horse' || MOBS[type].family === 'nautilus') && !extra?.saddle) return false;
     }

@@ -81,7 +81,7 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'splash': return s('entity.splash_potion.break', 1, 0.9 + r() * 0.1);
     case 'dye': return s('item.dye.use');
     case 'eggThrow': return s(thrown(id), 0.5, 0.4 / (r() * 0.4 + 0.8) * 2);
-    case 'thrownBreak': return id === 'blockbound:snowball' || id === 'blockbound:ice_ball' ? s('entity.snowball.hit', 0.6, near(0.2)) : id === 'blockbound:egg' ? s('entity.egg.crack', 0.7, near(0.2)) : [];
+    case 'thrownBreak': return id === 'blockbound:snowball' || id === 'blockbound:ice_ball' ? s('entity.snowball.hit', 0.6, near(0.2)) : /:(brown_|blue_)?egg$/.test(id ?? '') ? s('entity.egg.crack', 0.7, near(0.2)) : [];
     case 'blink': return s('entity.player.teleport');
     case 'chargeAnchor': return s('block.respawn_anchor.charge');
     case 'setAnchor': return s('block.respawn_anchor.set_spawn');

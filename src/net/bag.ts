@@ -6,7 +6,7 @@ import { pointAt } from '../inventory/bundles';
 import { recipeById } from '../inventory/recipeBook';
 import { cartOf } from '../mobs/carts';
 import { craftOf } from '../mobs/crafts';
-import { MOBS, type MobType } from '../mobs/defs';
+import { LED_BY, MOBS, type MobType } from '../mobs/defs';
 import type { Offer } from '../mobs/trades';
 import { Furnace } from '../server/blockEntities';
 import { BrewingStand } from '../server/brewingStand';
@@ -75,7 +75,7 @@ const KEEPS: ReadonlySet<string> = new Set(['chest', 'furnace', 'brewing', 'moun
 /** So many blocks are remembered that way. */
 const MEMORY = 64;
 /** On these the inventory key opens theirs, not one's own (as far as can be told from here). */
-const hasScreen = (type: MobType | undefined): boolean => !type || (!!MOBS[type].mount && type !== 'strider' && type !== 'happy_ghast') || !!cartOf(type)?.hold || !!craftOf(type)?.hold;
+const hasScreen = (type: MobType | undefined): boolean => !type || (!!MOBS[type].mount && !LED_BY[type] && type !== 'happy_ghast') || !!cartOf(type)?.hold || !!craftOf(type)?.hold;
 
 /**
  * A player's things on a page far from its server: every click, key and

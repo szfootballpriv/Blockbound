@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import type { ArrowTarget } from '../../server/arrows';
 import {
-  MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  FARM_ANIMALS, isFarmVariant, type FarmVariant, MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from '../materials';
@@ -13,7 +13,8 @@ import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import type { Struck } from '../../net/blows';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
-import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
+import { SHEEP, WOOL_TINTS } from './animals';
+import { chickenModel, cowModel, pigModel } from './farm';
 import { SLIME, SLIME_JELLY } from './slime';
 import { SULFUR_CUBE, SULFUR_JELLY } from './sulfurCube';
 import { PHANTOM, posePhantom } from './phantom';
@@ -366,6 +367,7 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (WILD_VARIANTS[type]) return WILD_VARIANTS[type]!.includes(extra?.variant ?? '') ? extra!.variant! : WILD_VARIANTS[type]![1];
   if (type === 'ocelot') return 'ocelot';
   if (type === 'panda') return extra?.variant ?? 'normal';
+  if (FARM_ANIMALS.has(type)) return isFarmVariant(extra?.variant) ? extra.variant : 'temperate';
   if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
   if (type === 'axolotl') return (AXOLOTL_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'lucy';
   if (type === 'bee') return `${flags & MOB_ANGRY ? 'angry' : ''}${(extra?.stage ?? 0) & 1 ? 'nectar' : ''}${(extra?.stage ?? 0) & 2 ? 'stung' : ''}`;
@@ -393,6 +395,7 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'panda' ? pandaModel(skin as PandaGene)
             : type === 'tropical_fish' ? tropicalFishModel(skin)
             : type === 'glow_squid' ? squidModel(true, skin === 'dark')
+            : type === 'pig' ? pigModel((skin || 'temperate') as FarmVariant) : type === 'cow' ? cowModel((skin || 'temperate') as FarmVariant) : type === 'chicken' ? chickenModel((skin || 'temperate') as FarmVariant)
             : type === 'frog' ? frogModel(skin as FrogVariant)
             : type === 'axolotl' ? axolotlModel(skin as AxolotlVariant)
             : type === 'bee' ? beeModel(skin.includes('angry'), skin.includes('nectar'), skin.includes('stung'))
@@ -436,7 +439,7 @@ const MODELS: Record<MobType, ModelDef> = {
   lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO, snow_leopard: SNOW_LEOPARD, elephant_seal: sealModel('cow'),
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
-  pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
+  pig: pigModel('temperate'), cow: cowModel('temperate'), sheep: SHEEP, chicken: chickenModel('temperate'), zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
   cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO, panda: pandaModel('normal'),
@@ -454,7 +457,7 @@ const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { hoglin: 
 /** Animals with coats of their own. */
 /** The wildlife, which wild/pose.ts moves. (A polar bear is one of them, but stands and walks as in Java Edition.) */
 const POSED: ReadonlySet<string> = new Set(WILD_TYPES);
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['armor_stand', 'mooshroom', 'zombie_nautilus', 'creaking', 'copper_golem', 'wither', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'elephant_seal', 'jaguar', 'eagle', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['armor_stand', 'pig', 'cow', 'chicken', 'mooshroom', 'zombie_nautilus', 'creaking', 'copper_golem', 'wither', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'elephant_seal', 'jaguar', 'eagle', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 /** A hoglin throws its head up for ten (vanilla attackAnimationRemainingTicks). */
@@ -2051,6 +2054,7 @@ export class MobRenderer {
         p.get('legFR').rx = swing(Math.PI);
         p.get('legFL').rx = swing(0);
         if (r.type === 'cow') p.get('tail').rz = Math.sin(r.age * 0.1 + r.id) * 0.08 + swing(0) * 0.1;
+        if (r.type === 'pig') p.get('saddle').scale = p.get('bridle').scale = r.extra?.saddle ? 1 : 0;
         if (r.type === 'pig') p.get('tail').ry = Math.sin((r.age + a) * 0.3 + r.id) * 0.4 * (0.3 + amt);
         if (r.type === 'sheep' && r.eat > 0) {
           // vanilla Sheep getHeadEatPositionScale / getHeadEatAngleScale.

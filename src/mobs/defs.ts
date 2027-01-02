@@ -66,11 +66,17 @@ export interface MountDef {
   temper: number;
   /** Takes any rider from birth, as if tame (camels). */
   gentle?: boolean;
-  /** Not to be sat on without a saddle (striders); true or absent: it may. */
+  /** Not to be sat on without a saddle (striders, pigs); true or absent: it may. */
   bare?: boolean;
   /** A charged jump is a dash forward, with a pause between dashes (camels). */
   dash?: boolean;
 }
+
+/** Those that go where a stick with their food on it leads them, and nowhere without one (vanilla ItemBasedSteering). `wears`: what a wave of it costs the stick. */
+export const LED_BY: Partial<Record<MobType, { stick: string; wears: number }>> = {
+  pig: { stick: 'blockbound:carrot_on_a_stick', wears: 7 },
+  strider: { stick: 'blockbound:warped_fungus_on_a_stick', wears: 1 },
+};
 
 /** How far a camel's seat, head and body sink when it kneels (vanilla Camel.SITTING_HEIGHT_DIFFERENCE). */
 export const KNEEL_DROP = 1.43;
@@ -286,8 +292,24 @@ export const FROG_VARIANTS = ['temperate', 'warm', 'cold'] as const;
 export type FrogVariant = (typeof FROG_VARIANTS)[number];
 /** vanilla #spawns_warm_variant_frogs and #spawns_cold_variant_frogs. */
 export function frogVariantFor(biome: string): FrogVariant {
-  if (/^(snowy_|frozen_|deep_frozen_|jagged_peaks)/.test(biome)) return 'cold';
-  return /^(desert|warm_ocean)$|savanna|jungle|badlands/.test(biome) ? 'warm' : 'temperate';
+  if (/^(snowy_|frozen_|deep_frozen_|jagged_peaks$|ice_spikes$|grove$|deep_dark$|the_end$|end_|small_end_)/.test(biome)) return 'cold';
+  return /^(desert|warm_ocean|mangrove_swamp|nether_wastes|soul_sand_valley|basalt_deltas|crimson_forest|warped_forest)$|savanna|jungle|badlands/.test(biome) ? 'warm' : 'temperate';
+}
+
+/** Pigs, cows and chickens of warm and cold lands (vanilla PigVariants, CowVariants and ChickenVariants). */
+export type FarmVariant = FrogVariant;
+export const FARM_ANIMALS: ReadonlySet<string> = new Set(['pig', 'cow', 'chicken']);
+/** vanilla #spawns_cold_variant_farm_animals and #spawns_warm_variant_farm_animals: a wider reach than the frogs'. */
+export function farmVariantFor(biome: string): FarmVariant {
+  if (/^(cold_ocean|deep_cold_ocean|old_growth_pine_taiga|old_growth_spruce_taiga|taiga|stony_peaks|dappled_forest|ice_caves)$|^windswept_(forest|gravelly_hills|hills)$/.test(biome)) return 'cold';
+  return /^(deep_)?lukewarm_ocean$/.test(biome) ? 'warm' : frogVariantFor(biome);
+}
+/** What a hen of each kind lays, and what hatches from it. */
+export const EGG_OF: Record<string, string> = { warm: 'blockbound:brown_egg', cold: 'blockbound:blue_egg' };
+export const CHICK_OF: Record<string, FarmVariant> = { 'blockbound:egg': 'temperate', 'blockbound:brown_egg': 'warm', 'blockbound:blue_egg': 'cold' };
+/** (Kept together with the frogs'.) */
+export function isFarmVariant(v: unknown): v is FarmVariant {
+  return v === 'temperate' || v === 'warm' || v === 'cold';
 }
 
 /** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
@@ -458,7 +480,7 @@ const DEFS_COW: Parameters<typeof def>[0] = { type: 'cow' as MobType, eggColours
 export const MOBS: Record<MobType, MobDef> = {
   // (Its box is that of its pose: see mannequin.ts.)
   mannequin: def({ type: 'mannequin', displayName: 'Mannequin', category: 'misc', maxHealth: 20, width: 0.6, height: 1.8, eyeHeight: 1.62, speed: 0.1, leashable: false }),
-  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], food: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], temptSpeed: 1.2 }),
+  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot', 'blockbound:carrot_on_a_stick'], food: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], temptSpeed: 1.2, seatHeight: 0.86875, mount: { seats: 1, saddle: true, armor: null, chest: false, temper: 0, gentle: true, bare: false } }),
   cow: def(DEFS_COW),
   sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),
   chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: PARROT_FOOD, food: PARROT_FOOD, temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
@@ -883,7 +905,7 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   if (view.leash === 'mine' || (view.tying && view.leashable && !view.baby)) return true;
   if (item === 'blockbound:shears' && (view.leash || view.holding)) return true;
   if (item === 'blockbound:lead' && view.leashable) return true;
-  if (MOBS[type].mount && type !== 'strider') {
+  if (MOBS[type].mount && !LED_BY[type]) {
     // Anything used on a grown one feeds, equips, angers or mounts it.
     const d = MOBS[type].mount!, tame = !!view.tame || !!d.gentle;
     if (view.full) return false;
@@ -892,8 +914,8 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
     if (item === `blockbound:${type}_spawn_egg`) return true;
     return !view.baby && (tame || d.temper > 0);
   }
-  if (type === 'strider') {
-    if (item && (MOBS.strider.food.includes(item) || item === 'blockbound:strider_spawn_egg')) return true;
+  if (LED_BY[type]) {
+    if (item && (MOBS[type].food.includes(item) || item === `blockbound:${type}_spawn_egg`)) return true;
     if (item === 'blockbound:saddle' && !view.saddled && !view.baby) return true;
     return !!view.saddled && !view.full && !view.sneaking && !view.baby;
   }

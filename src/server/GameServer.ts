@@ -45,7 +45,7 @@ import { buildCopperGolem, chestVoice } from './copperWork';
 import { STATUE_POSES } from '../world/copperBlocks';
 import { caught } from './mobs/ravager';
 import { SWALLOWABLE } from '../mobs/sulfurCube';
-import { isFoe, STEW_FLOWERS } from '../mobs/defs';
+import { CHICK_OF, LED_BY, isFoe, STEW_FLOWERS } from '../mobs/defs';
 import { TheEnd, type SavedEnd } from './end';
 import { BlockUses } from './BlockUses';
 import { Redstone } from './redstone/engine';
@@ -315,7 +315,7 @@ const ROCKET_SPEED = 1.6;
 /** One pearl in twenty lets an endermite out (vanilla ThrownEnderpearl.onHit). */
 const MITE_CHANCE = 0.05;
 const TOTEM = 'blockbound:totem_of_undying';
-const LURE = 'blockbound:warped_fungus_on_a_stick', PEARL = 'blockbound:ender_pearl';
+const PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot', 'attack', 'spectate', 'placeBlock']);
@@ -1399,8 +1399,9 @@ export class GameServer {
   private tickRider(p: ServerPlayer): void {
     const m = this.mounted(p);
     if (!m || !m.alive) { this.getOff(p); return; }
-    // vanilla Strider.getControllingPassenger: it goes where a warped fungus on a stick leads it.
-    if (m.type === 'strider' && m.riders[0] === p.id) m.lured = p.inventory.selectedStack()?.item === LURE || p.inventory.offhand?.item === LURE;
+    // vanilla Strider and Pig.getControllingPassenger: it goes where a warped fungus, or a carrot, on a stick leads it.
+    const by = LED_BY[m.type];
+    if (by && m.riders[0] === p.id) m.lured = p.inventory.selectedStack()?.item === by.stick || p.inventory.offhand?.item === by.stick;
     this.sitOn(p, m);
     // Who steers from afar works it out ahead of us, from this.
     if (m.reins && m.riders[0] === p.id && this.tickCount % 2 === 0) p.send({ t: 'rode', id: m.id, n: m.reins.n, ...(led(m) ? { s: rideState(m) } : {}) });
@@ -1430,7 +1431,7 @@ export class GameServer {
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, m.customName ?? (m.craft && !m.def.craft!.rows ? 'Cargo Hold' : m.def.displayName)));
       return true;
     }
-    if (!m || !m.steed || m.type === 'strider' || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
+    if (!m || !m.steed || LED_BY[m.type] || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
     this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
     return true;
   }
@@ -3411,12 +3412,13 @@ export class GameServer {
       return;
     }
     this.fx('thrownBreak', t.x, t.y, t.z, t.item);
-    if (t.item !== 'blockbound:egg') return;
+    if (!CHICK_OF[t.item]) return;
     if (Math.floor(this.rng.next() * 8) !== 0) return;
     const n = Math.floor(this.rng.next() * 32) === 0 ? 4 : 1;
     const yaw = Math.atan2(-t.vx, -t.vz);
     for (let i = 0; i < n; i++) {
       const chick = this.mobs.spawn('chicken', t.x, t.y, t.z, yaw);
+      chick.variant = CHICK_OF[t.item];
       chick.setGrowAge(BABY_START_AGE);
     }
   }
@@ -4231,6 +4233,8 @@ export class GameServer {
     s.damage = (s.damage ?? 0) + amount;
     if (s.damage >= def.maxDamage) {
       inv.put(slot, null);
+      // (What held a carrot or a fungus is a fishing rod again: vanilla hurtAndConvertOnBreak.)
+      if (def.use === 'lure') { const { damage: _d, ...rest } = s; inv.put(slot, { ...rest, item: 'blockbound:fishing_rod' }); }
       p.send({ t: 'toolBroke', item: s.item });
       this.sound('entity.item.break', p.x, p.y + 1, p.z, 0.8, 0.8 + Math.random() * 0.4, p);
     }
@@ -4437,11 +4441,11 @@ export class GameServer {
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     if (stack && item?.use === 'craft') return this.launch(p, stack, yaw, pitch);
     if (stack && item?.use === 'cart') return this.setOnRails(p, stack, yaw, pitch);
-    if (stack?.item === LURE) {
+    if (stack && item?.use === 'lure') {
       // vanilla FoodOnAStickItem.use: wave it for a spurt.
       const m = this.mounted(p);
-      if (!m || m.type !== 'strider' || !m.ridden || !spurt(m, this.rand)) return false;
-      this.damageHeldItem(p, 1);
+      if (!m || LED_BY[m.type]?.stick !== stack.item || !m.ridden || !spurt(m, this.rand)) return false;
+      this.damageHeldItem(p, LED_BY[m.type]!.wears);
       return true;
     }
     if (stack?.item === ROCKET) return lightHeld(this, p, stack);

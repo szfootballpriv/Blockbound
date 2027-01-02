@@ -39,7 +39,7 @@ import { snowBody, tickSnowGolem } from './snowFolk';
 import { newRavager, raids, reels, tickRavager } from './ravager';
 import { newWither, tickWither, armoured, CHARGE_TICKS, witherBody, type WitherWorks } from './wither';
 import { newCreaking, tearDown, tickCreaking } from './creaking';
-import { STRAYS, STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
+import { EGG_OF, FARM_ANIMALS, LED_BY, farmVariantFor, isFarmVariant, STRAYS, STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -1472,6 +1472,7 @@ export class MobManager implements MobEnv {
     m.lefty = this.rand() < 0.05;
     if (type === 'armadillo') m.scuteTime = scutePause(this);
     if (type === 'panda') { setGenes(m, randomGene(() => this.rand()), randomGene(() => this.rand())); m.canPickUpLoot = true; }
+    if (FARM_ANIMALS.has(type)) m.variant = farmVariantFor(this.biomeAt(x, z) ?? '');
     if (type === 'frog') { m.variant = frogVariantFor(this.biomeAt(x, z) ?? ''); m.jumpWait = frogJumpPause(this); }
     if (type === 'turtle') m.home = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     if (type === 'axolotl') { m.variant = AXOLOTL_VARIANTS[Math.floor(this.rand() * 4)]; m.air = AXOLOTL_AIR; }
@@ -1909,7 +1910,7 @@ export class MobManager implements MobEnv {
     if (m.eatTime > 0) m.eatTime--;
     if (m.type === 'chicken' && !m.baby && !m.chickenJockey && --m.eggTime <= 0) {
       // vanilla Chicken.aiStep: an egg every 5-10 minutes.
-      this.host.spawnItem(m.x, m.y, m.z, { item: 'blockbound:egg', count: 1 });
+      this.host.spawnItem(m.x, m.y, m.z, { item: EGG_OF[m.variant] ?? 'blockbound:egg', count: 1 });
       this.event(m, 'egg');
       m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     }
@@ -2840,11 +2841,11 @@ export class MobManager implements MobEnv {
       if (did === 'used' && item === 'blockbound:saddle') this.sound(m, 'item.saddle.equip', 0.5); else if (did === 'used' && wore !== m.steed!.body) this.sound(m, 'item.armor.equip_nautilus');
       return did || (!!item && m.type === 'nautilus' && m.def.food.includes(item) && (m.baby || m.tame) && this.feed(m, playerId) ? 'used' : false);
     }
-    if (m.type === 'strider') {
-      // vanilla Strider.mobInteract: fed like any animal, saddled when grown, and then sat on.
+    if (LED_BY[m.type]) {
+      // vanilla Strider and Pig.mobInteract: fed like any animal, saddled when grown, and then sat on.
       if (!m.alive) return false;
       if (item && m.def.food.includes(item)) return this.feed(m, playerId) ? 'used' : false;
-      if (item === 'blockbound:saddle' && !m.baby && !m.steed!.saddle) { m.steed!.saddle = { item, count: 1 }; m.steed!.version++; m.extraVersion++; this.sound(m, 'entity.strider.saddle', 0.5); return 'used'; }
+      if (item === 'blockbound:saddle' && !m.baby && !m.steed!.saddle) { m.steed!.saddle = { item, count: 1 }; m.steed!.version++; m.extraVersion++; this.sound(m, m.type === 'pig' ? 'entity.pig.saddle' : 'entity.strider.saddle', 0.5); return 'used'; }
       return m.steed!.saddle && !m.isVehicle && !sneaking ? 'ride' : false;
     }
     if (!m.alive || m.passengers.length || m.riders.length >= (m.def.mount?.seats ?? 0)) return false;
@@ -2940,7 +2941,7 @@ export class MobManager implements MobEnv {
 
   /** Two animals in love that may breed (vanilla Animal.canMate). */
   canMate(a: Mob, b: Mob): boolean {
-    if (a.steed && a.type !== 'strider') return horsesMate(a, b);
+    if (a.steed && !LED_BY[a.type]) return horsesMate(a, b);
     // vanilla Wolf.canMate: both tamed, and the partner not sitting.
     if (a.def.tameable && (!a.tame || !b.tame || b.sitting)) return false;
     if (wrongPair(a, b)) return false;
@@ -3003,6 +3004,7 @@ export class MobManager implements MobEnv {
     if (a.type === 'axolotl') child.variant = this.rand() < 1 / 1200 ? 'blue' : this.rand() < 0.5 ? a.variant : b.variant;
     // vanilla MushroomCow.getOffspringVariant: two of one colour have a calf of the other 1 time in 1024.
     if (a.type === 'mooshroom') child.variant = a.variant === b.variant && Math.floor(this.rand() * 1024) === 0 ? (a.variant === 'brown' ? 'red' : 'brown') : this.rand() < 0.5 ? a.variant : b.variant;
+    if (FARM_ANIMALS.has(a.type)) child.variant = this.rand() < 0.5 ? a.variant : b.variant; // vanilla Pig, Cow and Chicken getBreedOffspring
     if (a.type === 'turtle') child.home = a.home && { ...a.home };
     if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
     // vanilla Rabbit.getBreedOffspring: one parent's coat, but 1 in 20 has the biome's own.
@@ -3554,6 +3556,7 @@ export class MobManager implements MobEnv {
       m.health = Math.min(m.health, m.maxHealth);
       m.canPickUpLoot = true;
     }
+    if (FARM_ANIMALS.has(m.type)) m.variant = isFarmVariant(s.variant) ? s.variant : 'temperate';
     if (m.type === 'frog') {
       m.variant = (FROG_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'temperate';
       m.pregnant = s.pregnant === true;
