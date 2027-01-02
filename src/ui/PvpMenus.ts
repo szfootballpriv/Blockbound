@@ -112,7 +112,7 @@ export class PvpMenus {
         <button class="btn" data-action="kit">Edit Kit...</button>
         <button class="btn go" data-action="fight">${server ? 'Done' : 'Fight!'}</button>
         <button class="btn" data-action="back">Back</button>
-      </div>`, { dirt: true, id: 'pvp-setup' });
+      </div>`, { outside: true, id: 'pvp-setup' });
     if (server) for (const s of ['[data-key=level]', '[data-key=teams]', ...(server.back ? [] : ['[data-action=back]'])]) el.querySelector(s)!.remove();
     const draw = () => {
       CHOICES.forEach((c, i) => {
@@ -180,7 +180,7 @@ export class PvpMenus {
       <div class="pvp-grid train-grid${shield ? '' : ' one'}" data-testid="train-grid">${rows.map((r) => `<button class="btn pvp-opt" data-key="${r.key}"><span class="pic"></span><span class="lbl">${r.label}</span><span class="val"></span></button>`).join('')}</div>
       <div class="mc-text train-about" data-testid="train-about"></div>
       <div class="hint mc-text pvp-hint">${ABOUT_KIT[kind]}<br>${kind === 'immortal' ? 'It never hits you and never dies. What you use up comes back.' : kind === 'mace' ? 'Falling does not hurt you. Hit or miss, a moment later you are back at the top.' : 'The bot never hits you. There are no rounds: if it falls, it is back at once.'}</div>
-      <div class="btn-row pvp-row"><button class="btn go" data-action="start">Start Training</button><button class="btn" data-action="back">Back</button></div>`, { dirt: true, id: 'pvp-train' });
+      <div class="btn-row pvp-row"><button class="btn go" data-action="start">Start Training</button><button class="btn" data-action="back">Back</button></div>`, { outside: true, id: 'pvp-train' });
     const draw = () => {
       for (const r of rows) {
         const b = el.querySelector<HTMLButtonElement>(`[data-key=${r.key}]`)!, v = this.drill[r.key], item = r.item(v);
@@ -223,7 +223,7 @@ export class PvpMenus {
         <div class="grid">${range(0, HOTBAR_SIZE)}</div>
       </div>
       <div class="hint mc-text pvp-hint">Click a thing, then the slot it belongs in. Or point at it and press ${hotbarKeys(this.menus.keys)}, or ${esc(keyName(keyOf(this.menus.keys, 'swapHands')))} for the other hand.<br>You start every round with your kit like this${server?.live ? ', from the next one on' : ''}.</div>
-      <div class="btn-row ${server?.change ? 'pvp-row' : ''}">${server?.change ? '<button class="btn half" data-action="change">Change Items...</button>' : ''}<button class="btn half" data-action="reset">Reset</button><button class="btn half" data-action="done">Done</button></div>`, { dirt: true, id: 'pvp-kit' });
+      <div class="btn-row ${server?.change ? 'pvp-row' : ''}">${server?.change ? '<button class="btn half" data-action="change">Change Items...</button>' : ''}<button class="btn half" data-action="reset">Reset</button><button class="btn half" data-action="done">Done</button></div>`, { outside: true, id: 'pvp-kit' });
     const pieces = kitPieces(setup), armor = kitArmor(setup), name = el.querySelector<HTMLElement>('.kit-name')!;
     const ghost = document.createElement('div');
     ghost.className = 'cursor-stack hidden';

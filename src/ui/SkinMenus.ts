@@ -109,7 +109,7 @@ export class SkinMenus {
       <div class="btn-row skin-foot">
         <button class="btn" data-action="new">Design New...</button><button class="btn" data-action="import">Import PNG...</button><button class="btn" data-action="others"></button><button class="btn" data-action="back">Done</button>
         <input type="file" accept="image/png,.png" class="hidden" data-testid="skin-file">
-      </div>`, { dirt: true, id: 'skins' });
+      </div>`, { outside: true, id: 'skins' });
     const say = (text: string, error = true) => { const e = el.querySelector<HTMLElement>('.net-error')!; e.textContent = text; e.classList.toggle('good', !error); };
     const list = el.querySelector<HTMLElement>('.skin-list')!, on = (a: string, f: () => void) => el.querySelector(`[data-action=${a}]`)!.addEventListener('click', f);
     const view = this.view = new SkinView({ walk: true }), kept = () => w.list.find((k) => k.id === this.selected) ?? null;
@@ -180,7 +180,7 @@ export class SkinMenus {
     on('delete', () => {
       const k = kept();
       if (!k) return;
-      const ask = this.menus.show(`<h2>Delete this skin?</h2><p class="mc-text" style="color:#a0a0a0">'${esc(k.name)}' will be lost forever!</p><div class="btn-row"><button class="btn half" data-action="yes">Delete</button><button class="btn half" data-action="no">Cancel</button></div>`, { dirt: true, id: 'skin-delete' });
+      const ask = this.menus.show(`<h2>Delete this skin?</h2><p class="mc-text" style="color:#a0a0a0">'${esc(k.name)}' will be lost forever!</p><div class="btn-row"><button class="btn half" data-action="yes">Delete</button><button class="btn half" data-action="no">Cancel</button></div>`, { outside: true, id: 'skin-delete' });
       ask.querySelector('[data-action=yes]')!.addEventListener('click', () => { w.drop(k.id); this.selected = null; this.open(); });
       ask.querySelector('[data-action=no]')!.addEventListener('click', () => this.open());
     });
@@ -191,7 +191,7 @@ export class SkinMenus {
   /** What to start a new one from. */
   private begin(): void {
     if (this.wardrobe.list.length >= MOST_SKINS) { this.open(`You have ${MOST_SKINS} skins. Delete one to make room.`, true); return; }
-    const el = this.menus.show('<h2>Start From</h2><div class="skin-list starts" data-testid="skin-starts"></div><div class="btn-row"><button class="btn half" data-action="back">Cancel</button></div>', { dirt: true, id: 'skin-new' });
+    const el = this.menus.show('<h2>Start From</h2><div class="skin-list starts" data-testid="skin-starts"></div><div class="btn-row"><button class="btn half" data-action="back">Cancel</button></div>', { outside: true, id: 'skin-new' });
     const list = el.querySelector('.skin-list')!, blank: Skin = { px: new Uint8Array(SKIN_SIZE * SKIN_SIZE * 4), slim: false };
     placeMap(false).forEach((p, i) => { if (p?.layer === 0) blank.px.set([222, 222, 222, 255], i * 4); });
     for (const [name, s] of [...STARTS.map(([n, o]) => [n, skinOfModel(playerModel('player', o))] as const), ['Blank', blank] as const]) {
@@ -226,7 +226,7 @@ export class SkinMenus {
           <div class="skin-palette" data-testid="skin-palette">${PALETTE.map((c) => `<button style="background:${c}" data-colour="${c}" aria-label="${c}"></button>`).join('')}</div>
           <div class="two"><button class="btn" data-action="turn">Turn</button><button class="btn" data-action="flat"></button></div>
         </div>
-      </div>`, { dirt: true, id: 'skin-edit' });
+      </div>`, { outside: true, id: 'skin-edit' });
     let skin: Skin = { px: from.px.slice(), slim: from.slim }, tool: Tool = 'pencil', size = 1, layer: SkinLayer = 0, flat = false;
     const flip = { mirror: false, rough: false, grid: true }, was = from;
     /** As it was before each stroke. */

@@ -55,7 +55,7 @@ export class MccMenus {
         ${mine?.phase === 'waiting' ? `<button class="btn" data-action="begin"${mine.you?.host ? '' : ' disabled'}>Begin Now</button><button class="btn" data-action="stop">Stop Waiting</button>` : ''}
         <button class="btn" data-action="stats">Statistics</button>
         <button class="btn" data-action="back">${inside ? 'Back to Game' : 'Back'}</button>
-      </div>`, { dirt: !inside, dim: inside, id: 'mcc-home' });
+      </div>`, { outside: !inside, dim: inside, id: 'mcc-home' });
     for (const b of el.querySelectorAll<HTMLElement>('[data-game]')) b.addEventListener('click', () => this.setup(b.dataset.game as GameId));
     el.querySelector('[data-action=stats]')!.addEventListener('click', () => void this.stats());
     el.querySelector('[data-action=back]')!.addEventListener('click', () => (inside ? this.actions.play() : this.actions.back()));
@@ -96,7 +96,7 @@ export class MccMenus {
       <ul class="mcc-rules">${g.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       <div class="mcc-opts" data-testid="mcc-options"></div>
       <div class="hint mc-text pvp-hint" data-about></div>
-      <div class="btn-row mcc-row"><button class="btn go" data-action="play">Play!</button><button class="btn" data-action="records">Best Times</button><button class="btn" data-action="back">Back</button></div>`, { dirt: !inside, dim: inside, id: 'mcc-setup' });
+      <div class="btn-row mcc-row"><button class="btn go" data-action="play">Play!</button><button class="btn" data-action="records">Best Times</button><button class="btn" data-action="back">Back</button></div>`, { outside: !inside, dim: inside, id: 'mcc-setup' });
     el.dataset.game = id;
     const opts = el.querySelector<HTMLElement>('.mcc-opts')!, about = el.querySelector<HTMLElement>('[data-about]')!;
     const next = <T>(list: readonly T[], now: T, by: number): T => list[(list.indexOf(now) + by + list.length) % list.length];
@@ -150,7 +150,7 @@ export class MccMenus {
     const el = this.menus.show(`<h2>Minigame Statistics</h2>
       <div class="mcc-tabs">${GAME_IDS.map((g) => `<button class="btn" data-tab="${g}" title="${esc(GAMES[g].name)}"><img src="${itemIcon(`blockbound:${GAMES[g].icon}`)}" alt="${esc(GAMES[g].name)}"></button>`).join('')}<button class="btn" data-tab="past">History</button></div>
       <div class="mcc-stats" data-testid="mcc-stats"></div>
-      <button class="btn" data-action="back">Back</button>`, { dirt: !inside, dim: inside, id: 'mcc-stats' });
+      <button class="btn" data-action="back">Back</button>`, { outside: !inside, dim: inside, id: 'mcc-stats' });
     const box = el.querySelector<HTMLElement>('.mcc-stats')!;
     const draw = () => {
       for (const b of el.querySelectorAll<HTMLElement>('[data-tab]')) b.classList.toggle('chosen', b.dataset.tab === tab);
@@ -175,7 +175,7 @@ export class MccMenus {
     const el = this.menus.show(`<h2>Best Times: ${esc(g.name)}</h2>
       <div class="mcc-tabs">${g.maps.map((m) => `<button class="btn ${m.id === map ? 'chosen' : ''}" data-map="${m.id}">${esc(m.name)}</button>`).join('')}</div>
       <div class="mcc-stats" data-testid="mcc-records">${why ? `<p>${esc(why)}</p>` : rows.length ? `<table class="mcc-table">${rows.map((r, i) => `<tr><td class="place p${i + 1}">${i + 1}</td><td>${nameOf(r.name)}</td><td><b>${clock(r.ticks)}</b></td></tr>`).join('')}</table>` : '<p>Nobody has finished this one yet.</p>'}</div>
-      <button class="btn" data-action="back">Back</button>`, { dirt: !inside, dim: inside, id: 'mcc-records' });
+      <button class="btn" data-action="back">Back</button>`, { outside: !inside, dim: inside, id: 'mcc-records' });
     for (const b of el.querySelectorAll<HTMLElement>('[data-map]')) b.addEventListener('click', () => void this.records(id, b.dataset.map));
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.setup(id));
   }

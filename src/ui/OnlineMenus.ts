@@ -82,7 +82,7 @@ export class OnlineMenus {
 
   private show(html: string, id: string): HTMLDivElement {
     this.redraw = null;
-    const el = this.menus.show(html, { dirt: !this.inGame, dim: this.inGame, id });
+    const el = this.menus.show(html, { outside: !this.inGame, dim: this.inGame, id });
     el.classList.add('net');
     // What is typed stays in its field; Enter presses the screen's main button.
     el.addEventListener('keydown', (e) => {

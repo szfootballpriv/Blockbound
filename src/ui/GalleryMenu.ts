@@ -29,7 +29,7 @@ export class GalleryMenu {
     this.turn++;
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
     const inGame = this.host.inGame();
-    return this.menus.show(html, { dirt: !inGame, dim: inGame, id });
+    return this.menus.show(html, { outside: !inGame, dim: inGame, id });
   }
 
   async open(back: () => void): Promise<void> {

@@ -9,6 +9,7 @@ import { isFlat } from '../world/constants';
 import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
 import { KEY_BINDS_HTML, bindKeys, hotbarKeys } from './KeyBinds';
+import { Backdrop } from './Backdrop';
 import { tileDataUrl } from './icons';
 import { ALL_SOUNDS, categoryOf, type SoundCategory } from '../audio/SoundEngine';
 import type { SoundName } from '../audio/names';
@@ -106,22 +107,19 @@ const EXTRAS = '<div class="btn-row"><button class="btn half" data-action="mods"
  */
 export class Menus {
   readonly root: HTMLDivElement;
-  private dirtBg = '';
+  /** The views behind the menus outside a world. */
+  readonly backdrop: Backdrop;
 
   constructor(parent: HTMLElement, private actions: MenuActions, private settings: () => Settings) {
+    this.backdrop = new Backdrop(parent, () => tileDataUrl('dirt', 4, 0.3));
     this.root = document.createElement('div');
     this.root.className = 'menus';
     parent.appendChild(this.root);
   }
 
-  private backgrounds(): void {
-    if (!this.dirtBg) {
-      this.dirtBg = tileDataUrl('dirt', 4, 0.3);
-    }
-  }
-
   hide(): void {
     this.root.innerHTML = '';
+    this.backdrop.hide();
   }
 
   /** Which screen is up, or null. */
@@ -131,13 +129,12 @@ export class Menus {
     return this.root.childElementCount > 0;
   }
 
-  show(html: string, opts: { dirt?: boolean; dim?: boolean; id: string }): HTMLDivElement {
-    this.backgrounds();
+  show(html: string, opts: { /** Not in a world: the views of the backdrop are behind it. */ outside?: boolean; dim?: boolean; id: string }): HTMLDivElement {
     this.root.innerHTML = '';
+    if (opts.outside) this.backdrop.show(opts.id !== 'main'); else this.backdrop.hide();
     const el = document.createElement('div');
-    el.className = `screen ${opts.dirt ? 'dirt' : ''} ${opts.dim ? 'dim' : ''}`;
+    el.className = `screen ${opts.outside ? 'outside' : ''} ${opts.dim ? 'dim' : ''}`;
     el.dataset.screen = opts.id;
-    if (opts.dirt) el.style.backgroundImage = `url(${this.dirtBg})`;
     el.innerHTML = html;
     this.root.appendChild(el);
     return el;
@@ -160,7 +157,7 @@ export class Menus {
       <div class="btn-row"><button class="btn half" data-action="mods">Mods...</button><button class="btn half" data-action="gallery">Gallery...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
       <div class="version">${GAME_VERSION}</div>
-      <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
+      <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { outside: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
@@ -181,7 +178,7 @@ export class Menus {
       <div class="btn-row">
         <button class="btn half" data-action="delete" disabled>Delete</button>
         <button class="btn half" data-action="cancel">Cancel</button>
-      </div>`, { dirt: true, id: 'worlds' });
+      </div>`, { outside: true, id: 'worlds' });
     const list = el.querySelector<HTMLDivElement>('[data-list]')!;
     const play = el.querySelector<HTMLButtonElement>('[data-action=play]')!;
     const del = el.querySelector<HTMLButtonElement>('[data-action=delete]')!;
@@ -224,7 +221,7 @@ export class Menus {
       <div class="btn-row">
         <button class="btn half" data-action="yes">Delete</button>
         <button class="btn half" data-action="no">Cancel</button>
-      </div>`, { dirt: true, id: 'confirm-delete' });
+      </div>`, { outside: true, id: 'confirm-delete' });
     el.querySelector('[data-action=yes]')!.addEventListener('click', async () => {
       await this.actions.deleteWorld(w);
       void this.worldList();
@@ -257,7 +254,7 @@ export class Menus {
       <div class="btn-row foot">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
-      </div>`, { dirt: true, id: 'create' });
+      </div>`, { outside: true, id: 'create' });
     const modeBtn = el.querySelector<HTMLButtonElement>('[data-action=mode]')!;
     const hint = el.querySelector<HTMLDivElement>('[data-mode-hint]')!;
     const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
@@ -315,14 +312,14 @@ export class Menus {
   loading(text: string, progress: number): void {
     let el = this.root.querySelector<HTMLDivElement>('[data-screen=loading]');
     if (!el) {
-      el = this.show(`<div class="loading-text" data-text></div><div class="progress"><div data-bar></div></div>`, { dirt: true, id: 'loading' });
+      el = this.show(`<div class="loading-text" data-text></div><div class="progress"><div data-bar></div></div>`, { outside: true, id: 'loading' });
     }
     el.querySelector('[data-text]')!.textContent = text;
     (el.querySelector('[data-bar]') as HTMLDivElement).style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
   }
 
   message(title: string, body: string, button: string, onClick: () => void): void {
-    const el = this.show(`<h2>${esc(title)}</h2><p class="mc-text" style="max-width:80vw;text-align:center">${esc(body)}</p><button class="btn" data-action="ok">${esc(button)}</button>`, { dirt: true, id: 'message' });
+    const el = this.show(`<h2>${esc(title)}</h2><p class="mc-text" style="max-width:80vw;text-align:center">${esc(body)}</p><button class="btn" data-action="ok">${esc(button)}</button>`, { outside: true, id: 'message' });
     el.querySelector('[data-action=ok]')!.addEventListener('click', onClick);
   }
 
@@ -448,14 +445,14 @@ export class Menus {
       <div class="mc-text controls-help">
         ${isTouchDevice() ? touch + pad + keyboard : keyboard + pad + touch}
       </div>
-      <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
+      <button class="btn" data-action="back">Done</button>`, { outside: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
     el.querySelector('[data-action=keys]')!.addEventListener('click', () => this.keyBinds(again, inGame));
     el.querySelector('[data-action=mouse]')!.addEventListener('click', () => this.mouseTouchOptions(again, inGame));
   }
 
   keyBinds(back: () => void, inGame: boolean): void {
-    const el = this.show(KEY_BINDS_HTML, { dirt: !inGame, dim: inGame, id: 'key-binds' });
+    const el = this.show(KEY_BINDS_HTML, { outside: !inGame, dim: inGame, id: 'key-binds' });
     bindKeys(el, () => this.keys, (k) => { const s = this.settings(); s.keys = k; this.actions.settingsChanged(s, 'keys'); }, back);
   }
 
@@ -473,7 +470,7 @@ export class Menus {
       <div class="btn-row">
         <button class="btn half" data-action="reset">Reset to Defaults</button>
         <button class="btn half" data-action="done">Done</button>
-      </div>`, { dirt: !inGame, dim: inGame, id: 'options' });
+      </div>`, { outside: !inGame, dim: inGame, id: 'options' });
     const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
     const { slider, toggle, link } = this.optionControls(grid, s);
     const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
@@ -541,7 +538,7 @@ export class Menus {
     const s = this.settings(), el = this.show(`
       <h2>Mods</h2>
       <div class="mod-grid" data-grid></div>
-      <div class="btn-row"><button class="btn half" data-action="gallery">Gallery...</button><button class="btn half" data-action="done" data-main>Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'mods' });
+      <div class="btn-row"><button class="btn half" data-action="gallery">Gallery...</button><button class="btn half" data-action="done" data-main>Done</button></div>`, { outside: !inGame, dim: inGame, id: 'mods' });
     modCards(el.querySelector('[data-grid]')!, s, (key) => this.actions.settingsChanged(s, key), new Set(this.actions.canClip() ? [] : ['clips'] as const));
     el.querySelector('[data-action=gallery]')!.addEventListener('click', () => this.actions.gallery(() => this.mods(back, inGame)));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
@@ -553,7 +550,7 @@ export class Menus {
     const el = this.show(`
       <h2>Music &amp; Sound Options</h2>
       <div class="options-grid" data-grid></div>
-      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sounds' });
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { outside: !inGame, dim: inGame, id: 'sounds' });
     const again = () => this.soundOptions(back, inGame), { slider, toggle, link } = this.optionControls(el.querySelector<HTMLDivElement>('[data-grid]')!, s);
     const label = (name: string) => (v: number) => `${name}: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`;
     slider('volume', label('Master Volume'), 0.01, () => this.actions.previewSound('master'));
@@ -570,7 +567,7 @@ export class Menus {
     const el = this.show(`
       <h2>Sound Credits</h2>
       <div class="credits" data-credits>...</div>
-      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sound-credits' });
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { outside: !inGame, dim: inGame, id: 'sound-credits' });
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     const md = await import('../../docs/AUDIO_CREDITS.md?raw').then((m) => m.default, () => 'The list could not be loaded.');
     el.querySelector('[data-credits]')!.innerHTML = creditsHtml(md);
@@ -585,7 +582,7 @@ export class Menus {
       <h2>Sound Test</h2>
       <div class="btn-row"><button class="btn" data-action="group"></button></div>
       <div class="options-grid sound-grid" data-grid></div>
-      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sound-test' });
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { outside: !inGame, dim: inGame, id: 'sound-test' });
     const g = SOUND_GROUPS[group];
     const groupBtn = el.querySelector<HTMLButtonElement>('[data-action=group]')!;
     groupBtn.textContent = `Group: ${g}`;
@@ -609,7 +606,7 @@ export class Menus {
     const el = this.show(`
       <h2>Mouse &amp; Touch Settings</h2>
       <div class="options-grid" data-grid></div>
-      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'mouse-touch' });
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { outside: !inGame, dim: inGame, id: 'mouse-touch' });
     const { slider, toggle } = this.optionControls(el.querySelector<HTMLDivElement>('[data-grid]')!, s);
     slider('scrollSensitivity', (v) => `Scroll Wheel: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.05);
     toggle('invertY', (v) => `Invert Mouse: ${v ? 'ON' : 'OFF'}`, (v) => !v);

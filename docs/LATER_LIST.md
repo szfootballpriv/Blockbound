@@ -44,7 +44,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 - [x] 17. The yellow grass of the savanna as a block of its own, and the same for every other kind of grass
 - [x] 18. A place to look at your own inventory in creative mode
 - [x] 19. Trial chambers much closer to Java: bigger, far more vaults and the rest; chance of an ominous bottle a bit higher
-- [ ] 24. The background of the menu: something cool, the cool parts of the game (user, 2 Jan: "change the background to something cool like the cool parts of the game idk something good whatever it may be")
+- [x] 24. The background of the menu: something cool, the cool parts of the game (user, 2 Jan: "change the background to something cool like the cool parts of the game idk something good whatever it may be")
 
 ## Bots, in every mode
 

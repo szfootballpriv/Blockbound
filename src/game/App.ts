@@ -698,7 +698,7 @@ export class App {
   private async comeBack(id: string, go: number, title: string): Promise<void> {
     const stop = () => go !== this.trip;
     const wait = (text: string) => {
-      const el = this.menus.show('<h2></h2><div class="loading-text" data-testid="reconnecting"></div><button class="btn" data-action="cancel">Cancel</button>', { dirt: true, id: 'net-reconnect' });
+      const el = this.menus.show('<h2></h2><div class="loading-text" data-testid="reconnecting"></div><button class="btn" data-action="cancel">Cancel</button>', { outside: true, id: 'net-reconnect' });
       el.querySelector('h2')!.textContent = title;
       el.querySelector('.loading-text')!.textContent = text;
       el.querySelector('[data-action=cancel]')!.addEventListener('click', () => { this.trip++; this.returning = false; void this.onlineMenus.open(); });
