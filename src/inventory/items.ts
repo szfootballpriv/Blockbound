@@ -592,6 +592,11 @@ export function creativeItems(): ItemDef[] {
 export const TAGS: Record<string, string[]> = {
   decorated_pot_ingredients: ['brick', ...SHERDS.map((s) => `${s}_pottery_sherd`)].map((i) => `blockbound:${i}`),
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
+  mushrooms: ['brown_mushroom', 'red_mushroom', 'shelf_mushroom'].map((i) => `blockbound:${i}`),
+  copper_blocks: ['copper_block', 'waxed_copper_block'].map((i) => `blockbound:${i}`),
+  quartz_for_slabs: ['quartz_block', 'chiseled_quartz_block', 'quartz_pillar'].map((i) => `blockbound:${i}`),
+  sandstone_for_slabs: ['sandstone', 'chiseled_sandstone'].map((i) => `blockbound:${i}`),
+  red_sandstone_for_slabs: ['red_sandstone', 'chiseled_red_sandstone'].map((i) => `blockbound:${i}`),
   grass_blocks: [...ITEMS.keys()].filter((id) => /:(\w+_)?grass_block$/.test(id)),
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log') || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   wooden_slabs: ALL_WOODS.map((w) => `blockbound:${w}_slab`),
@@ -633,3 +638,8 @@ export function attackStrengthDelay(itemId: string | null | undefined, haste = 0
 export function toolMatches(kind: ToolKind, blockTool: ToolType): boolean {
   return kind === blockTool;
 }
+
+// How rare some of them are (vanilla's own colours of their names).
+for (const id of ['command_block', 'repeating_command_block', 'chain_command_block', 'command_block_minecart', trimTemplate('silence').slice(11)]) ITEMS.get(`blockbound:${id}`)!.rarity = 'epic';
+for (const id of ['ward', 'eye', 'vex', 'spire']) ITEMS.get(trimTemplate(id))!.rarity = 'rare';
+for (const id of ['skeleton_skull', 'nautilus_shell', 'chainmail_helmet', 'chainmail_chestplate', 'chainmail_leggings', 'chainmail_boots']) ITEMS.get(`blockbound:${id}`)!.rarity = 'uncommon';

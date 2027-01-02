@@ -92,15 +92,16 @@ shaped('arrow', ['X', '#', 'Y'], { X: 'flint', '#': 'stick', Y: 'feather' }, 'ar
 shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
 shapeless('bone_meal', ['bone'], 'bone_meal', 3);
 shapeless('beetroot_soup', ['bowl', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot', 'beetroot'], 'beetroot_soup');
-shapeless('mushroom_stew', ['bowl', 'brown_mushroom', 'red_mushroom'], 'mushroom_stew');
+shapeless('mushroom_stew', ['bowl', '#mushrooms', '#mushrooms'], 'mushroom_stew');
 // A small flower in it too, and it is a suspicious one; which flower it was, only the eater finds out.
-Object.keys(STEW_FLOWERS).forEach((f, i) => { shapeless(`suspicious_stew_from_${f.slice(11)}`, ['bowl', 'brown_mushroom', 'red_mushroom', f], 'suspicious_stew'); CRAFTING[CRAFTING.length - 1].result.data = i + 1; });
+Object.keys(STEW_FLOWERS).forEach((f, i) => { shapeless(`suspicious_stew_from_${f.slice(11)}`, ['bowl', '#mushrooms', '#mushrooms', f], 'suspicious_stew'); CRAFTING[CRAFTING.length - 1].result.data = i + 1; });
 shaped('clay', ['##', '##'], { '#': 'clay_ball' }, 'clay');
 shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');
 shaped('sandstone', ['##', '##'], { '#': 'sand' }, 'sandstone');
 shaped('red_sandstone', ['##', '##'], { '#': 'red_sand' }, 'red_sandstone');
 shaped('torch', ['C', '#'], { C: '#coals', '#': 'stick' }, 'torch', 4);
 shaped('bread', ['WWW'], { W: 'wheat' }, 'bread');
+shaped('cookie', ['WCW'], { W: 'wheat', C: 'cocoa_beans' }, 'cookie', 8);
 shaped('bucket', ['I I', ' I '], { I: 'iron_ingot' }, 'bucket');
 // Armor (vanilla): leather, iron ingots, gold ingots or diamonds in the piece's shape. Chainmail has no recipe.
 for (const [material, x] of [['leather', 'leather'], ['copper', 'copper_ingot'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']] as const) {
@@ -152,7 +153,7 @@ const DYE_MIXES: [string, string[]][] = [
 for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings[0]}`, ings, `${c}_dye`, ings.length);
 // Stage 5 H: rabbit hide tans into leather; rabbit stew with either mushroom (vanilla rabbit_stew_from_*_mushroom).
 shaped('leather_from_rabbit_hide', ['HH', 'HH'], { H: 'rabbit_hide' }, 'leather');
-for (const m of ['brown', 'red', 'shelf']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
+for (const m of ['brown', 'red', 'shelf']) shapeless(`rabbit_stew_from_${m}_mushroom`, ['baked_potato', 'cooked_rabbit', 'bowl', 'carrot', `${m}_mushroom`], 'rabbit_stew');
 // Stage 5 K: beekeeping.
 shaped('beehive', ['###', 'HHH', '###'], { '#': '#planks', H: 'honeycomb' }, 'beehive');
 shaped('honeycomb_block', ['##', '##'], { '#': 'honeycomb' }, 'honeycomb_block');
@@ -169,7 +170,7 @@ shaped('loom', ['XX', '##'], { X: 'string', '#': '#planks' }, 'loom');
 shaped('fletching_table', ['XX', '##', '##'], { X: 'flint', '#': '#planks' }, 'fletching_table');
 shaped('smithing_table', ['XX', '##', '##'], { X: 'iron_ingot', '#': '#planks' }, 'smithing_table');
 shaped('smoker', [' # ', '#X#', ' # '], { '#': '#any_logs', X: 'furnace' }, 'smoker');
-shaped('blast_furnace', ['III', 'IXI', '###'], { '#': 'stone', X: 'furnace', I: 'iron_ingot' }, 'blast_furnace');
+shaped('blast_furnace', ['III', 'IXI', '###'], { '#': 'smooth_stone', X: 'furnace', I: 'iron_ingot' }, 'blast_furnace');
 shaped('cauldron', ['# #', '# #', '###'], { '#': 'iron_ingot' }, 'cauldron');
 shaped('stonecutter', [' I ', '###'], { I: 'iron_ingot', '#': 'stone' }, 'stonecutter');
 shaped('grindstone', ['I-I', '# #'], { I: 'stick', '-': 'stone_slab', '#': '#planks' }, 'grindstone');
@@ -180,7 +181,8 @@ const BLACKSTONE_CUTS = ['polished_blackstone_slab', 'polished_blackstone_stairs
 /** Each of these is cut from the one before it, too. */
 const DEEP_CUTS = [['cobbled_deepslate', 'cobbled_deepslate'], ['polished_deepslate', 'polished_deepslate'], ['deepslate_bricks', 'deepslate_brick'], ['deepslate_tiles', 'deepslate_tile']] as const;
 const TUFF_CUTS = ['polished_tuff_slab', 'polished_tuff_stairs', 'polished_tuff_wall', 'tuff_bricks', 'tuff_brick_slab', 'tuff_brick_stairs', 'tuff_brick_wall', 'chiseled_tuff_bricks'];
-export const cutCount = (item: string): number => (item.endsWith('_slab') ? 2 : 1);
+/** How many of it come out of one block: a copper block was made of four times as much. */
+export const cutCount = (item: string, from = ''): number => (item.endsWith('_slab') ? 2 : 1) * (/:(waxed_)?(copper_block|(exposed|weathered|oxidized)_copper)$/.test(from) ? 4 : 1);
 export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
   stone: ['stone_slab', 'stone_stairs', 'stone_bricks', 'stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'], stone_bricks: ['stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'],
   ...Object.fromEntries(['granite', 'diorite', 'andesite'].flatMap((s) => { const fine = [`polished_${s}_slab`, `polished_${s}_stairs`]; return [[s, [`${s}_slab`, `${s}_stairs`, `${s}_wall`, `polished_${s}`, ...fine]], [`polished_${s}`, fine]]; })),
@@ -189,14 +191,13 @@ export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.
   blackstone: ['blackstone_slab', 'blackstone_stairs', 'blackstone_wall', 'polished_blackstone', ...BLACKSTONE_CUTS], polished_blackstone: BLACKSTONE_CUTS,
   polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
   quartz_block: ['quartz_slab', 'quartz_stairs', 'quartz_bricks', 'chiseled_quartz_block', 'quartz_pillar'], smooth_quartz: ['smooth_quartz_slab', 'smooth_quartz_stairs'],
-  ...Object.fromEntries(DEEP_CUTS.map(([from], i) => [from, DEEP_CUTS.slice(i).flatMap(([b, base], k) => [...(k ? [b] : []), `${base}_slab`, `${base}_stairs`, `${base}_wall`]).concat(i < 2 ? ['chiseled_deepslate'] : [])])),
+  ...Object.fromEntries(DEEP_CUTS.map(([from], i) => [from, DEEP_CUTS.slice(i).flatMap(([b, base], k) => [...(k ? [b] : []), `${base}_slab`, `${base}_stairs`, `${base}_wall`]).concat(i < 1 ? ['chiseled_deepslate'] : [])])),
   ...Object.fromEntries(['sulfur', 'cinnabar', 'calcite'].flatMap((s) => {
     const fine = `polished_${s}`, brick = s === 'calcite' ? 'polished_calcite_brick' : `${s}_brick`, three = (b: string) => [`${b}_slab`, `${b}_stairs`, `${b}_wall`], bricks = [`${brick}s`, ...three(brick)];
     return [[s, [...three(s), fine, ...three(fine), ...bricks, s === 'calcite' ? 'calcite_pillar' : `chiseled_${s}`]], [fine, [...three(fine), ...bricks]], [`${brick}s`, three(brick)]];
   })),
-  packed_ice: ['packed_ice_bricks', 'packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall', 'chiseled_packed_ice'], packed_ice_bricks: ['packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall'],
+  packed_ice: ['packed_ice_bricks', 'packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall', 'chiseled_packed_ice'], packed_ice_bricks: ['packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall', 'chiseled_packed_ice'],
   resin_bricks: ['chiseled_resin_bricks', 'resin_brick_slab', 'resin_brick_stairs', 'resin_brick_wall'],
-  snow_block: ['snow_bricks', 'snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'], snow_bricks: ['snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'],
   tuff: ['tuff_slab', 'tuff_stairs', 'tuff_wall', 'chiseled_tuff', ...TUFF_CUTS], polished_tuff: TUFF_CUTS, tuff_bricks: TUFF_CUTS.slice(4),
 }).map(([k, v]) => [ns(k), v.map(ns)]));
 // Stage 12: woods, swamp, pale garden and sea.
@@ -339,8 +340,9 @@ for (const [base, block, wall] of [['nether_brick', 'nether_bricks', 1], ['red_n
   ...STONE_FAMILIES, ...OVERWORLD.map((w) => [w, w === 'bamboo_mosaic' ? w : `${w}_planks`, 0] as const),
   ...DEEP_CUTS.map(([block, base]) => [base, block, 1] as const), ['tuff', 'tuff', 1], ['polished_tuff', 'polished_tuff', 1], ['tuff_brick', 'tuff_bricks', 1],
   ['polished_blackstone_brick', 'polished_blackstone_bricks', 1], ['quartz', 'quartz_block', 0], ['smooth_quartz', 'smooth_quartz', 0], ['crimson', 'crimson_planks', 0], ['warped', 'warped_planks', 0]] as const) {
-  shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
-  shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': block }, `${base}_stairs`, 4);
+  // (Of sandstone and quartz the chiselled and the cut ones do as well.)
+  shaped(`${base}_slab`, ['###'], { '#': /^(quartz|(red_)?sandstone)$/.test(base) ? `#${base}_for_slabs` : block }, `${base}_slab`, 6);
+  shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': /^(quartz|(red_)?sandstone)$/.test(base) ? `#${base}_for_slabs` : block }, `${base}_stairs`, 4);
   if (wall) shaped(`${base}_wall`, ['###', '###'], { '#': block }, `${base}_wall`, 6);
 }
 for (const [from, to] of [['blackstone', 'polished_blackstone'], ['polished_blackstone', 'polished_blackstone_bricks'], ['basalt', 'polished_basalt'], ['quartz_block', 'quartz_bricks'],
@@ -392,7 +394,7 @@ shaped('clock', [' # ', '#X#', ' # '], { '#': 'gold_ingot', X: 'redstone' }, 'cl
 shaped('fishing_rod', ['  #', ' #X', '# X'], { '#': 'stick', X: 'string' }, 'fishing_rod');
 shaped('spectral_arrow', [' # ', '#X#', ' # '], { '#': 'glowstone_dust', X: 'arrow' }, 'spectral_arrow', 2);
 for (const [tier, of] of [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['copper', 'copper_ingot'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']]) shaped(`${tier}_spear`, ['  X', ' # ', '#  '], { X: of, '#': 'stick' }, `${tier}_spear`);
-for (const [pattern, { copy }] of Object.entries(TRIM_PATTERNS)) { const t = trimTemplate(pattern).slice(11); shaped(t, ['#S#', '#C#', '###'], { '#': 'diamond', S: t, C: copy }, t, 2); }
+for (const [pattern, { copy }] of Object.entries(TRIM_PATTERNS)) { const t = trimTemplate(pattern).slice(11); shaped(t, ['#S#', '#C#', '###'], { '#': 'diamond', S: t, C: pattern === 'bolt' ? '#copper_blocks' : copy }, t, 2); }
 for (const [pattern, of] of [['flower', 'oxeye_daisy'], ['skull', 'wither_skeleton_skull'], ['bordure_indented', 'vine'], ['field_masoned', 'bricks']]) shapeless(`${pattern}_banner_pattern`, ['paper', of], `${pattern}_banner_pattern`);
 shaped('jukebox', ['###', '#X#', '###'], { '#': '#planks', X: 'diamond' }, 'jukebox');
 shaped('raw_gold_block', ['###', '###', '###'], { '#': 'raw_gold' }, 'raw_gold_block');
@@ -660,6 +662,7 @@ export function fuelTicks(item: string): number {
   for (const [tier, nugget] of [['iron', 'iron_nugget'], ['golden', 'gold_nugget'], ['copper', 'copper_nugget']]) for (const k of ['pickaxe', 'shovel', 'axe', 'hoe', 'sword', 'spear', 'helmet', 'chestplate', 'leggings', 'boots', 'horse_armor']) if (getItem(`blockbound:${tier}_${k}`)) smelt(`${tier}_${k}`, nugget, 0.1);
   shaped('packed_ice', ['###', '###', '###'], { '#': 'ice' }, 'packed_ice'); shaped('blue_ice', ['###', '###', '###'], { '#': 'packed_ice' }, 'blue_ice');
   for (const [block, of] of [['coal_block', 'coal'], ['lapis_block', 'lapis_lazuli'], ['diamond_block', 'diamond'], ['emerald_block', 'emerald'], ['copper_block', 'copper_ingot']]) { shaped(block, ['###', '###', '###'], { '#': of }, block); shapeless(`${of}_from_${block}`, [block], of, 9); }
+  shapeless('copper_ingot_from_waxed_copper_block', ['waxed_copper_block'], 'copper_ingot', 9); shaped('white_wool_from_string', ['##', '##'], { '#': 'string' }, 'white_wool');
   for (const stage of ['', 'exposed_', 'weathered_', 'oxidized_']) {
     const block = stage ? `${stage}copper` : 'copper_block', parts = ['cut_copper', 'cut_copper_slab', 'cut_copper_stairs', 'chiseled_copper', 'copper_grate'];
     for (const w of ['', 'waxed_']) {

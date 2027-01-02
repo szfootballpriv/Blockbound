@@ -44,6 +44,7 @@ export const ENTITY_TYPES: readonly string[] = [...new Set(['player', ...BODY_TY
 /** Kinds that go by one name (vanilla entity type tags). */
 const TYPE_TAGS: Record<string, (t: string) => boolean> = {
   arrows: (t) => t === 'arrow' || t === 'spectral_arrow',
+  impact_projectiles: (t) => TYPE_TAGS.arrows(t) || /^(trident|snowball|egg|ender_pearl|splash_potion|lingering_potion|(small_|dragon_)?fireball|wither_skull|(breeze_)?wind_charge|firework_rocket)$/.test(t),
   skeletons: (t) => /^(skeleton|stray|bogged|parched|wither_skeleton|skeleton_horse)$/.test(t),
   zombies: (t) => /^(zombie|husk|frostbite|drowned|zombie_villager|zombified_piglin|zoglin|zombie_horse|zombie_nautilus|camel_husk)$/.test(t),
   undead: (t) => TYPE_TAGS.skeletons(t) || TYPE_TAGS.zombies(t) || t === 'phantom',

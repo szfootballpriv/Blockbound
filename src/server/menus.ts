@@ -587,7 +587,7 @@ export class StonecutterMenu extends Menu {
   }
   private update(): void {
     const cut = this.slots[0] ? this.cuts[this.picked] : undefined;
-    this.slots[1] = cut ? { item: cut, count: cutCount(cut) } : null;
+    this.slots[1] = cut ? { item: cut, count: cutCount(cut, this.slots[0]!.item) } : null;
   }
   choose(i: number): void {
     if (i < 0 || i >= this.cuts.length) return;

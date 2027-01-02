@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { itemIds, getItem } from '../src/inventory/items';
+import { ITEMS, getItem } from '../src/inventory/items';
 
 /** Our items beside Java's own numbers for them: how many make a stack, how long they last, how rare. */
 it('items have the numbers they have in Java', () => {
   const java = JSON.parse(readFileSync(process.env.COMPS!, 'utf8')) as Record<string, Record<string, unknown>>, out: string[] = [];
-  for (const id of itemIds()) {
+  for (const id of [...ITEMS.keys()]) {
     const d = getItem(id)!, j = java[id.slice(11)];
     if (!j) continue;
     const say = (what: string, ours: unknown, theirs: unknown) => { if ((ours ?? null) !== (theirs ?? null)) out.push(`${id.slice(11)} ${what}: ${ours} / ${theirs}`); };

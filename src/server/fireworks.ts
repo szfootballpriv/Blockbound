@@ -102,7 +102,7 @@ function struck(s: GameServer, t: Thrown): number | null {
   let best = Infinity;
   for (const e of s.arrowTargets(Math.min(t.x, t.x + t.vx) - 1, Math.min(t.y, t.y + t.vy) - 1, Math.min(t.z, t.z + t.vz) - 1, Math.max(t.x, t.x + t.vx) + 1, Math.max(t.y, t.y + t.vy) + 1, Math.max(t.z, t.z + t.vz) + 1, t.owner)) {
     if (e.id === t.owner && t.rocket!.life < 5) continue;
-    const g = e.halfWidth + 0.3, r = rayBox(t.x, t.y, t.z, t.vx, t.vy, t.vz, e.x - g, e.y - 0.3, e.z - g, e.x + g, e.y + e.height + 0.3, e.z + g);
+    const g = e.halfWidth + 0.3, gz = (e.halfDepth ?? e.halfWidth) + 0.3, r = rayBox(t.x, t.y, t.z, t.vx, t.vy, t.vz, e.x - g, e.y - 0.3, e.z - gz, e.x + g, e.y + e.height + 0.3, e.z + gz);
     if (r && r.t <= 1 && r.t < best) best = r.t;
   }
   return best === Infinity ? null : best;

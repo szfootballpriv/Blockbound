@@ -68,9 +68,9 @@ export const ingredientsOf = (r: CraftingRecipe): Ingredient[] => layOut(r, 3)!.
 export type RecipeTab = 'all' | 'equipment' | 'building' | 'misc' | 'redstone';
 export const RECIPE_TABS: readonly RecipeTab[] = ['all', 'equipment', 'building', 'misc', 'redstone'];
 
-const MISC_THOUGH_BLOCK = /copper_chest$|_(sign|shelf|fence|wall|carpet|banner|bed)$|^(crafting_table|furnace|snow|beehive|honeycomb_block|chest|barrel|composter|loom|fletching_table|smithing_table|smoker|blast_furnace|cauldron|stonecutter|grindstone|enchanting_table|anvil|brewing_stand|respawn_anchor|(soul_)?(torch|lantern|campfire)|iron_chain|lodestone|jukebox|rail|(powered|detector|activator)_rail)$/;
-const REDSTONE = /_(door|fence_gate|trapdoor|button|pressure_plate)$|^(lectern|tripwire_hook|redstone|redstone_(block|torch|lamp)|lever|repeater|comparator|observer|target|daylight_detector|note_block|tnt|(sticky_)?piston|slime_block|honey_block|dispenser|dropper|hopper|trapped_chest)$/;
-const EQUIPMENT = /_harness$|(^|_)bundle$|^(spyglass|saddle|lead|name_tag|compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$|_(boat|raft)$/;
+const MISC_THOUGH_BLOCK = /copper_chest$|_(sign|shelf|fence|wall|carpet|banner|bed|pane|candle|lantern|torch|chain|bars|campfire)$|shulker_box$|^(crafting_table|furnace|snow|beehive|honeycomb_block|chest|ender_chest|barrel|composter|loom|fletching_table|cartography_table|smithing_table|smoker|blast_furnace|cauldron|stonecutter|grindstone|enchanting_table|anvil|brewing_stand|respawn_anchor|torch|lantern|campfire|candle|ladder|flower_pot|decorated_pot|conduit|beacon|end_rod|scaffolding|cake|lodestone|jukebox|bamboo_mosaic|resin_clump|creaking_heart|golden_dandelion|rail|(powered|detector|activator)_rail)$/;
+const REDSTONE = /_(door|fence_gate|trapdoor|button|pressure_plate|bulb)$|^(lectern|tripwire_hook|redstone|redstone_(block|torch|lamp)|lever|repeater|comparator|observer|target|daylight_detector|calibrated_sculk_sensor|lightning_rod|crafter|note_block|tnt|(sticky_)?piston|slime_block|honey_block|dispenser|dropper|hopper|trapped_chest)$/;
+const EQUIPMENT = /_harness$|(^|_)bundle$|^(spyglass|saddle|lead|name_tag|compass|recovery_compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$/;
 
 /** The page of the book it is on (vanilla: the category of its recipe). */
 export function tabOf(r: CraftingRecipe): RecipeTab {
@@ -78,7 +78,7 @@ export function tabOf(r: CraftingRecipe): RecipeTab {
   if (REDSTONE.test(id)) return 'redstone';
   if (id.endsWith('_on_a_stick')) return 'misc';
   if (d.tool || d.armor || d.maxDamage > 0 || EQUIPMENT.test(id)) return 'equipment';
-  return d.block !== null && !d.food && !id.endsWith('_seeds') && !MISC_THOUGH_BLOCK.test(id) ? 'building' : 'misc';
+  return d.block !== null && !d.food && !id.endsWith('_seeds') && (!MISC_THOUGH_BLOCK.test(id) || /^(waxed_|jack_o|sea_)/.test(id)) ? 'building' : 'misc';
 }
 
 const COLOURS = 'white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black';
