@@ -41,6 +41,7 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'ignite': return s('item.flintandsteel.use', 1, 0.8 + r() * 0.4);
     case 'strip': return s('item.axe.strip');
     case 'leap': case 'eyeBreaks': case 'vibration': case 'shriek': case 'sculkSoul': case 'sculkCharge': case 'boom': case 'gust': case 'smash': case 'geyser': case 'trialNotice': case 'trialSpawn': case 'eject': case 'omen': return []; // (their sounds come by themselves)
+    case 'splinters': return [];
     case 'fangs': return []; // (heard as they shut)
     case 'carve': return s('block.pumpkin.carve');
     case 'cast': return s('entity.fishing_bobber.throw', 0.5, 0.4 / (r() * 0.4 + 0.8));

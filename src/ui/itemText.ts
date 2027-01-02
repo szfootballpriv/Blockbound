@@ -1,3 +1,4 @@
+import { PAINTINGS } from '../mobs/props';
 import { enchantList, isEnchanted } from '../inventory/enchantments';
 import { ARROW_SCALE, LINGERING_SCALE, POTIONS, arrowName, type PotionEffect, type PotionId } from '../inventory/potions';
 import { EFFECTS, clock, effectName } from '../mobs/effects';
@@ -76,6 +77,8 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   const template = Object.keys(TRIM_PATTERNS).find((k) => trimTemplate(k) === s.item);
   if (template) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Armor</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Ingots &amp; Crystals</span>');
   const disc = discOf(s.item), sheet = BANNER_PATTERNS.find((b) => b.item === s.item);
+  // vanilla PaintingVariant tooltip: what it is called, by whom, and how large; one that is not chosen yet says so.
+  if (s.item === 'blockbound:painting') { const p = s.art && PAINTINGS[s.art]; lines.push(...(p ? [`<span class="painted">${esc(p[2])}</span>`, '<span class="lore">BLOCKBOUND</span>', `<span class="lore white">${p[0]}x${p[1]}</span>`] : ['<span class="lore">Random variant</span>'])); }
   if (s.map) lines.push(`<span class="lore">${s.map.turn === 'grow' ? 'Bigger' : s.map.turn === 'lock' ? 'Locked' : `#${s.map.id}`}</span>`);
   if (s.contents) {
     // vanilla ItemContainerContents.addToTooltip: the first five things, and how many more.

@@ -14,6 +14,7 @@ import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory'
 import { attackStrengthDelay, getItem, isAmmo } from '../inventory/items';
 import { ROCKET } from '../player/glide';
 import { compostChance } from '../server/composting';
+import { propActs } from '../mobs/propUse';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -75,7 +76,7 @@ const HELD_FRAMES = 3;
 export class InteractionController {
   target: RayHit | null = null;
   /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
-  entityTarget: { id: number; distance: number; type?: MobType; view?: MobInteractView } | null = null;
+  entityTarget: { id: number; distance: number; type?: MobType; view?: MobInteractView; high?: number } | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
   /** Ticks spent using an item (eating, drawing a bow, holding up a shield), or null. */
   eating: number | null = null;
@@ -150,6 +151,7 @@ export class InteractionController {
     const e = this.entityTarget;
     if (!e?.type) return false;
     const inv = this.ctx.inventory();
+    if (e.view?.prop && !(e.type === 'armor_stand' && this.held(hand) === 'blockbound:name_tag')) return propActs(e.type, e.view.prop, e.view.has ?? (() => false), this.held(hand), (hand === 'off' ? inv.offhand : inv.slots[inv.selected])?.count ?? 0, e.high ?? 0, !!this.ctx.sneaking?.()) && !(e.type === 'cushion' && e.view.full);
     const view = { ...e.view, sneaking: !!this.ctx.sneaking?.(), tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!(hand === 'off' ? inv.offhand : inv.slots[inv.selected])?.name };
     return itemActsOnMob(this.held(hand), e.type, view);
   }
@@ -362,7 +364,7 @@ export class InteractionController {
       // Vanilla interactAt/interact first; shears on a sheep shear it. Anything else falls through to using the item.
       // Asked first: the answer may change what is in the hand at once (a bucket fills), which must not be used as well.
       const acts = this.usesOnMob(hand);
-      if (hand === 'main') this.ctx.send({ t: 'interact', id: e.id });
+      if (hand === 'main') this.ctx.send({ t: 'interact', id: e.id, ...(e.view?.prop ? { h: Math.round(Math.max(0, Math.min(64, e.high ?? 0)) * 256) / 256 } : {}) });
       if (acts && hand === 'main') { this.ctx.swing(); return true; }
     }
     /** Use the item on the block at `at`. */

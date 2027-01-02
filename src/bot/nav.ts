@@ -38,6 +38,13 @@ export function bodyFooting(world: World, x: number, y: number, z: number, falls
   return worst;
 }
 
+/** Would a body at this place be burnt, or as good as? (A hand's breadth is kept from it: what walks does not go quite straight.) */
+export function singes(world: World, x: number, y: number, z: number): boolean {
+  const h = PLAYER_WIDTH / 2 + 0.12, by = Math.floor(y + 0.01);
+  for (let bx = Math.floor(x - h); bx <= Math.floor(x + h); bx++) for (let bz = Math.floor(z - h); bz <= Math.floor(z + h); bz++) if (burns(world.getBlock(bx, by, bz)) || burns(world.getBlock(bx, by + 1, bz))) return true;
+  return footing(world, x, y, z) === 'harm';
+}
+
 /** Can one simply run from here to there (hopping up single blocks)? */
 export function clearRun(world: World, x: number, y: number, z: number, tx: number, tz: number): boolean { return runTo(world, x, y, z, tx, tz) !== null; }
 /** The same, and at which height that ends. */

@@ -61,7 +61,7 @@ export const offsetAt = (m: Moving, p: number): number => (m.extending ? p - 1 :
 const NOTHING = (): number => B.AIR;
 const BOXES: Box6[][] = [];
 /** What of a block stops a body, by itself. */
-function boxesOf(id: number): Box6[] {
+export function boxesOf(id: number): Box6[] {
   return BOXES[id] ??= IS_SHAPED[id] ? shapeBoxes(id, NOTHING, true) : Number.isNaN(COLLISION[id * 6]) ? [] : [Array.from(COLLISION.subarray(id * 6, id * 6 + 6)) as Box6];
 }
 const SHORT: Box6[][] = [];

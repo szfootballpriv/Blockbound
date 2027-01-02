@@ -1,3 +1,5 @@
+import { hungAt, isProp, newProp, type Prop, type PropType } from '../../mobs/props';
+import { loadProp, strikeProp, tickProp } from './props';
 import { CAVE_TICKS } from '../caveLife';
 import { cauldronHolds, dousedIn } from '../restLife';
 import { hurtDragon, newDragon, tickDragon } from './dragon';
@@ -156,6 +158,12 @@ export interface MobHost {
   worldSpawn(): { x: number; z: number };
   /** A monster's melee hit on a player (difficulty scaling, knockback). */
   attackPlayer(m: Mob, p: MobPlayer, ram?: { strength: number; x: number; z: number }): boolean;
+  /** What a comparator reads beside this cell may have changed; an armor stand broke to bits, or was dressed; the world's clock, for what remembers when. */
+  reads?(x: number, y: number, z: number): void;
+  /** A frame lost what was in it. */
+  emptied?(m: Mob, was: ItemStack): void;
+  splinters?(m: Mob): void;
+  dressed?(m: Mob, item: string): void;
   /** One mob's blow on another landed: what the enchantments of both do. */
   afterHit(m: Mob, victim: Mob): void;
   /** What a player holds in their main hand. */
@@ -415,7 +423,7 @@ export class MobManager implements MobEnv {
   private readonly structures: NetherStructures | null;
   readonly world: World;
 
-  constructor(private host: MobHost, private removedThisTick: number[]) {
+  constructor(readonly host: MobHost, private removedThisTick: number[]) {
     this.world = host.world;
     if (host.world.dimension.id === NETHER.id) { const n = new NetherNoise(host.terrain); this.structures = new NetherStructures(host.terrain, (x, z) => n.biomeAt(x, z)); } else this.structures = null;
     this.spawner = new NaturalSpawner({
@@ -568,6 +576,7 @@ export class MobManager implements MobEnv {
   }
   /** An end crystal goes at a touch, and so does what a shulker shot. */
   private hurtThing(m: Mob, amount: number, src: MobDamage): number {
+    if (m.prop) return strikeProp(this, m, amount, src);
     if (!m.alive || amount <= 0) return 0;
     this.remove(m);
     if (m.bullet) { this.sound(m, 'entity.shulker_bullet.hurt', 1, 1); this.host.puff(m); } else if (src.cause !== 'outOfWorld' && src.cause !== 'generic') this.host.crystal?.(m, src);
@@ -575,6 +584,7 @@ export class MobManager implements MobEnv {
   }
   /** What some kinds have more than others, when they come and when they come back. */
   private endow(m: Mob): void {
+    if (isProp(m.type)) m.prop = newProp(m.type);
     if (m.type === 'shulker') m.shell = newShell();
     if (m.type === 'creeper') m.creeper = newCreeper();
     if (m.type === 'ravager') m.ravager = newRavager();
@@ -1496,6 +1506,15 @@ export class MobManager implements MobEnv {
     return m;
   }
 
+  /** Something that hangs, stands or shows something, as it is to be. */
+  place(type: PropType, x: number, y: number, z: number, yaw: number, prop: Prop): Mob {
+    const m = new Mob(this.host.allocId(), type, x, y, z);
+    m.yaw = m.headYaw = yaw;
+    m.prop = prop;
+    this.add(m);
+    return m;
+  }
+
   /** A mob as it would be saved, without ever being in the world (the bees of a nest that grew). */
   unborn(type: MobType, x: number, y: number, z: number): SavedMob {
     const m = new Mob(0, type, x + 0.5, y, z + 0.5);
@@ -1694,6 +1713,7 @@ export class MobManager implements MobEnv {
     if (m.boardWait > 0) m.boardWait--;
     if (m.dragon) { tickDragon(m, this); return; }
     if (m.bullet) { tickBullet(m, this); return; }
+    if (m.prop) { tickProp(this, m); return; }
     if (m.def.thing) { this.tickCrystal(m); return; }
     if (m.craft) { this.tickCraft(m); return; }
     if (m.cart) { this.tickCart(m); return; }
@@ -2216,7 +2236,7 @@ export class MobManager implements MobEnv {
    * health lost.
    */
   hurt(m: Mob, amount: number, src: MobDamage): number {
-    if (m.sacred && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
+    if (m.sacred && !m.prop && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
     if (m.def.thing) return this.hurtThing(m, amount, src);
     if (m.dragon) return hurtDragon(m, this, amount, src);
     if (m.shell && !m.shell.peek && src.cause === 'arrow') return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
@@ -2375,6 +2395,7 @@ export class MobManager implements MobEnv {
   kill(m: Mob): void {
     if (!m.alive) return;
     if (m.dragon) { hurtDragon(m, this, m.health, { cause: 'generic' }); return; }
+    if (m.prop) { strikeProp(this, m, 1, { cause: 'outOfWorld' }); return; }
     if (m.lifeless) { for (const s of m.hold?.items.splice(0) ?? []) if (s) this.host.spawnItem(m.x, m.y, m.z, s); if (m.hold) m.hold.removed = true; this.remove(m); return; }
     m.health = 0;
     this.event(m, 'hurt');
@@ -3244,6 +3265,7 @@ export class MobManager implements MobEnv {
   }
   /** Struck by lightning (vanilla thunderHit of each kind); every other body is burned by it. */
   struck(m: Mob): void {
+    if (m.type === 'armor_stand' || m.type === 'cushion') strikeProp(this, m, 5, { cause: 'lightning' });
     if (!m.alive || m.def.thing) return;
     if (m.type === 'villager') { m.setEquip('mainhand', null); this.convert(m, 'witch').persistent = true; return; }
     if (m.type === 'pig' && this.host.difficulty() !== 'peaceful') {
@@ -3441,7 +3463,20 @@ export class MobManager implements MobEnv {
     this.endow(m);
     m.lefty = s.lefty === true;
     if (m.shell && Number.isInteger(s.face)) m.shell.face = Math.max(0, Math.min(5, s.face!));
-    if (m.def.thing) { m.based = s.based === true; m.loadMarks(s); m.age = Math.max(0, Math.round(num(s.age, 0))); this.add(m); return m; }
+    if (m.prop) {
+      const prop = loadProp(m.type as PropType, s.prop);
+      if (!prop) return null;
+      m.prop = prop;
+      if (prop.at) { const at = hungAt(m.type as PropType, prop); m.x = m.sentX = at.x; m.y = m.sentY = at.y; m.z = m.sentZ = at.z; }
+      m.customName = cleanName(s.name) || null;
+      m.weightless = s.weightless === true;
+      if (m.type === 'armor_stand') {
+        m.health = Math.max(1, Math.min(20, num(s.health, 20))); m.fire = Math.max(0, Math.min(1200, num(s.fire, 0)));
+        for (const slot of EQUIP_SLOTS) { const st = stack(s.equipment?.[slot]); if (st) m.equipment[slot] = st; }
+        m.offhand = stack(s.offhand);
+      }
+    }
+    if (m.def.thing) { m.based = s.based === true; m.loadMarks(s); m.age = Math.max(0, Math.round(num(s.age, 0))); this.add(m); for (const ps of Array.isArray(s.passengers) ? s.passengers.slice(0, 16) : []) this.load({ ...ps, x: m.x, y: m.y, z: m.z })?.mount(m); if (m.type === 'cushion' && Array.isArray(s.riders)) this.host.reseat(m, s.riders.filter((r): r is string => typeof r === 'string').slice(0, 1)); return m; }
     if (m.def.craft || m.def.cart) {
       if (m.def.craft) m.craft = loadCraft(m.type as CraftType, s.craft, stack); else m.cart = loadCart(m.type as CartType, s.cart, stack);
       m.customName = cleanName(s.name) || null;

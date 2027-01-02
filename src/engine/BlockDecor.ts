@@ -78,6 +78,14 @@ void main() {
   outColor = vec4(mix(c.rgb / max(c.a, 0.01) * mix(lit, vec3(1.0), uBright), uFogColor, smoothstep(uFogNear, uFogFar, vFogDepth)), 1.0);
 }`;
 
+/** A material that shows one picture, with the light it stands in. */
+export function pictureMaterial(u: ChunkUniforms, texture: THREE.Texture, light: [number, number] = [1, 0], bright = false): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG,
+    uniforms: { uMap: { value: texture }, uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uDaylight: u.uDaylight, uGamma: u.uGamma, uLight: { value: new THREE.Vector2(...light) }, uBright: { value: bright ? 1 : 0 } },
+  });
+}
+
 interface Entry {
   x: number; y: number; z: number;
   data: BlockData;
@@ -182,11 +190,7 @@ export class BlockDecor {
 
   /** A material that shows one picture, lit as its block is. */
   private picture(e: Entry, texture: THREE.Texture, bright = false): THREE.ShaderMaterial {
-    const u = this.uniforms;
-    return new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uMap: { value: texture }, uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uDaylight: u.uDaylight, uGamma: u.uGamma, uLight: { value: new THREE.Vector2(...e.light) }, uBright: { value: bright ? 1 : 0 } },
-    });
+    return pictureMaterial(this.uniforms, texture, e.light, bright);
   }
 
   private write(e: Entry, g: THREE.Group, d: Extract<BlockData, { kind: 'sign' }>): void {

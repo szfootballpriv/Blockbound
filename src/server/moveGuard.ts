@@ -294,7 +294,7 @@ export class MoveGuard {
     s.fresh = false;
     // (Flat as well where they come down and cannot stand up.)
     const runs = !!m.sprinting && p.stats.canSprint(mayFly), swims = !!m.swimming && water && runs && !flying;
-    const height = poseHeight(!!m.sneaking, glides || swims || (!flying && !fitsPose(this.world, m, true) && (p.prone || !fitsPose(this.world, p, true))));
+    const height = poseHeight(!!m.sneaking, glides || swims || (!flying && !fitsPose(this.world, m, true) && (p.prone || (!fitsPose(this.world, p, true) && fitsPose(this.world, p, false, true)))));
     // The current may carry them along (at least a little, from a standstill).
     const drift = (water || lava) && currentOn(this.world, feet, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), water ? FLUID_WATER : FLUID_LAVA, true, this.current) ? Math.max(0.0045, Math.hypot(this.current[0], this.current[2])) : 0;
     const endOn = this.support(m.x, m.y, m.z);

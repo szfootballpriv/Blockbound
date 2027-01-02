@@ -8,6 +8,7 @@ import { DRAGON_HEALTH } from './dragon';
 import { STEW_FLOWERS } from '../inventory/stew';
 import { cookedWildMeat, rawWildMeat } from '../inventory/wildMeat';
 import { CARTS, CART_HEIGHT, CART_SEAT, CART_TYPES, CART_WIDTH, type CartDef, type CartType } from './carts';
+import { PROP_TYPES, type Prop, type PropType } from './props';
 import { BOAT_TYPES, CRAFTS, CRAFT_TYPES, boatOf, type BoatType, type CraftDef, type CraftType } from './crafts';
 /** What horse armor is made of (vanilla horse armor items). */
 export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond', 'netherite'] as const;
@@ -24,7 +25,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
 /** What moves about and can be struck, but was never alive: crystals of the End, and what shulkers shoot. */
-export const THING_TYPES = ['end_crystal', 'shulker_bullet'] as const;
+export const THING_TYPES = ['end_crystal', 'shulker_bullet', ...PROP_TYPES] as const;
 export type ThingType = (typeof THING_TYPES)[number];
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
 export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark', 'rhino', 'jaguar', 'anaconda', 'orca', 'eagle', 'blue_whale', 'snow_leopard', 'elephant_seal'] as const;
@@ -410,6 +411,16 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   };
 }
 
+const PROP_NAMES: Record<PropType, string> = {
+  painting: 'Painting', item_frame: 'Item Frame', glow_item_frame: 'Glow Item Frame', armor_stand: 'Armor Stand', cushion: 'Cushion', block_display: 'Block Display', item_display: 'Item Display', text_display: 'Text Display', interaction: 'Interaction', marker: 'Marker',
+};
+/** A hand lifts nobody onto any of them, but a cushion is there to be sat on. */
+const PROPS = Object.fromEntries(PROP_TYPES.map((type) => [type, def({
+  type, displayName: PROP_NAMES[type], category: 'misc', maxHealth: type === 'armor_stand' ? 20 : 1, width: type === 'armor_stand' ? 0.5 : 1, height: type === 'armor_stand' ? 1.975 : type === 'cushion' ? 0.25 : 1, speed: 0, steady: 1,
+  noFallDamage: true, fireImmune: type !== 'armor_stand', bushProof: true, webProof: true, hovers: true, thing: true, leashable: false,
+  ...(type === 'cushion' ? { seatHeight: 0.25, mount: { seats: 1, saddle: false, armor: null, chest: false, temper: 0, gentle: true } } : {}),
+})])) as Record<PropType, MobDef>;
+
 /** A craft among the mobs: its box is as wide as it is between beam and length; nothing about it lives. */
 function craft(type: CraftType, displayName: string): MobDef {
   const c = CRAFTS[type];
@@ -644,6 +655,8 @@ export const MOBS: Record<MobType, MobDef> = {
   ender_dragon: def({ type: 'ender_dragon', eggColours: [0x1c1c1c, 0xe079fa], displayName: 'Ender Dragon', category: 'monster', maxHealth: DRAGON_HEALTH, width: 16, height: 8, eyeHeight: 6, speed: 0, attack: 10, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, ghostly: true, boss: true }),
   end_crystal: def({ type: 'end_crystal', displayName: 'End Crystal', category: 'misc', maxHealth: 1, width: 2, height: 2, speed: 0, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, thing: true }),
   shulker_bullet: def({ type: 'shulker_bullet', displayName: 'Shulker Bullet', category: 'misc', maxHealth: 1, width: 0.3125, height: 0.3125, speed: 0, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, thing: true }),
+  // What hangs, stands and shows things (see props.ts): how large each is, it says itself.
+  ...PROPS,
   enderman: def({ type: 'enderman', eggColours: [0x161616, 0x2d0f3a], displayName: 'Enderman', category: 'monster', maxHealth: 40, width: 0.6, height: 2.9, eyeHeight: 2.55, speed: 0.3, attack: 7, followRange: 64, hatesWater: true, stepHeight: 1 }),
   phantom: def({ type: 'phantom', eggColours: [0x43518a, 0x88ff00], displayName: 'Phantom', category: 'monster', maxHealth: 20, width: 0.9, height: 0.5, eyeHeight: 0.175, speed: 0.1, attack: 6, followRange: 64, floats: true, sunBurns: true, undead: true, noFallDamage: true }),
   endermite: def({ type: 'endermite', eggColours: [0x161616, 0x6e6e6e], displayName: 'Endermite', category: 'monster', maxHealth: 8, width: 0.4, height: 0.3, eyeHeight: 0.13, speed: 0.25, attack: 2, xp: 3 }),
@@ -819,6 +832,9 @@ export function playerAttackDamage(base: number, strength: number, critical: boo
 
 /** What a client knows of a mob it is pointing at, beyond its type. */
 export interface MobInteractView {
+  /** What hangs or stands there, and whether an armor stand has something in a slot. */
+  prop?: Prop;
+  has?: (slot: 'feet' | 'legs' | 'chest' | 'head' | 'mainhand' | 'offhand') => boolean;
   /** Tamed, and by this player. */
   tame?: boolean;
   ownedByMe?: boolean;

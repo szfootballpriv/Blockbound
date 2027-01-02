@@ -29,6 +29,8 @@ export interface RedstoneHost {
   fx(kind: 'doorOpen' | 'doorClose' | 'clickOn' | 'clickOff' | 'fizz', x: number, y: number, z: number, block?: string): void;
   /** What a comparator reads from a block that holds something (0 to 15). */
   output(x: number, y: number, z: number, id: number, side: number): number;
+  /** What a comparator reads from a frame in this cell that looks away from it, the way `d`; 0: there is none, or there are several. */
+  framed?(x: number, y: number, z: number, d: number): number;
   /** What a trapped chest or a jukebox gives right now. */
   gives(x: number, y: number, z: number, id: number): number;
   /** Ticks since the world began, how much darker than by day the sky is (0 to 11), and where the sun stands (a full turn is 2 pi, 0 at noon). */
@@ -595,7 +597,7 @@ export class Redstone implements SignalReader {
     const w = this.world, f = FACES[id], bx = x + DX[f], bz = z + DZ[f], behind = w.getBlock(bx, y, bz);
     let into = this.input(x, y, z, f);
     if (READABLE[behind]) into = this.host.output(bx, y, bz, behind, f ^ 1);
-    else if (into < 15 && CONDUCTS[behind]) { const past = w.getBlock(bx + DX[f], y, bz + DZ[f]); if (READABLE[past]) into = this.host.output(bx + DX[f], y, bz + DZ[f], past, f ^ 1); }
+    else if (into < 15 && CONDUCTS[behind]) { const past = w.getBlock(bx + DX[f], y, bz + DZ[f]); const shown = this.host.framed?.(bx + DX[f], y, bz + DZ[f], f) ?? 0; if (READABLE[past]) into = Math.max(shown, this.host.output(bx + DX[f], y, bz + DZ[f], past, f ^ 1)); else if (shown) into = shown; }
     if (!into) return 0;
     const side = this.sides(x, y, z, f, false);
     return side > into ? 0 : rs<'comparator'>(id).subtract ? into - side : into;

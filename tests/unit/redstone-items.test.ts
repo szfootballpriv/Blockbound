@@ -11,6 +11,8 @@ const id = (s: string) => `blockbound:${s}`;
 const NEW = ['redstone', 'redstone_block', 'redstone_torch', 'lever', 'repeater', 'comparator', 'observer', 'target', 'daylight_detector', 'redstone_lamp', 'note_block', 'tnt', 'piston', 'sticky_piston', 'slime_block', 'honey_block',
   'dispenser', 'dropper', 'hopper', 'trapped_chest', 'iron_door', 'iron_trapdoor', 'tripwire_hook', 'rail', 'powered_rail', 'detector_rail', 'activator_rail', 'minecart', 'chest_minecart', 'furnace_minecart', 'tnt_minecart', 'hopper_minecart'];
 const OPERATORS = ['command_block', 'chain_command_block', 'repeating_command_block', 'command_block_minecart'];
+/** What else there is for them. */
+const REST = ['barrier', 'light', 'jigsaw', 'structure_block', 'structure_void', 'test_block', 'test_instance_block'];
 
 describe('the things of redstone', () => {
   it('are all in the creative inventory once, with a name and a picture', () => {
@@ -94,7 +96,7 @@ describe('the pages of the creative inventory', () => {
   });
   it('have everything of redstone on theirs, and what is for operators on another', () => {
     for (const n of NEW) expect(on('redstone'), n).toContain(n);
-    expect(on('operator').sort()).toEqual([...OPERATORS].sort());
+    expect(on('operator').sort()).toEqual([...OPERATORS, ...REST].sort());
     expect(on('eggs').every((i) => i.endsWith('_spawn_egg'))).toBe(true);
     expect(on('combat')).toEqual(expect.arrayContaining(['netherite_sword', 'bow', 'shield', 'diamond_chestplate', 'iron_spear']));
     expect(on('food')).toEqual(expect.arrayContaining(['golden_apple', 'bread', 'healing_potion']));

@@ -97,9 +97,9 @@ const MIDST = [[0, 0]] as const;
  * aims at one point of what it sees; this only has to refuse hits through walls.
  * `slim`: only down its middle, for bots and what is far from them.
  */
-export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: number, y: number, z: number, half: number, height: number, slim = false): boolean {
+export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: number, y: number, z: number, half: number, height: number, slim = false, deep = half): boolean {
   for (const fy of [0.75, 0.5, 0.97, 0.25, 0.03]) for (const [fx, fz] of slim ? MIDST : [[0, 0], [-0.94, -0.94], [0.94, -0.94], [-0.94, 0.94], [0.94, 0.94]]) {
-    if (!clipBlocks(world, ex, ey, ez, x + fx * half - ex, y + fy * height - ey, z + fz * half - ez)) return true;
+    if (!clipBlocks(world, ex, ey, ez, x + fx * half - ex, y + fy * height - ey, z + fz * deep - ez)) return true;
   }
   return false;
 }

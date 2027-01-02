@@ -1,8 +1,9 @@
+import { STEP, frameSignal, isFrame } from '../../mobs/props';
 import { heartSignal } from '../newcomers';
 import * as B from '../../world/blocks';
 import { BLOCKS, SHAPE_STATE, type Way } from '../../world/blocks';
 import { STATUE_POSES } from '../../world/copperBlocks';
-import { BUTTON, KIND, wayOf } from '../../world/signals';
+import { BUTTON, DX, DZ, KIND, wayOf } from '../../world/signals';
 import { skyDarken, timeOfDay } from '../../world/daytime';
 import { discOf } from '../../inventory/discs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
@@ -43,6 +44,11 @@ export function redstoneHost(s: GameServer): RedstoneHost {
     sound: (name, x, y, z, volume, pitch) => s.sound(name, x, y, z, volume, pitch),
     fx: (kind, x, y, z, block) => { if (kind === 'fizz') { s.fxAt('fizz', x, y, z); s.sound('block.redstone_torch.burnout', x, y, z, 0.5, 2.6 + (s.rand() - s.rand()) * 0.8); } else s.fx(kind, x, y, z, block); },
     output: (x, y, z, id, side) => reading(s, x, y, z, id, side),
+    framed: (x, y, z, d) => {
+      let found: Mob | null = null, n = 0;
+      for (const m of s.mobs.touching(x, y, z, x + 1, y + 1, z + 1)) if (isFrame(m.type) && m.prop && STEP[m.prop.face!][0] === DX[d] && STEP[m.prop.face!][1] === 0 && STEP[m.prop.face!][2] === DZ[d]) { found = m; n++; }
+      return found && n === 1 ? frameSignal(found.prop!) : 0;
+    },
     gives: (x, y, z, id) => {
       if (B.CHEST_STATE[id]) { let n = 0; for (const p of s.players.values()) if (p.gameMode !== 'spectator' && p.menu?.kind === 'chest' && (p.menu as ChestMenu).shows(x, y, z)) n++; return Math.min(15, n); }
       const k = s.blockEntities.keptAt(x, y, z);
@@ -74,7 +80,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
 /** Whoever and whatever has weight (bats and spectators do not count: vanilla isIgnoringBlockTriggers). */
 function* weightsOf(s: GameServer): Iterable<Weight> {
   for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH, height: poseHeight(p.sneaking, p.prone), sneaking: p.sneaking };
-  for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat') yield m.lifeless ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true, ...(m.cart ? { cart: m } : {}) } : m;
+  for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat' && !(m.prop && (m.type === 'armor_stand' ? m.prop.unseen || m.prop.stand!.spot : m.type !== 'cushion'))) yield m.lifeless && m.type !== 'armor_stand' ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true, ...(m.cart ? { cart: m } : {}) } : m;
   const e = s.entities;
   for (const i of e.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, height: 0.25, thing: true };
   for (const o of e.orbs.values()) yield { x: o.x, y: o.y, z: o.z, width: 0.5, height: 0.5, thing: true };
@@ -85,7 +91,7 @@ function* weightsOf(s: GameServer): Iterable<Weight> {
 
 /** Whatever a piston can push, as it is on the server. (Players are pushed by their own game: it says where they are.) */
 function* bodiesOf(s: GameServer): Iterable<Pushed> {
-  for (const m of s.mobs.mobs.values()) if (!m.removed && !m.vehicle) yield { at: m, half: m.width / 2, height: m.height };
+  for (const m of s.mobs.mobs.values()) if (!m.removed && !m.vehicle && !(m.prop && m.type !== 'cushion' && (m.type !== 'armor_stand' || m.prop.stand!.spot))) yield { at: m, half: m.width / 2, height: m.height };
   const e = s.entities;
   for (const i of e.items.values()) yield { at: i, half: 0.125, height: 0.25 };
   for (const o of e.orbs.values()) yield { at: o, half: 0.25, height: 0.5 };

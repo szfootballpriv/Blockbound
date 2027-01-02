@@ -7,7 +7,7 @@ import { OFFHAND_SLOT } from '../inventory/Inventory';
 import { AIR, COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_OPAQUE, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
 import type { BotClient, Player, Rival } from './BotClient';
-import { bodyFooting, clearRun, footing, Navigator } from './nav';
+import { bodyFooting, clearRun, footing, Navigator, singes } from './nav';
 import { Senses, type Belief } from './senses';
 import { SKILLS, type Skill } from './skill';
 import { LEARNS, Study, TACTICS, Ways, against, suits, withTactic, type Tactic } from './study';
@@ -458,8 +458,10 @@ export class Brain implements Player {
       this.strafing = this.chance(s.strafe);
       if (this.chance(0.5) || now - this.hurtAt < 12) { this.side = -this.side; this.habits.strafeTurns++; }
       this.sideUntil = now + 10 + Math.floor(this.rand() * 22);
-      this.mindTheGround(me, b);
+      this.heedful = this.chance(s.footwork);
+      this.pressing = false;
     }
+    if (this.heedful) this.mindTheGround(me, b);
   }
 
   // --- Hands -----------------------------------------------------------------------
@@ -521,7 +523,13 @@ export class Brain implements Player {
     heading ??= spare;
     // Already standing in something nasty: any way out will do.
     if (heading === null) heading = want;
-    const rel = wrap(heading - me.yaw), eighth = Math.round(rel / (Math.PI / 4));
+    const rel = wrap(heading - me.yaw);
+    let eighth = Math.round(rel / (Math.PI / 4));
+    // (The keys only go eight ways: not the one of them that ends in the fire beside the way.)
+    if (!singes(this.world, p.x, p.y, p.z)) {
+      const hot = (k: number) => { const a = me.yaw + k * Math.PI / 4, ux = -Math.sin(a), uz = -Math.cos(a); return singes(this.world, p.x + ux * 0.4, p.y, p.z + uz * 0.4) || singes(this.world, p.x + ux * look, p.y, p.z + uz * look); };
+      if (hot(eighth)) { const lean = rel > eighth * Math.PI / 4 ? 1 : -1, other = [1, -1, 2, -2, 3, -3, 4].map((k) => eighth + k * lean).find((k) => !hot(k)); if (other !== undefined) eighth = other; }
+    }
     const f = Math.cos(eighth * Math.PI / 4), st = Math.sin(eighth * Math.PI / 4);
     input.forward = Math.abs(f) < 0.3 ? 0 : Math.sign(f);
     input.strafe = Math.abs(st) < 0.3 ? 0 : Math.sign(st);
@@ -1025,16 +1033,17 @@ export class Brain implements Player {
     return false;
   }
   private pressing = false;
+  /** Has an eye on the ground till it next changes sides. */
+  private heedful = false;
   /** Circle so that what burns is behind the rival and not behind oneself. */
   private mindTheGround(me: BotClient, b: Belief): void {
     this.pressing = false;
-    if (!this.chance(this.skill.footwork)) return;
     const p = me.physics, d = Math.max(0.1, Math.hypot(b.x - p.x, b.z - p.z)), ux = (b.x - p.x) / d, uz = (b.z - p.z) / d;
     this.pressing = this.harmAlong(b.x, b.y, b.z, ux, uz, 3.2);
     if (this.pressing || !this.harmAlong(p.x, p.y, p.z, -ux, -uz, 3.6)) return;
     // Which way round is it clear behind?
-    for (const side of [this.side, -this.side]) {
-      const a = 0.9 * side, vx = ux * Math.cos(a) - uz * Math.sin(a), vz = uz * Math.cos(a) + ux * Math.sin(a);
+    for (const turn of [0.9, 1.6]) for (const side of [this.side, -this.side]) {
+      const a = turn * side, vx = ux * Math.cos(a) - uz * Math.sin(a), vz = uz * Math.cos(a) + ux * Math.sin(a);
       const x = b.x - vx * d, z = b.z - vz * d;
       if (bodyFooting(this.world, x, p.y, z) === 'free' && !this.harmAlong(x, p.y, z, -vx, -vz, 3)) { this.side = side; this.strafing = true; return; }
     }

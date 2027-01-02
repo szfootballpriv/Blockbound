@@ -12,6 +12,8 @@ import { box, insert } from '../containers';
 import { fireStateAt } from '../fire';
 import { buildCopperGolem } from '../copperWork';
 import type { GameServer } from '../GameServer';
+import { slotFor } from '../../mobs/propUse';
+import { dispenseProp } from '../hangings';
 import { hullFits, waterLevel } from '../mobs/craft';
 import { dispenseRocket } from '../fireworks';
 import { changed as gearChanged, wearsOn } from '../mobs/horse';
@@ -245,6 +247,8 @@ const dress: Behaviour = {
       return less(st);
     }
     for (const m of inCell(s, at)) {
+      // vanilla: an armor stand wears what it is given, where it may be given anything.
+      if (m.prop?.stand) { const slot = slotFor(st.item), bars = m.prop.stand.barred ?? 0; if (slot === 'mainhand' || (slot === 'offhand' ? m.offhand : m.equipment[slot]) || bars) continue; if (slot === 'offhand') m.setOffhand(one); else m.setEquip(slot, one); return less(st); }
       const gear = m.steed, d = m.def.mount;
       if (gear && d && m.broken && !m.baby) {
         if (st.item === 'blockbound:saddle' && d.saddle && !gear.saddle) gear.saddle = one;
@@ -321,7 +325,11 @@ const crown: Behaviour = {
   },
 };
 
+/** An armor stand before it, looking the way it does; a cushion likewise. */
+const putDown: Behaviour = { act: (s, at, st) => (dispenseProp(s, getItem(st.item)!.hangs!, at.tx, at.ty, at.tz, at.d >= 2 ? Math.atan2(-DX[at.d], -DZ[at.d]) : 0, st) ? less(st) : false) };
+
 const OWN: Record<string, Behaviour> = {
+  armor_stand: putDown,
   carved_pumpkin: crown, wither_skeleton_skull: crown,
   arrow, spectral_arrow: arrow, egg, snowball: egg, ice_ball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   firework_rocket: { sound: 'launch', act: (s, at, st) => { dispenseRocket(s, at, st); return less(st); } },
@@ -334,6 +342,7 @@ function behaviour(st: ItemStack): Behaviour | null {
   if (item.block !== null && IS_SHULKER_BOX[item.block]) return stand;
   if (item.splash) return bottle;
   if (item.armor || item.hat || item.horseArmor || item.nautilusArmor || /_(harness|carpet)$/.test(st.item)) return dress;
+  if (item.hangs === 'cushion') return { ...putDown, elseDrops: true };
   if (item.use === 'bucket') return pour;
   if (item.use === 'craft') return launch;
   if (item.use === 'cart') return setOff;

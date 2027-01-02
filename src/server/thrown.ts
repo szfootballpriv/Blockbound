@@ -145,8 +145,8 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
   let best = Infinity, hit: ArrowTarget | null = null;
   for (const e of host.targets(Math.min(t.x, ex) - 1, Math.min(t.y, ey) - 1, Math.min(t.z, ez) - 1, Math.max(t.x, ex) + 1, Math.max(t.y, ey) + 1, Math.max(t.z, ez) + 1, t.owner)) {
     if (e.id === t.owner && t.age < 5) continue;
-    const g = e.halfWidth + 0.3;
-    const r = rayBox(t.x, t.y, t.z, dx, dy, dz, e.x - g, e.y - 0.3, e.z - g, e.x + g, e.y + e.height + 0.3, e.z + g);
+    const g = e.halfWidth + 0.3, gz = (e.halfDepth ?? e.halfWidth) + 0.3;
+    const r = rayBox(t.x, t.y, t.z, dx, dy, dz, e.x - g, e.y - 0.3, e.z - gz, e.x + g, e.y + e.height + 0.3, e.z + gz);
     if (r && r.t <= reach && r.t < best) { best = r.t; hit = e; }
   }
   // On a charge of wind in mid-air. Both go so fast that where they stand at the end of a tick

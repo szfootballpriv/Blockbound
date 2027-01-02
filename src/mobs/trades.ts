@@ -98,7 +98,7 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [...dyes(['white', 'gray', 'black', 'light_blue', 'lime'], 16, 10), ...COLOURS.map((c) => sell(`${c}_wool`, 1, 1, 16, 5)), ...COLOURS.map((c) => sell(`${c}_carpet`, 1, 4, 16, 5))],
     [...dyes(['yellow', 'light_gray', 'orange', 'red', 'pink'], 16, 20), ...COLOURS.map((c) => sell(`${c}_bed`, 3, 1, 12, 10))],
     [...dyes(['brown', 'purple', 'blue', 'green', 'magenta', 'cyan'], 16, 30), ...COLOURS.map((c) => sell(`${c}_banner`, 3, 1, 12, 15))],
-    [],
+    [sell('painting', 2, 3, 12, 30)],
   ],
   fletcher: [
     [buy('stick', 32, 16, 2), sell('arrow', 1, 16, 12, 1), make('gravel', 10, 'flint', 10, 12, 1)],
@@ -167,7 +167,7 @@ export const TRADES: Record<Exclude<Job, 'none' | 'nitwit'>, Ware[][]> = {
     [buy('paper', 24, 12, 2), sell('map', 7, 1, 12, 1)],
     [buy('glass_pane', 11, 12, 10), chart('desert_village', 8, 5), chart('plains_village', 8, 5), chart('savanna_village', 8, 5), chart('snowy_village', 8, 5), chart('taiga_village', 8, 5), chart('jungle', 8, 5), chart('swamp', 8, 5)],
     [buy('compass', 1, 12, 20), chart('monument', 13, 10), chart('trial', 12, 10)],
-    [...COLOURS.map((c) => sell(`${c}_banner`, 2, 1, 12, 15))],
+    [sell('item_frame', 7, 1, 12, 15), ...COLOURS.map((c) => sell(`${c}_banner`, 2, 1, 12, 15))],
     [chart('mansion', 14, 30)],
   ],
 };

@@ -19,6 +19,7 @@ const PALETTE: Record<string, string> = {
 };
 const GLYPHS: Record<MarkKind, string[]> = {
   banner: ['...nn...', '.knnnnk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwkkwk.', '.kk..kk.'],
+  frame: ['...kk...', '..kggk..', '..kggk..', '.kggggk.', '.kggggk.', 'kggkkggk', 'kgk..kgk', '.k....k.'],
   you: ['...kk...', '..kwwk..', '..kwwk..', '.kwwwwk.', '.kwwwwk.', 'kwwkkwwk', 'kwk..kwk', '.k....k.'],
   other: ['...kk...', '..kbbk..', '..kbbk..', '.kbbbbk.', '.kbbbbk.', 'kbbkkbbk', 'kbk..kbk', '.k....k.'],
   far: ['........', '..kkkk..', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '.kwwwwk.', '..kkkk..', '........'],
@@ -117,7 +118,7 @@ export class MapSheets {
     for (const m of [...s.marks].sort((a, b) => Number(a.k === 'you') - Number(b.k === 'you'))) {
       g.save();
       g.translate((m.x / 2 + 64 + RIM) * K, (m.z / 2 + 64 + RIM) * K);
-      if (m.k === 'you' || m.k === 'other') g.rotate((m.r / 16) * Math.PI * 2);
+      if (m.k === 'you' || m.k === 'other' || m.k === 'frame') g.rotate((m.r / 16) * Math.PI * 2);
       g.drawImage(glyph(m.k, m.c), -4 * K, -4 * K, 8 * K, 8 * K);
       if (m.n) {
         // (vanilla: a banner's name stands under it.)

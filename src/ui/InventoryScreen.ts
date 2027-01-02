@@ -4,6 +4,7 @@ import { tooltipHtml } from './itemText';
 import { placeTip } from './tip';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
+import { PAINTING_IDS, PLACEABLE, type PaintingId } from '../mobs/props';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
 import { readHotbars } from '../inventory/savedHotbars';
 import { CREATIVE_TABS, creativeRank, creativeTabs, type CreativeTab } from '../inventory/creativeTabs';
@@ -523,7 +524,9 @@ export class InventoryScreen {
     if (this.page === KEPT) { this.renderKept(pal); return; }
     // Every enchantment has its book, at its highest level; a search finds the others too (vanilla's ingredients and search tabs).
     const books = ENCHANTMENTS.flatMap((e) => Array.from({ length: this.search ? e.max : 1 }, (_, i): ItemStack => ({ item: ENCHANTED_BOOK, count: 1, ench: { [e.id]: this.search ? i + 1 : e.max } })));
-    const all: ItemStack[] = [...creativeItems().map((i) => ({ item: i.id, count: 1 })), ...books];
+    // (vanilla: after the plain painting one for each that hangs somewhere, and with what operators have those that do not.)
+    const art = (on: (p: PaintingId) => boolean): ItemStack[] => PAINTING_IDS.filter(on).map((p) => ({ item: 'blockbound:painting', count: 1, art: p })), still = (p: PaintingId) => PLACEABLE.includes(p);
+    const all: ItemStack[] = [...creativeItems().flatMap((i): ItemStack[] => [{ item: i.id, count: 1 }, ...(i.id === 'blockbound:painting' && this.page !== 'all' ? art(still) : [])]), ...books, ...(this.page === 'operator' ? art((p) => !still(p)) : [])];
     const page = this.page, on = this.listOf(page, all);
     this.root.querySelector('[data-page]')!.textContent = page === 'all' ? 'Creative Inventory' : CREATIVE_TABS[page][0];
     pal.scrollTop = 0;
@@ -601,7 +604,7 @@ export class InventoryScreen {
   /** What is on a page of the creative inventory, in its order. */
   private listOf(page: CreativeTab, all: ItemStack[]): ItemStack[] {
     if (page === 'all') return all;
-    const list = all.filter((s) => (s.item === ENCHANTED_BOOK ? page === 'ingredients' : creativeTabs(s.item).includes(page)));
+    const list = all.filter((s) => (s.item === ENCHANTED_BOOK ? page === 'ingredients' : s.art && !PLACEABLE.includes(s.art) ? page === 'operator' : creativeTabs(s.item).includes(page)));
     return list.sort((a, b) => creativeRank(page, a.item) - creativeRank(page, b.item));
   }
   /** The tabs at both sides of the creative inventory. */

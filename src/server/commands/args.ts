@@ -1,13 +1,13 @@
 import { CommandError, Reader, bare, written } from '../../commands/reader';
-import { readValue, richOf, type Fill, type Rich, type Value } from '../../commands/rich';
+import { readValue, richOf, type Rich, type Value } from '../../commands/rich';
 import type { Arg, Hint, Proposal, Proposals } from '../../commands/tree';
 import type { SoundName } from '../../audio/names';
 import { GAME_RULES, RULE_NAMES, ruleCalled, type RuleName } from '../../game/gamerules';
 import type { GameMode } from '../../game/protocol';
-import { ENCHANTMENTS, cleanEnchants, type EnchantId, type Enchants } from '../../inventory/enchantments';
-import { cleanName, sanitize, type ItemStack } from '../../inventory/Inventory';
+import { ENCHANTMENTS, type EnchantId } from '../../inventory/enchantments';
+import { type ItemStack } from '../../inventory/Inventory';
 import { ITEMS, TAGS, getItem, type EffectId } from '../../inventory/items';
-import { POTION_IDS, potionItem, type PotionForm, type PotionId } from '../../inventory/potions';
+import { POTION_IDS, potionItem } from '../../inventory/potions';
 import { raycast } from '../../interaction/raycast';
 import { BODY_TYPES, type MobType } from '../../mobs/defs';
 import { EFFECT_IDS } from '../../mobs/effects';
@@ -15,6 +15,8 @@ import { BIOMES } from '../../world/biomes';
 import { BLOCKS } from '../../world/blocks';
 import { blockLook, blockNames, blockWith, defaultBlock, propertiesOf } from '../../world/props';
 import { SPAWNED_THINGS, type Being } from './beings';
+import { COMPONENTS, POTION_FORMS, isComponent, makeItem, plainText } from './stackData';
+export { makeItem, plainText };
 import { find, proposeSelector, readSelector, readSpan, some, type Selector, type Span } from './selectors';
 import { javaPitch, javaYaw, type Source } from './source';
 
@@ -265,45 +267,8 @@ export const blockTest: A<BlockTest> = {
 
 // --- Items ----------------------------------------------------------------------
 const itemNames = [...ITEMS.keys()].map(bare).sort();
-const POTION_FORMS: Record<string, PotionForm> = { potion: 'drink', splash_potion: 'splash', lingering_potion: 'lingering' };
-const COMPONENTS = ['custom_name', 'damage', 'enchantments', 'potion_contents', 'repair_cost', 'stored_enchantments'] as const;
 export interface ItemIs { stack: ItemStack }
 export interface ItemTest { fits(s: ItemStack): boolean; title: string }
-const enchants = (v: Value): Enchants => {
-  const m = v as { [k: string]: Value }, levels = m && typeof m === 'object' && !Array.isArray(m) ? (m.levels ?? m) as { [k: string]: Value } : {};
-  const out: Record<string, number> = {};
-  for (const [k, n] of Object.entries(levels)) { const id = bare(k); if (!ENCHANTMENTS.some((e) => e.id === id)) throw new CommandError(`Can't find element '${id}' of type 'enchantment'`); if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 255) throw new CommandError('Enchantment levels go from 1 to 255'); out[id] = n as number; }
-  return out as Enchants;
-};
-/** What a component says, put on a stack; which are not of this game is said, not passed over. */
-function component(stack: ItemStack, key: string, v: Value): void {
-  switch (key) {
-    case 'damage': if (!Number.isInteger(v) || (v as number) < 0) throw new CommandError(`Malformed 'damage' component: '${String(v)}'`); if (v) stack.damage = v as number; break;
-    case 'repair_cost': if (Number.isInteger(v) && (v as number) > 0) stack.prior = v as number; break;
-    case 'enchantments': case 'stored_enchantments': { const e = cleanEnchants(enchants(v)); if (e) stack.ench = { ...stack.ench, ...e }; break; }
-    case 'custom_name': case 'item_name': { const n = cleanName(plainText(v)); if (n) stack.name = n; break; }
-    default: throw new CommandError(`Unknown item component '${key}'`);
-  }
-}
-/** A name as text, a component, or one written as JSON in quotes. */
-export function plainText(v: Value, fill: Fill = { selector: (s) => s, score: () => '' }): string {
-  if (typeof v === 'string' && /^\s*[{["]/.test(v)) { try { v = readValue(new Reader(v)); } catch { /* it is only text */ } }
-  try { return richOf(v, fill).map((r) => r.s).join(''); } catch (e) { throw new CommandError((e as Error).message); }
-}
-/** An item by name, with what is said of it: those the game keeps as items of their own are found by it. */
-export function makeItem(name: string, parts: [string, Value][]): ItemStack {
-  const form = POTION_FORMS[name];
-  if (form) {
-    const p = parts.find(([k]) => k === 'potion_contents')?.[1], id = bare(String(p && typeof p === 'object' && !Array.isArray(p) ? p.potion ?? 'water' : p ?? 'water'));
-    if (!POTION_IDS.includes(id as PotionId)) throw new CommandError(`Can't find element '${id}' of type 'potion'`);
-    name = bare(potionItem(id as PotionId, form));
-    parts = parts.filter(([k]) => k !== 'potion_contents');
-  }
-  if (!getItem(`blockbound:${name}`)) throw new CommandError(`Unknown item '${name}'`);
-  const stack: ItemStack = { item: `blockbound:${name}`, count: 1 };
-  for (const [k, v] of parts) component(stack, k, v);
-  return sanitize(stack);
-}
 function readParts(r: Reader): [string, Value][] {
   const out: [string, Value][] = [];
   if (r.peek() !== '[') return out;
@@ -311,7 +276,7 @@ function readParts(r: Reader): [string, Value][] {
   while (!r.done && r.peek() !== ']') {
     r.spaces();
     const at = r.at, k = r.id('Expected item component');
-    if (!(COMPONENTS as readonly string[]).includes(k) && k !== 'item_name') { r.at = at; throw r.error(`Unknown item component '${k}'`); }
+    if (!isComponent(k)) { r.at = at; throw r.error(`Unknown item component '${k}'`); }
     r.spaces();
     if (r.peek() !== '=') { r.at = at; throw r.error(`Expected value for component '${k}'`); }
     r.skip();

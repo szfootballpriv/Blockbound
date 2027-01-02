@@ -1,3 +1,4 @@
+import { propBox, type Prop, type PropBox, type PropType } from '../../mobs/props';
 import type { Dragon } from './dragon';
 import { SHUT_ARMOR, type Bullet, type Shell } from './shell';
 import { steerHappyGhast } from './ghastRide';
@@ -17,7 +18,7 @@ import {
 } from '../../mobs/defs';
 import { attackBonus, effectColour, fallBy, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
-import type { ItemStack } from '../../inventory/Inventory';
+import { copyStack, type ItemStack } from '../../inventory/Inventory';
 import { saveCart, type CartState, type SavedCart } from './cart';
 import { saveCraft, type CraftState, type SavedCraft } from './craft';
 import { ARMOR_SLOTS, getItem, type EffectId } from '../../inventory/items';
@@ -57,6 +58,10 @@ export function rotateTowards(from: number, to: number, max: number): number {
   const d = wrap(to - from);
   return wrap(from + Math.max(-max, Math.min(max, d)));
 }
+
+/** What of a thing is kept, and what is told of it. */
+export const saveProp = (p: Prop): Prop => ({ ...p, ...(p.item ? { item: copyStack(p.item) } : {}) });
+const shownProp = (p: Prop): Prop => { const { struck: _a, used: _b, keeps: _c, ...rest } = saveProp(p); return rest; };
 
 /** Yaw that faces along (dx, dz) in this game's convention (0 looks towards -Z). */
 export function yawTowards(dx: number, dz: number): number {
@@ -194,6 +199,9 @@ export interface SavedMob {
   glowing?: boolean;
   tags?: string[];
   uid?: string;
+  /** What hangs, stands or shows something. */
+  prop?: Prop;
+  weightless?: boolean;
 }
 
 /** What makes one mount differ from the next, and what it wears and carries. */
@@ -404,6 +412,18 @@ export class Mob implements MovingBody {
   /** Ticks until a cart may pick it up again (vanilla boardingCooldown). */
   boardWait = 0;
   /** A boat or a cart: moved, struck and kept, but nothing lives in it. */
+  /** What makes a picture, a frame, an armor stand or a cushion of it (see mobs/props.ts). */
+  prop: Prop | null = null;
+  private box: PropBox | null = null;
+  private boxOf: Prop | null = null;
+  /** Nothing pulls it down, if a command said so; and the tick it was last struck, for an armor stand. */
+  weightless = false;
+  struckAt: number | null = null;
+  /** How large a thing is: it says so itself, and half of it may be thinner than the other. */
+  get own(): PropBox { if (this.boxOf !== this.prop || !this.box) { this.boxOf = this.prop; this.box = propBox(this.type as PropType, this.prop!); } return this.box; }
+  resized(): void { this.box = null; this.extraVersion++; }
+  get halfX(): number { return this.prop ? this.own.hx : this.width / 2; }
+  get halfZ(): number { return this.prop ? this.own.hz : this.width / 2; }
   get lifeless(): boolean { return !!this.craft || !!this.cart || this.def.thing; }
   /** What makes a dragon of it, or a shulker, or what one shot; and whether a crystal stands on its base of bedrock. */
   dragon: Dragon | null = null;
@@ -711,9 +731,9 @@ export class Mob implements MovingBody {
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get usesLadders(): boolean { return this.type === 'villager'; }
   get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator' || this.type === 'copper_golem'; }
-  get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
-  get height(): number { return (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
-  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
+  get width(): number { return this.prop ? Math.max(this.own.hx, this.own.hz) * 2 : (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
+  get height(): number { return this.prop ? this.own.height : (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
+  get eyeY(): number { return this.prop ? this.y + this.own.height * (this.type === 'armor_stand' ? 0.9 : 0.5) : this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -970,6 +990,7 @@ export class Mob implements MovingBody {
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; if (this.steed.body.dye !== undefined) (e.dyes ??= {}).body = this.steed.body.dye; }
     if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = Math.ceil(this.maxHealth); any = true; }
+    if (this.prop) { e.prop = shownProp(this.prop); any = true; }
     return any ? e : undefined;
   }
 
@@ -1084,14 +1105,22 @@ export class Mob implements MovingBody {
     return {
       ...this.saveMarks(),
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw, health: this.health, fire: 0, age: this.age, persistent: true,
-      ...(this.craft ? { craft: saveCraft(this.craft) } : this.cart ? { cart: saveCart(this.cart) } : this.based ? { based: true } : {}), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
+      ...(this.craft ? { craft: saveCraft(this.craft) } : this.cart ? { cart: saveCart(this.cart) } : this.based ? { based: true } : {}), ...(this.prop ? this.savedProp() : {}), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
+    };
+  }
+
+  private savedProp(): Partial<SavedMob> {
+    const worn = Object.entries(this.equipment).filter(([, st]) => st);
+    return {
+      prop: saveProp(this.prop!), fire: this.fire, ...(this.customName ? { name: this.customName } : {}), ...(this.weightless ? { weightless: true } : {}),
+      ...(worn.length ? { equipment: Object.fromEntries(worn.map(([k, st]) => [k, { ...st! }])) } : {}), ...(this.offhand ? { offhand: { ...this.offhand } } : {}),
     };
   }
 
   /** Does this mob's box touch the box given? */
   touches(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
-    const h = this.width / 2;
-    return this.x + h > minX && this.x - h < maxX && this.y + this.height > minY && this.y < maxY && this.z + h > minZ && this.z - h < maxZ;
+    const h = this.halfX, k = this.halfZ;
+    return this.x + h > minX && this.x - h < maxX && this.y + this.height > minY && this.y < maxY && this.z + k > minZ && this.z - k < maxZ;
   }
 
   // --- AI controls ---------------------------------------------------------

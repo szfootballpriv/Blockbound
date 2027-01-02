@@ -10,7 +10,7 @@ import type { GameServer, ServerPlayer } from './GameServer';
 
 const MAP_ITEM = 'blockbound:filled_map', TELL_EVERY = 5;
 /** A place on a map, in the world. */
-interface Spot { k: MarkKind; x: number; z: number; /** A banner: at which height, in which colour, called what. */ y?: number; c?: string; n?: string }
+interface Spot { k: MarkKind; x: number; z: number; /** A frame it hangs in: which way that looks. */ r?: number; /** A banner: at which height, in which colour, called what. */ y?: number; c?: string; n?: string }
 /** So many banners at most are on one map (vanilla isTrackedCountOverLimit). */
 const MOST_BANNERS = 256;
 interface Rect { x0: number; z0: number; x1: number; z1: number }
@@ -107,9 +107,9 @@ export class Maps {
 
   /** A bigger one of the same place, or one that will stay as it is (vanilla MapItem.scaleMap and lockMap). */
   private turned(from: MapData, how: 'grow' | 'lock'): MapData {
-    if (how === 'lock') return this.add({ ...from, px: from.px.slice(), locked: true, spots: [...from.spots] });
+    if (how === 'lock') return this.add({ ...from, px: from.px.slice(), locked: true, spots: from.spots.filter((s) => s.k !== 'frame') });
     const scale = Math.min(MAX_SCALE, from.scale + 1);
-    return this.add({ dimension: from.dimension, scale, x: mapCentre(from.x, scale), z: mapCentre(from.z, scale), spots: [...from.spots] });
+    return this.add({ dimension: from.dimension, scale, x: mapCentre(from.x, scale), z: mapCentre(from.z, scale), spots: from.spots.filter((s) => s.k !== 'frame') });
   }
 
   /** A banner comes onto a map it is clicked with, or off it again (vanilla MapItemSavedData.toggleBanner). */
@@ -165,6 +165,7 @@ export class Maps {
   /** Those held in this dimension are drawn on; those who hold one are shown it. */
   tick(s: GameServer): void {
     const tell = s.tickCount % TELL_EVERY === 0;
+    if (s.tickCount % 10 === 0) this.hanging(s);
     for (const p of s.players.values()) {
       const inv = p.inventory;
       if (tell) for (const st of [...inv.slots, inv.offhand]) if (st?.map?.turn) this.finish(p, st, s);
@@ -181,6 +182,27 @@ export class Maps {
       if (m) this.tell(p, m);
     }
   }
+  /** A map hangs in a frame: it says so itself, and whoever is near sees what is on it (vanilla ServerEntity.sendChanges, every half second). */
+  private hanging(s: GameServer): void {
+    for (const f of s.mobs.mobs.values()) {
+      const at = f.prop?.at, ref = at && f.prop!.item?.map;
+      if (!ref || ref.turn) continue;
+      const m = this.get(ref.id);
+      if (!m) continue;
+      const [x, y, z] = at;
+      if (m.dimension === s.world.dimension.id && !m.spots.some((o) => o.k === 'frame' && o.x === x && o.y === y && o.z === z)) {
+        m.spots.push({ k: 'frame', x, y, z, r: [4, 12, 0, 0, 8, 0][f.prop!.face!] });
+        m.dirty = true;
+      }
+      for (const p of s.players.values()) if (p.tracked.has(f.id)) this.tell(p, m);
+    }
+  }
+  /** It is out of the frame again. */
+  unhung(id: number, x: number, y: number, z: number): void {
+    const m = this.all.get(id), i = m ? m.spots.findIndex((o) => o.k === 'frame' && o.x === x && o.y === y && o.z === z) : -1;
+    if (i >= 0) { m!.spots.splice(i, 1); m!.dirty = true; }
+  }
+
   private finish(p: ServerPlayer, st: ItemStack, s: GameServer): void {
     const from = this.get(st.map!.id);
     if (!from) return;
@@ -262,14 +284,14 @@ export class Maps {
   /** Whoever carries it, and what it leads to (vanilla MapItemSavedData.addDecoration). */
   private marks(viewer: ServerPlayer, m: MapData): MapMark[] {
     const out: MapMark[] = [], size = 1 << m.scale, place = (v: number, mid: number) => (v - mid) / size, on = (v: number) => Math.max(-128, Math.min(127, Math.round(v * 2)));
-    for (const s of m.spots) out.push({ k: s.k, x: on(place(s.x, m.x)), z: on(place(s.z, m.z)), r: 0, ...(s.c ? { c: DYE_LIGHT[s.c] ?? 0xffffff } : {}), ...(s.n ? { n: s.n } : {}) });
+    for (const s of m.spots) out.push({ k: s.k, x: on(place(s.x, m.x)), z: on(place(s.z, m.z)), r: s.r ?? 0, ...(s.c ? { c: DYE_LIGHT[s.c] ?? 0xffffff } : {}), ...(s.n ? { n: s.n } : {}) });
     for (const q of this.main.commands.everyone()) {
       if (q !== viewer && (q.gameMode === 'spectator' || !this.has(q, m.id))) continue;
       const there = q === viewer ? viewer.dimension : q.dimension;
       if (there !== m.dimension) continue;
       const x = place(q.x, m.x), z = place(q.z, m.z), inside = Math.abs(x) <= 63 && Math.abs(z) <= 63;
       const k: MarkKind = inside ? (q === viewer ? 'you' : 'other') : Math.abs(x) <= 320 && Math.abs(z) <= 320 ? 'far' : 'farther';
-      if (k === 'farther' && !m.spots.some((s) => s.k !== 'banner')) continue; // (vanilla: only maps that lead somewhere show those so far away)
+      if (k === 'farther' && !m.spots.some((s) => s.k !== 'banner' && s.k !== 'frame')) continue; // (vanilla: only maps that lead somewhere show those so far away)
       out.push({ k, x: on(x), z: on(z), r: inside ? ((Math.round((-q.yaw / (Math.PI * 2)) * 16) % 16) + 16) % 16 : 0 });
     }
     return out;

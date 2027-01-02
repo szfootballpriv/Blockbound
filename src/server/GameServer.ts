@@ -1,3 +1,5 @@
+import { isFrame, isHung } from '../mobs/props';
+import { placeProp, useOnProp } from './hangings';
 import type { SoundName } from '../audio/names';
 import { goTo, tellPlayers, watch, watchTick } from './watching';
 import { cauldronHolds, dousedIn, ripen } from './restLife';
@@ -601,6 +603,10 @@ export class GameServer {
         p.stats.lastAttacker = m.displayName;
         this.damage(p, how === 'thorns' ? p.stats.scaleMobDamage(amount) : amount, how);
       },
+      reads: (x, y, z) => this.redstone.outputChanged(x, y, z),
+      emptied: (m, was) => { if (was.map && m.prop?.at) this.maps.unhung(was.map.id, ...m.prop.at); },
+      splinters: (m) => this.fxAt('splinters', m.x, m.y + m.height / 1.5, m.z),
+      dressed: (m, worn) => { const material = getItem(worn)?.armor?.material; if (material) this.fx('equip', m.x, m.y + 1, m.z, material); },
       broke: (x, y, z) => this.breakFx(x, y, z, this.world.getBlock(x, y, z)),
       shout: (x, y, z, dx, dy, dz, n) => this.fx('boom', x, y, z, `${dx.toFixed(3)},${dy.toFixed(3)},${dz.toFixed(3)}`, n),
       stirs: (m) => stirs(this, { x: m.x, y: m.y, z: m.z, height: m.height, has: (id) => m.effects.has(id) }),
@@ -1068,7 +1074,10 @@ export class GameServer {
         return;
       case 'pickEntity': {
         // vanilla Entity.getPickResult: the egg of a creature, or the thing itself.
-        const m = this.mobs.mobs.get(msg.id), item = m && (getItem(`blockbound:${m.type}_spawn_egg`) ? `blockbound:${m.type}_spawn_egg` : `blockbound:${m.type}`);
+        const m = this.mobs.mobs.get(msg.id), q = m?.prop;
+        // (A frame gives what is in it, a picture itself, a cushion its colour.)
+        if (m && q && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 10 && (q.item || q.colour)) { p.inventory.pick(q.item && isFrame(m.type) ? q.item.item : `blockbound:${q.colour}_cushion`, p.gameMode === 'creative'); this.markInv(p); return; }
+        const item = m && (getItem(`blockbound:${m.type}_spawn_egg`) ? `blockbound:${m.type}_spawn_egg` : `blockbound:${m.type}`);
         if (m && item && getItem(item) && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 10) { p.inventory.pick(item, p.gameMode === 'creative'); this.markInv(p); }
         return;
       }
@@ -1169,7 +1178,7 @@ export class GameServer {
         else if (msg.id) goTo(this, p, msg.id);
         return;
       case 'interact':
-        this.interactEntity(p, msg.id);
+        this.interactEntity(p, msg.id, msg.h);
         return;
       case 'swing':
         // A swing at the air restarts the attack strength, as on the client.
@@ -1281,7 +1290,8 @@ export class GameServer {
     p.gliding = !!msg.gliding && !wet && this.mayGlide(p);
     // Flat on their wings, and after that for as long as there is no room above them.
     // (And swimmers.)
-    p.prone = p.gliding || p.swimming || (!p.flying && !roomFor(this.world, p, true));
+    // (Somebody a block has come to stand in stays as they were: lying down would be no help.)
+    p.prone = p.gliding || p.swimming || (!p.flying && !roomFor(this.world, p, true) && (p.prone || roomFor(this.world, p, false, true)));
     if (p.gliding && !was) p.glide = { ticks: 0, vx: 0, vz: 0 };
     if (p.gliding && ++p.glide.ticks % WEAR_TICKS === 0) this.wearPiece(p, 1, 1);
     return p.gliding || was;
@@ -1322,7 +1332,7 @@ export class GameServer {
     if (m.riders.length === 1) this.mobs.takeReins(m);
     p.riding = m.id;
     p.gliding = p.prone = p.swimming = false;
-    p.yaw = m.yaw; p.pitch = m.pitch;
+    if (!m.prop) { p.yaw = m.yaw; p.pitch = m.pitch; }
     p.sneaking = p.sprinting = p.flying = false;
     p.stats.fallDistance = 0;
     this.sitOn(p, m);
@@ -2773,14 +2783,14 @@ export class GameServer {
    * sword hit on the ground sweeps the mobs beside the target.
    */
   /** Why a body cannot be struck from an eye (null: it can). Over a network, where it was a moment ago counts too. */
-  outOfReach(p: ServerPlayer, ex: number, ey: number, ez: number, id: number, at: { x: number; y: number; z: number }, half: number, height: number): 'too far' | 'not in sight' | null {
+  outOfReach(p: ServerPlayer, ex: number, ey: number, ez: number, id: number, at: { x: number; y: number; z: number }, half: number, height: number, deep = half): 'too far' | 'not in sight' | null {
     const reach = entityReach(p.gameMode === 'creative') + 1, w = this.world;
     let near = false;
     const hit = (o: { x: number; y: number; z: number }) => {
-      const dx = Math.max(0, Math.abs(ex - o.x) - half), dz = Math.max(0, Math.abs(ez - o.z) - half), dy = Math.max(0, o.y - ey, ey - (o.y + height));
+      const dx = Math.max(0, Math.abs(ex - o.x) - half), dz = Math.max(0, Math.abs(ez - o.z) - deep), dy = Math.max(0, o.y - ey, ey - (o.y + height));
       if (dx * dx + dy * dy + dz * dz > reach * reach) return false;
       near = true;
-      return canSeeBox(w, ex, ey, ez, o.x, o.y, o.z, half, height);
+      return canSeeBox(w, ex, ey, ez, o.x, o.y, o.z, half, height, false, deep);
     };
     if (hit(at)) return null;
     // The neck and head of a long animal are as good to strike as its middle, and the tail of the longest.
@@ -2800,7 +2810,7 @@ export class GameServer {
     const h = m.width / 2;
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z;
     const struck = m.dragon ? partStruck(this, p, m) : null, part = struck && 'part' in struck ? struck.part : undefined;
-    const no = struck ? ('no' in struck ? struck.no : null) : this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
+    const no = struck ? ('no' in struck ? struck.no : null) : this.outOfReach(p, ex, ey, ez, id, m, m.halfX, m.height, m.halfZ);
     if (no) { this.reject(p, 'attack', no); return false; }
     if (this.rules?.struckMob?.(p, m)) return true;
     if (m.lifeless) {
@@ -2948,12 +2958,13 @@ export class GameServer {
   private leashSound(x: number, y: number, z: number): void { this.fx('leash', x, y, z); }
 
   /** Use the held item on a mob: shears on a sheep. */
-  interactEntity(p: ServerPlayer, id: number): boolean {
+  interactEntity(p: ServerPlayer, id: number, high = 0): boolean {
     if (p.stats.dead || p.sleeping) return false;
     const m = this.mobs.mobs.get(id);
     if (!m || !m.alive) return false;
-    if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
+    if (m.prop ? this.outOfReach(p, p.x, p.y + eyeHeight(p.sneaking, p.prone), p.z, id, m, m.halfX, m.height, m.halfZ) === 'too far' : (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
     const held = p.inventory.selectedStack();
+    if (m.prop && !(m.type === 'armor_stand' && held?.item === 'blockbound:name_tag')) return useOnProp(this, p, m, Math.max(0, Math.min(m.height, high)));
     if (this.nameOrLeash(p, m, held)) return true;
     if (held?.item === 'blockbound:shears' && (this.mobs.shear(m) || this.mobs.shearBogged(m) || this.mobs.shearOther(m))) {
       this.damageHeldItem(p, 1);
@@ -3184,6 +3195,7 @@ export class GameServer {
     for (const m of this.mobs.reaching(x0 - 2 - wide, y0 - wide, z0 - 2 - wide, x1 + 2 + wide, y1 + wide, z1 + 2 + wide)) {
       if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       if (m.dragon) { if (m !== shooter) yield* partTargets(m, past(m.id)); continue; }
+      if (m.prop) { if (isHung(m.type) || m.type === 'cushion' || (m.type === 'armor_stand' && !m.prop.unseen && !m.prop.stand!.spot)) yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.halfX, halfDepth: m.halfZ, height: m.height }; continue; }
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
       const was = past(m.id);
       if (was) yield { kind: 'mob', id: m.id, ...was, halfWidth: m.width / 2, height: m.height };
@@ -3421,7 +3433,7 @@ export class GameServer {
     const small = t.fireball === 'small', amount = t.fireball === 'wind' ? 1 : small ? 5 : 6, by = this.thrower(t.owner);
     if (target.kind === 'mob') {
       const m = this.mobs.mobs.get(target.id as number);
-      if (!m) return;
+      if (!m || (m.prop && t.fireball === 'wind' && m.type !== 'armor_stand')) return; // (vanilla: wind does nothing to what hangs)
       const was = m.fire;
       if (small && !m.def.fireImmune) setAlight(m, 100);
       const player = by && 'inventory' in by ? by : undefined, mob = by && !('inventory' in by) ? by : undefined;
@@ -3543,6 +3555,7 @@ export class GameServer {
         if (m && (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range(m) * 1.1) { p.tracked.delete(id); p.send({ t: 'entityRemove', ids: [id] }); }
       }
       for (const m of mobs.mobs.values()) {
+        if (m.type === 'marker') continue; // (vanilla: nobody is ever told of one)
         if (p.tracked.has(m.id) || (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range(m)) continue;
         p.tracked.add(m.id);
         p.send({ t: 'mobAdd', mob: m.state(), ...this.ownOf(p, m.id) });
@@ -4293,6 +4306,7 @@ export class GameServer {
     if (item?.use === 'fertilize') return this.fertilize(p, x, y, z) || this.fertilizeWater(p, x, y, z, face);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
+    if (item?.use === 'hang') return placeProp(this, p, x, y, z, face, height);
     if (stack?.item === ROCKET) return this.inReach(p, x, y, z) && setOff(this, p, stack, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
     if (getBlock(item.block).menu === 'command' && !this.commandBlocks.allowed(p)) { this.reject(p, 'placeBlock', 'operators only'); return false; }

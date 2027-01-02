@@ -285,6 +285,10 @@ shaped('golden_apple', ['###', '#X#', '###'], { '#': 'gold_ingot', X: 'apple' },
 shaped('saddle', [' X ', 'X#X'], { X: 'leather', '#': 'iron_ingot' }, 'saddle');
 shaped('leather_horse_armor', ['X X', 'XXX', 'X X'], { X: 'leather' }, 'leather_horse_armor');
 shaped('lead', ['~~ ', '~~ ', '  ~'], { '~': 'string' }, 'lead', 2);
+shaped('painting', ['###', '#X#', '###'], { '#': 'stick', X: '#wool' }, 'painting');
+shaped('item_frame', ['###', '#X#', '###'], { '#': 'stick', X: 'leather' }, 'item_frame');
+shapeless('glow_item_frame', ['item_frame', 'glow_ink_sac'], 'glow_item_frame');
+shaped('armor_stand', ['///', ' / ', '/_/'], { '/': 'stick', _: 'smooth_stone_slab' }, 'armor_stand');
 shapeless('name_tag', ['paper', '#metal_nuggets'], 'name_tag');
 // Dyeing wool (vanilla 1.20+: one dye and one wool of another colour).
 for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
@@ -293,6 +297,8 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
   shapeless(`dye_${c}_carpet`, [`${c}_dye`, '#carpets'], `${c}_carpet`);
   shaped(`${c}_wool_slab`, ['###'], { '#': `${c}_wool` }, `${c}_wool_slab`, 6);
   shaped(`${c}_wool_stairs`, ['#  ', '## ', '###'], { '#': `${c}_wool` }, `${c}_wool_stairs`, 4);
+  shaped(`${c}_cushion`, ['###'], { '#': `${c}_wool_slab` }, `${c}_cushion`);
+  shapeless(`dye_${c}_cushion`, [`${c}_dye`, '#cushions'], `${c}_cushion`);
   shapeless(`dye_${c}_wool_slab`, [`${c}_dye`, '#wool_slabs'], `${c}_wool_slab`);
   shapeless(`dye_${c}_wool_stairs`, [`${c}_dye`, '#wool_stairs'], `${c}_wool_stairs`);
 }

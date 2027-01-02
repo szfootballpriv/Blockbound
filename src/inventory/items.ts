@@ -1,3 +1,4 @@
+import type { PropType } from '../mobs/props';
 import { BARRIER, BEDS, BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, BEETROOTS, TORCHFLOWER_CROP, PITCHER, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { COPPER_AGES } from '../world/copperBlocks';
 import { PAINTS } from '../world/colourBlocks';
@@ -125,7 +126,9 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | 'cart' | 'map' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | 'cart' | 'map' | 'hang' | null;
+  /** What it hangs on a wall or puts down (see mobs/props.ts). */
+  hangs?: PropType;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
@@ -542,6 +545,8 @@ for (const kind of [...WOOD_KINDS, ...NETHER_WOODS, 'bamboo']) ITEMS.get(`blockb
 // The three watercraft of Stage 8.6.
 for (const t of CART_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
 for (const t of [...CRAFT_TYPES, ...BOAT_TYPES]) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
+for (const [t, n] of [['painting', 64], ['item_frame', 64], ['glow_item_frame', 64], ['armor_stand', 16]] as const) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: n, use: 'hang', hangs: t, icon: t });
+for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_cushion`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Cushion`, maxStack: 16, use: 'hang', hangs: 'cushion', icon: `${c}_cushion` });
 for (const t of EGG_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
@@ -603,6 +608,7 @@ export const TAGS: Record<string, string[]> = {
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
   eggs: ['blockbound:egg'],
   beds: [...ITEMS.keys()].filter((id) => id.endsWith('_bed') && id !== 'blockbound:straw_bed'),
+  cushions: [...ITEMS.keys()].filter((id) => id.endsWith('_cushion')),
   wool_slabs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_slab')),
   wool_stairs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_stairs')),
   carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),

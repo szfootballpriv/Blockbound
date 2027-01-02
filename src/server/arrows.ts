@@ -53,6 +53,8 @@ export interface ArrowTarget {
   /** Feet position and size of the target's box. */
   x: number; y: number; z: number;
   halfWidth: number; height: number;
+  /** Half of it from north to south, where that is not the same. */
+  halfDepth?: number;
   /** Which part of a dragon it is. */
   part?: DragonPart;
 }
@@ -263,8 +265,8 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
     let hitT = Infinity, hit: { t: ArrowTarget } | null = null;
     for (const t of near) {
       if ((t.id === a.owner && a.age < 5) || a.offOf(t.id) || a.pierced.has(t.id)) continue;
-      const g = t.halfWidth + 0.3;
-      const r = rayBox(sx, sy, sz, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);
+      const g = t.halfWidth + 0.3, gz = (t.halfDepth ?? t.halfWidth) + 0.3;
+      const r = rayBox(sx, sy, sz, dx, dy, dz, t.x - g, t.y - 0.3, t.z - gz, t.x + g, t.y + t.height + 0.3, t.z + gz);
       if (r && r.t <= reach && r.t < hitT) { hitT = r.t; hit = { t }; }
     }
     if (!hit) break;

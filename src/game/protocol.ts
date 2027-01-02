@@ -1,3 +1,4 @@
+import type { Prop } from '../mobs/props';
 import type { SoundName } from '../audio/names';
 import type { SoundCategory } from '../audio/SoundEngine';
 import type { BlockData } from '../world/blockData';
@@ -120,7 +121,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
   /** A splash potion bursts (`id`: the potion); a puff of smoke `count` tenths of a block wide. */
-  | 'splash' | 'puff'
+  | 'splash' | 'puff' | 'splinters'
   /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
   | 'bonemeal'
   /** Sparks about a block, `id` their colour: wax put on or scraped off, copper made bright. Grains of the block `id` off a brush. */
@@ -324,6 +325,8 @@ export interface MobExtra {
   oars?: number;
   /** Minecarts: the furnace burns, or the fuse (this many ticks were left of it). */
   lit?: number;
+  /** What hangs, stands or shows something (mobs/props.ts). */
+  prop?: Prop;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
@@ -462,7 +465,8 @@ export type ClientMessage =
   /** A jab with a spear along the look. */
   | { t: 'stab' }
   /** Use the held item on the entity `id` (shears on a sheep). */
-  | { t: 'interact'; id: number }
+  /** `h`: how far above its foot it was touched. */
+  | { t: 'interact'; id: number; h?: number }
   /** The arm swung at nothing (vanilla ServerboundSwingPacket after a miss). */
   | { t: 'swing' }
   /** Change the world difficulty (operators only; refused when locked). */

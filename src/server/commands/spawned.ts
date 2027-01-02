@@ -1,39 +1,28 @@
 import { CommandError, bare } from '../../commands/reader';
 import type { Value } from '../../commands/rich';
-import { cleanName, sanitize, type ItemStack } from '../../inventory/Inventory';
+import { cleanName } from '../../inventory/Inventory';
 import type { EffectId } from '../../inventory/items';
 import { POTION_IDS, potionItem, type PotionId } from '../../inventory/potions';
 import { BODY_TYPES, EQUIP_SLOTS, MOBS, type EquipSlot, type MobType } from '../../mobs/defs';
 import { EFFECT_IDS } from '../../mobs/effects';
 import { AIR, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import { blockWith, defaultBlock } from '../../world/props';
+import { hungAt, isHung, isProp } from '../../mobs/props';
 import type { GameServer } from '../GameServer';
 import { bornAt, type Mob, type SavedMob } from '../mobs/Mob';
-import { makeItem, plainText } from './args';
+import { plainText, slotsOf, stackOf, type Nbt } from './stackData';
+export { slotsOf, stackOf, type Nbt };
 import { Being, type SpawnedThing } from './beings';
+import { propAt, putProp } from './propData';
 import { ourPitch, ourYaw } from './source';
-
-export type Nbt = { [k: string]: Value };
 
 const isMap = (v: Value | undefined): v is Nbt => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (k: string, v: Value, min = -Infinity, max = Infinity): number => { if (typeof v !== 'number' || v < min || v > max) throw new CommandError(`Invalid value for ${k}: ${JSON.stringify(v)}`); return v; };
 const flag = (v: Value): boolean => v === true || v === 1;
 const three = (k: string, v: Value): [number, number, number] => { if (!Array.isArray(v) || v.length !== 3) throw new CommandError(`${k} takes three numbers`); return [num(k, v[0]), num(k, v[1]), num(k, v[2])]; };
 
-/** `{id:"minecraft:stone",count:3}` */
-export function stackOf(v: Value | undefined): ItemStack | null {
-  if (!isMap(v) || typeof v.id !== 'string') return null;
-  const s = makeItem(bare(v.id), isMap(v.components) ? Object.entries(v.components).map(([k, w]) => [bare(k), w] as [string, Value]) : []);
-  return sanitize({ ...s, count: Math.max(1, Math.min(99, Math.floor(Number(v.count ?? v.Count ?? 1)) || 1)) });
-}
-/** `[{Slot:0,id:..},..]` into so many slots. */
-export function slotsOf(v: Value, size: number): (ItemStack | null)[] {
-  const out: (ItemStack | null)[] = Array.from({ length: size }, () => null);
-  if (!Array.isArray(v)) throw new CommandError('Items takes a list');
-  v.forEach((o, i) => { const at = isMap(o) && typeof o.Slot === 'number' ? o.Slot : i, s = stackOf(o); if (!s || at < 0 || at >= size) throw new CommandError(`Invalid item in slot ${at}`); out[at] = s; });
-  return out;
-}
-
+/** What is kept of everything there is, and of an armor stand beside. */
+const OF_PROPS: ReadonlySet<string> = new Set(['id', 'Pos', 'Motion', 'Rotation', 'CustomName', 'CustomNameVisible', 'Fire', 'Air', 'Invulnerable', 'Glowing', 'Tags', 'NoGravity']), OF_STANDS: ReadonlySet<string> = new Set(['Health', 'equipment', 'HandItems', 'ArmorItems']);
 const SLOTS: Record<string, EquipSlot> = { mainhand: 'mainhand', head: 'head', chest: 'chest', legs: 'legs', feet: 'feet' };
 const COLOURS = SHEEP_WOOL_COLOURS;
 const colour = (v: Value): SheepColour => { const c = typeof v === 'number' ? COLOURS[v] : COLOURS.find((o) => o === v); if (!c) throw new CommandError(`Unknown colour: ${String(v)}`); return c; };
@@ -51,6 +40,7 @@ const MOB_DATA: Record<string, Put> = {
   Fire: (s, v, k) => { s.fire = num(k, v, -1, 1e6); },
   Air: (s, v, k) => { s.air = num(k, v, 0, 6000); },
   NoAI: (s, v) => { s.noAi = flag(v); },
+  NoGravity: (s, v) => { s.weightless = flag(v); },
   Invulnerable: (s, v) => { s.invulnerable = flag(v); },
   Glowing: (s, v) => { s.glowing = flag(v); },
   PersistenceRequired: (s, v) => { s.persistent = flag(v); },
@@ -70,7 +60,7 @@ const MOB_DATA: Record<string, Put> = {
   Tame: (s, v) => { if (flag(v)) s.owner ??= 'nobody'; },
   equipment: (s, v) => { if (!isMap(v)) throw new CommandError('equipment takes a list of slots'); for (const [k, o] of Object.entries(v)) wear(s, k, o); },
   drop_chances: (s, v) => { if (isMap(v)) for (const [k, o] of Object.entries(v)) { if (!SLOTS[k]) throw new CommandError(`Unknown slot '${k}'`); (s.dropChances ??= {})[SLOTS[k]] = num(k, o, 0, 2); } },
-  HandItems: (s, v) => { if (Array.isArray(v) && isMap(v[0]) && v[0].id) wear(s, 'mainhand', v[0]); },
+  HandItems: (s, v) => { if (Array.isArray(v)) v.forEach((o, i) => { if (isMap(o) && o.id) wear(s, i ? 'offhand' : 'mainhand', o); }); },
   ArmorItems: (s, v) => { if (Array.isArray(v)) v.forEach((o, i) => { if (isMap(o) && o.id) wear(s, ['feet', 'legs', 'chest', 'head'][i], o); }); },
   active_effects: (s, v) => {
     if (!Array.isArray(v)) throw new CommandError('active_effects takes a list');
@@ -94,6 +84,7 @@ const ONLY: Record<string, (t: MobType) => boolean> = {
 };
 function wear(s: SavedMob, slot: string, v: Value): void {
   const at = SLOTS[slot], st = stackOf(v);
+  if (slot === 'offhand') { if (st) s.offhand = st; return; }
   if (!at || !(EQUIP_SLOTS as readonly string[]).includes(at)) throw new CommandError(`Unknown slot '${slot}'`);
   if (st) (s.equipment ??= {})[at] = st;
 }
@@ -103,21 +94,25 @@ export function summon(server: GameServer, type: MobType | SpawnedThing, x: numb
   if (!server.world.isLoadedAt(x, z)) throw new CommandError('That position is not loaded');
   if (!(BODY_TYPES as readonly string[]).includes(type)) return thing(server, type as SpawnedThing, x, y, z, nbt);
   const t = type as MobType, def = MOBS[t];
+  // (Java's nought is south; what moves by itself turns as it likes anyway.)
+  if (isProp(t)) yaw = Math.PI;
   if (def.category === 'monster' && server.difficulty === 'peaceful' && !server.mobs.staysOnPeaceful(t)) throw new CommandError(`Monsters cannot be summoned in Peaceful difficulty`);
   const { Passengers, ...own } = nbt;
   let m: Mob;
-  if (!Object.keys(own).length) m = def.cart || def.craft ? server.mobs.spawn(t, x, y, z, yaw) : server.mobs.spawnFinalized(t, x, y, z, yaw, 'command');
+  if (isProp(t) && !Object.keys(own).length) { const p = propAt(t, x, y, z), at = p.at ? hungAt(t, p) : { x, y, z }; m = server.mobs.place(t, at.x, at.y, at.z, isHung(t) ? 0 : yaw, p); }
+  else if (!Object.keys(own).length) m = def.cart || def.craft ? server.mobs.spawn(t, x, y, z, yaw) : server.mobs.spawnFinalized(t, x, y, z, yaw, 'command');
   else {
-    const first = server.mobs.spawn(t, x, y, z, yaw), s = first.save();
+    const first = isProp(t) ? server.mobs.place(t, x, y, z, isHung(t) ? 0 : yaw, propAt(t, x, y, z)) : server.mobs.spawn(t, x, y, z, yaw), s = first.save();
     server.mobs.remove(first);
     for (const [k, v] of Object.entries(own)) {
+      if (isProp(t) && putProp(s, k, v)) continue;
       const put = MOB_DATA[k];
-      if (!put || (ONLY[k] && !ONLY[k](t))) throw new CommandError(`Nothing is known of '${k}' for ${def.displayName}`);
+      if (!put || (isProp(t) && !OF_PROPS.has(k) && !(t === 'armor_stand' && OF_STANDS.has(k))) || (ONLY[k] && !ONLY[k](t))) throw new CommandError(`Nothing is known of '${k}' for ${def.displayName}`);
       put(s, v, k);
     }
     const got = server.mobs.load(s);
     if (!got) throw new CommandError('Unable to summon entity');
-    if ((own.variant ?? own.Variant ?? own.Type) !== undefined && got.variant !== s.variant) { server.mobs.remove(got); throw new CommandError(`${def.displayName} does not come as '${s.variant}'`); }
+    if (!isProp(t) && (own.variant ?? own.Variant ?? own.Type) !== undefined && got.variant !== s.variant) { server.mobs.remove(got); throw new CommandError(`${def.displayName} does not come as '${s.variant}'`); }
     m = got;
   }
   if (Passengers !== undefined) {

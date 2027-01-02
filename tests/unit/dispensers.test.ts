@@ -80,6 +80,7 @@ describe('dispensers and droppers', () => {
     {
       const r = rig(), { s, put } = tools(r), cow = s.spawnMob('cow', 9.5, 64, 5.5);
       put('dispenser', 5, 65, 5, 'east', item('wind_charge'));
+      cow.noAi = true; // (It stands where the charge comes to.)
       let top = cow.y;
       r.set(5, 65, 6, 'redstone_block');
       for (let i = 0; i < 40; i++) { r.run(1); top = Math.max(top, cow.y); }

@@ -103,6 +103,20 @@ describe('swimming', () => {
     for (let i = 0; i < 20 && !guard.total; i++) { s.z -= 0.5; server.handle('a', { t: 'move', x: s.x, y: s.y, z: s.z, yaw: 0, pitch: 0, onGround: false, flying: false, sprinting: true, sneaking: false, swimming: true } as never); server.tick(); }
     expect(guard.total).toBeGreaterThan(0);
   });
+  it('a block that comes to stand in somebody lays nobody flat, a ceiling does', () => {
+    const w = flatWorld(3, 64), server = new GameServer(w, { seed: 1, spawn: { x: 0.5, y: 64, z: 0.5 } });
+    server.mobs.spawning = false;
+    const p = createServerPlayer({ id: 'a', x: 0.5, y: 64, z: 0.5, gameMode: 'survival', send: () => undefined });
+    p.onGround = true; server.addPlayer(p);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    const step = () => { tickPhysics(s, { ...go, forward: 0, sprint: false }, w); server.handle('a', { t: 'move', x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, onGround: true, flying: false, sprinting: false, sneaking: s.crouching } as never); server.tick(); };
+    w.setBlock(0, 64, 0, B.COBBLESTONE);
+    for (let i = 0; i < 3; i++) step();
+    expect([p.prone, !!s.prone, p.sneaking]).toEqual([false, false, false]);
+    w.setBlock(0, 64, 0, B.AIR); w.setBlock(0, 65, 0, B.COBBLESTONE);
+    for (let i = 0; i < 3; i++) step();
+    expect([p.prone, s.prone, p.sneaking]).toEqual([true, true, false]);
+  });
   it('a sprint goes on along a wall met at a small angle, and ends at a larger one', () => {
     const at = (yaw: number) => { const w = flatWorld(4, 64); for (let z = -40; z < 40; z++) for (let y = 64; y < 67; y++) w.setBlock(1, y, z, B.STONE); return run(createPhysicsState(0.69, 64, 20), w, { ...go, yaw }, 8).sprinting; };
     expect(at(-0.1)).toBe(true);

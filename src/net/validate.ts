@@ -50,7 +50,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   spectate: { do: (v) => v === 'stop' || v === 'list' || v === 'go', id: maybe((v) => typeof v === 'string' && v.length <= 80) },
   drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },
   anvilName: { name: (v) => typeof v === 'string' && v.length <= 200 },
-  stopUse: { ticks: maybe(int(0, 72000)) }, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {}, stab: {},
+  stopUse: { ticks: maybe(int(0, 72000)) }, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: { ...entity, h: maybe(num(0, 64)) }, swing: {}, stab: {},
   command: { text: (v) => typeof v === 'string' && v.length <= 256 }, suggest: { id: int(0, 2 ** 40), text: (v) => typeof v === 'string' && v.length <= 32500 },
   setDifficulty: { difficulty: (v) => (DIFFICULTIES as readonly unknown[]).includes(v) },
 };

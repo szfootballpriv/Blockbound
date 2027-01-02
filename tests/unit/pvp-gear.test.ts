@@ -191,19 +191,39 @@ describe('where the bot puts its feet', () => {
     expect(e.n).toBeLessThan(z.n - 3);
   });
 
+  const lavaRows = (d: ReturnType<typeof duel>) => { for (let x = -6; x <= 6; x++) for (const z of [-6, 6]) d.world.setBlock(x, FLOOR, z, B.LAVA); };
   it('works its way round so as not to have lava at its back, and drives the rival into it', () => {
-    // Lava behind the bot, then behind the rival: how often does each end up in it?
-    const burnt = (footwork: number) => {
+    // With lava three steps behind it: for how long does it stay between that and the rival?
+    const before = (footwork: number) => {
       let n = 0;
       for (let k = 0; k < 12; k++) {
-        const d = duel({ ...gear('Sword'), arena: 'ruins', rounds: 1 }, { ...SKILLS.hard, footwork: 0 }, { ...SKILLS.hard, footwork }, 300 + k);
+        const d = duel({ ...gear('Sword'), arena: 'ruins', rounds: 1 }, idle, { ...SKILLS.hard, footwork }, 300 + k);
         d.run(COUNTDOWN_TICKS + 2, () => d.match.state.phase === 'fight');
-        for (let x = -6; x <= 6; x++) for (const z of [-6, 6]) d.world.setBlock(x, FLOOR, z, B.LAVA);
-        d.run(500, () => { d.world.ticks.clear(); if (d.b.stats.onFire) { n++; return true; } return d.match.state.phase !== 'fight'; });
+        lavaRows(d);
+        d.server.teleport(d.a.player, 0.5, FLOOR, -1, Math.PI); d.server.teleport(d.b.player, 0.5, FLOOR, -3.5, Math.PI);
+        d.run(100, () => {
+          d.world.ticks.clear();
+          const p = d.b.physics, r = d.a.physics, l = Math.max(0.1, Math.hypot(p.x - r.x, p.z - r.z)), ux = (p.x - r.x) / l, uz = (p.z - r.z) / l;
+          for (let s = 0.8; s <= 3.2; s += 0.8) if (d.world.getBlock(Math.floor(p.x + ux * s), FLOOR, Math.floor(p.z + uz * s)) === B.LAVA) { n++; break; }
+          return d.match.state.phase !== 'fight';
+        });
       }
       return n;
     };
-    expect(burnt(1)).toBeLessThanOrEqual(burnt(0));
+    const minding = before(1), not = before(0);
+    expect(minding, `${minding} ticks against ${not}`).toBeLessThan(not * 0.75);
+  });
+
+  it('does not walk into lava beside its way', () => {
+    let burnt = 0;
+    for (let k = 0; k < 20; k++) {
+      const d = duel({ ...gear('Sword'), arena: 'ruins', rounds: 1 }, SKILLS.hard, SKILLS.hard, 300 + k);
+      d.run(COUNTDOWN_TICKS + 2, () => d.match.state.phase === 'fight');
+      lavaRows(d);
+      // (Till they meet: after that one is thrown into it by the other.)
+      d.run(200, () => { d.world.ticks.clear(); if (d.a.stats.onFire || d.b.stats.onFire) { burnt++; return true; } return Math.hypot(d.a.physics.x - d.b.physics.x, d.a.physics.z - d.b.physics.z) < 3.5; });
+    }
+    expect(burnt).toBe(0);
   });
 
   it('keeps low while it loads with nobody in sight, except at Easy', () => {

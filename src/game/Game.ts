@@ -366,6 +366,7 @@ export class Game {
     renderer.scene.add(this.beacons.group);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
+    this.mobs.props.maps = this.maps;
     this.mobs.playerAt = (id, a) => this.others.whereIs(id, a);
     this.ear.about = { kinds: (within) => { const p = this.physics; return this.mobs.kinds(p.x, p.y, p.z, within); }, items: () => this.atHand() };
     this.fangs = new FangsRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
@@ -691,6 +692,7 @@ export class Game {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
           this.particles.splash(msg.x, msg.y, msg.z, potionColour(msg.id as PotionId));
         } else if (msg.kind === 'puff') this.mobs.onPoof!(msg.x, msg.y, msg.z, (msg.count ?? 5) / 10, (msg.count ?? 5) / 10);
+        else if (msg.kind === 'splinters') this.particles.crumbs(msg.x, msg.y, msg.z, B.blockIdByName('blockbound:oak_planks')!, 10);
         else if (msg.kind === 'thrownBreak' && msg.id) this.particles.itemCrumbs(msg.id, msg.x, msg.y, msg.z, 8);
         else if (msg.kind === 'bonemeal') {
           // vanilla ParticleUtils.spawnParticleInBlock / spawnParticles: around the block, or over the 3x3 above grass.
@@ -736,7 +738,7 @@ export class Game {
       case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
       case 'particle': showSparks(this.particles, msg); break;
-      case 'map': this.maps.receive(msg); break;
+      case 'map': this.maps.receive(msg); this.mobs.props.mapCame(msg.id); break;
       case 'credits': this.hooks.onCredits?.(); break;
       case 'camera':
         this.watching = this.mobs.unseen = this.others.unseen = msg.id;
@@ -1618,6 +1620,7 @@ export class Game {
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering && !this.rises, yaw: this.yaw, pitch: this.pitch };
     this.mobs.pull = this.oars;
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
+    this.mobs.props.gaze = { yaw: this.yaw, pitch: this.pitch };
     this.others.update(a, cam.position.x, cam.position.y, cam.position.z, this.mobs.guests);
     if (this.outside) {
       if (this.mount) this.own.at(px, py, pz);
@@ -2164,7 +2167,7 @@ export class Game {
   /** The mount's health, and its jump charge while it can be steered, for the HUD. */
   mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
-    if (!l || craftOf(l.type)) return null;
+    if (!l || craftOf(l.type) || MOBS[l.type].cart || MOBS[l.type].thing) return null;
     return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' && l.type !== 'happy_ghast' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 
