@@ -8,6 +8,8 @@ import type { Pose } from '../mobs/model';
  */
 export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim' | 'spear';
 export interface PlayerPose {
+  /** How far stretched out to swim or crawl, 0 to 1. */
+  swim?: number;
   /** Walk cycle position and swing amount (vanilla WalkAnimationState). */
   pos: number; amt: number;
   /** Head turn against the body, and its pitch (up is positive), in radians. */
@@ -96,6 +98,26 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
   // AnimationUtils.bobArms.
   const sway = Math.cos(s.time * 0.09) * 0.05 + 0.05, nod = Math.sin(s.time * 0.067) * 0.05;
   R.z += sway; L.z -= sway; R.x += nod; L.x -= nod;
+
+  const swim = s.swim ?? 0;
+  if (swim > 0) {
+    // vanilla HumanoidModel.setupAnim: a stroke of the arms every 26 steps, and the legs beat.
+    const lerp = (a: number, b: number, k: number) => a + (b - a) * k, h = ((s.pos % 26) + 26) % 26, busy = s.right === 'block' || s.left === 'block' || s.right === 'bow' || s.left === 'bow' || load || aim;
+    head.x = lerp(head.x, -Math.PI / 4, swim);
+    if (!busy) {
+      const q = (v: number) => (-65 * v + v * v) / (-65 * 14 + 196);
+      let x = 0, zl = Math.PI, zr = Math.PI;
+      if (h < 14) { zl = Math.PI + 1.8707964 * q(h); zr = Math.PI - 1.8707964 * q(h); }
+      else if (h < 22) { const f = (h - 14) / 8; x = Math.PI / 2 * f; zl = 5.012389 - 1.8707964 * f; zr = 1.2707963 + 1.8707964 * f; }
+      else x = Math.PI / 2 - Math.PI / 2 * ((h - 22) / 4);
+      const turn = (a: number, b: number, k: number) => { const d = (((b - a) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; return a + d * k; };
+      const r = s.swing > 0 && !s.swingLeft ? 0 : swim, l = s.swing > 0 && s.swingLeft ? 0 : swim;
+      R.x = lerp(R.x, x, r); R.y = lerp(R.y, Math.PI, r); R.z = lerp(R.z, zr, r);
+      L.x = turn(L.x, x, l); L.y = turn(L.y, Math.PI, l); L.z = turn(L.z, zl, l);
+    }
+    legL = lerp(legL, 0.3 * Math.cos(s.pos / 3 + Math.PI), swim);
+    legR = lerp(legR, 0.3 * Math.cos(s.pos / 3), swim);
+  }
 
   const put = (name: string, x: number, y: number, z: number, ox = 0, oy = 0, oz = 0) => {
     const e = pose.get(name);

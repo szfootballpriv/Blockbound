@@ -226,7 +226,11 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .hud { position: fixed; inset: 0; pointer-events: none !important; z-index: 2; }
 /* Crosshair and attack bar: their place and state only. They are painted with the world (engine/Sight.ts): the page blending over the canvas costs far too much. */
 .sight { position: fixed; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; pointer-events: none; }
-body:has(.hud.hidden) .sight, body:has(.hud.spectator) .sight, body:has(.hud.staged) .sight { display: none; }
+body:has(.hud.hidden) .sight, body:has(.hud.spectator) .sight, body:has(.hud.staged) .sight, body:has(.hud.outside) .sight, body:has(.hud.bare) .sight { display: none; }
+/* Looked at from outside there is nothing before the eyes (vanilla ScreenEffectRenderer, GameRenderer). */
+.hud.outside .fire-overlay, .hud.outside .pumpkin-view, .hud.outside .frost-overlay { display: none !important; }
+/* F1: nothing but the world. */
+.hud.bare > *, body:has(.hud.bare) :is(.chat-log, .mcc-hud, .gear) { visibility: hidden !important; }
 .crosshair { position: absolute; left: calc(-5 * var(--px)); top: calc(-5 * var(--px)); width: calc(9 * var(--px)); height: calc(9 * var(--px)); }
 .attack-indicator { position: absolute; left: calc(-8 * var(--px)); top: calc(9 * var(--px)); width: calc(16 * var(--px)); height: calc(4 * var(--px)); }
 .attack-indicator > i { position: absolute; left: 0; top: 0; height: 100%; width: 0; }

@@ -286,14 +286,15 @@ export class MoveGuard {
     const g = this.recentGait(p, s), t = this.tick();
     const mayFly = p.gameMode === 'creative', flying = mayFly && (m.flying || s.flying);
     const feet = { x: p.x, y: p.y, z: p.z };
-    const water = isInWater(this.world, feet), lava = !water && isInLava(this.world, feet), climbing = isClimbing(this.world, feet);
+    const water = isInWater(this.world, feet, undefined, poseHeight(p.sneaking, p.prone)), lava = !water && isInLava(this.world, feet), climbing = isClimbing(this.world, feet);
     // (Whoever was only just put here is not caught in anything until it has moved.)
     const caught = s.fresh || flying ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
     // On their wings, if they have some and nothing is against it here.
     const glides = !!m.gliding && g.wings && !flying && !water && !lava, wings = glides ? glideLimits(s.vh, s.vv, s.low, m.pitch, gravityOf(GRAVITY, g.feather, s.vv), this.rockets(p, p.lag ? Math.min(LATE_TICKS, 10 + p.lag * 2) : LATE_TICKS)) : null;
     s.fresh = false;
     // (Flat as well where they come down and cannot stand up.)
-    const height = poseHeight(!!m.sneaking, glides || (p.prone && !flying && !fitsPose(this.world, m, true)));
+    const runs = !!m.sprinting && p.stats.canSprint(mayFly), swims = !!m.swimming && water && runs && !flying;
+    const height = poseHeight(!!m.sneaking, glides || swims || (!flying && !fitsPose(this.world, m, true) && (p.prone || !fitsPose(this.world, p, true))));
     // The current may carry them along (at least a little, from a standstill).
     const drift = (water || lava) && currentOn(this.world, feet, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), water ? FLUID_WATER : FLUID_LAVA, true, this.current) ? Math.max(0.0045, Math.hypot(this.current[0], this.current[2])) : 0;
     const endOn = this.support(m.x, m.y, m.z);
@@ -311,9 +312,12 @@ export class MoveGuard {
       } else if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
       else if (water) {
         const stride = g.strider / 3;
-        accel = 0.02 + Math.max(0, 0.1 * g.speed - 0.02) * stride + drift;
-        drag = Math.max(g.grace ? 0.96 : 0, 0.8 + (0.546 - 0.8) * g.glide / 3 * (s.ground ? 1 : 0.5));
-        up = Math.max(vv, 0.3) + 0.04;
+        // (Who sprints in it, which only swimmers do, keeps nine tenths.)
+        const keeps = runs ? 0.9 : 0.8;
+        accel = 0.02 + Math.max(0, (runs ? 0.13 : 0.1) * g.speed - 0.02) * stride + drift;
+        drag = Math.max(g.grace ? 0.96 : 0, keeps + (0.546 - keeps) * g.glide / 3 * (s.ground ? 1 : 0.5));
+        up = Math.max(vv, s.ground ? JUMP_VELOCITY + 0.1 * g.leap : 0.3) + (swims ? 0.1 : 0.04);
+        if (s.ground && dy > 0) vh += 0.2;
       } else if (lava) { accel = 0.02 + drift; drag = 0.5; up = Math.max(vv, 0.3) + 0.04; }
       else {
         const slip = s.ground ? groundSlipperiness(this.world, feet) : 1;
@@ -399,7 +403,7 @@ export class MoveGuard {
     const sunk = onGround || caught >= 0 ? 0 : flying || water || lava ? Math.min(0, dy) : Math.max(Math.min(0, dy), wings ? wings.low : s.low) - 1e-3;
     s.low = wings || onGround ? sunk : (sunk - GRAVITY) * DRAG;
     if (wings) s.vv = kept;
-    else if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
+    else if (water || lava) s.vv = Math.max(kept * 0.8, 0.3);
     else {
       s.vv = Math.max((kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG, g.lift ? fallBy(kept, GRAVITY, false, g.lift) * DRAG : -Infinity);
       if (g.feather && kept > 0) s.vv = Math.max(s.vv, -0.01 * DRAG); // (it may have bumped its head)

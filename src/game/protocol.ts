@@ -390,7 +390,7 @@ export interface PlayerState {
 export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn' | /** A totem of undying went off. */ 'totem';
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; /** On open wings. */ gliding?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The tick of the server the walls that glide about them are in. */ w?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; /** On open wings. */ gliding?: boolean; /** Stretched out in the water. */ swimming?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The tick of the server the walls that glide about them are in. */ w?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
   /**
    * Sent each tick instead of 'move' while riding: the rider's keys (forward
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump

@@ -53,7 +53,7 @@ import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/proto
 import type { GameRules } from '../game/gamerules';
 import { ROCKET, WEAR_TICKS, carries, crashDamage } from '../player/glide';
 import { flyRocket, lightHeld, setOff, shoot } from './fireworks';
-import { inPowder, PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
+import { inPowder, PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, roomFor, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { besideMount } from './dismount';
@@ -239,6 +239,8 @@ export interface ServerPlayer {
   stepped?: { x: number; y: number; z: number };
   /** Flying on their wings, for so many ticks, with the speed the last one left them; lying flat, for that or for want of room; and until when rockets push them. */
   gliding: boolean;
+  /** Sprints through the water, stretched out. */
+  swimming: boolean;
   prone: boolean;
   glide: { ticks: number; vx: number; vz: number };
   rockets: number[];
@@ -283,7 +285,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, ender: { items: loadStacks(BOX_SIZE, init.ender), version: 0, removed: false }, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, wingless: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, swimming: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -1191,13 +1193,15 @@ export class GameServer {
     p.onGround = msg.onGround;
     p.motion = { x: dx, y: dy, z: dz, tick: this.tickCount };
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
-    if (p.stats.dead || p.gameMode === 'spectator') { p.gliding = p.prone = false; return; }
+    if (p.stats.dead || p.gameMode === 'spectator') { p.gliding = p.prone = p.swimming = false; return; }
     const creative = p.gameMode === 'creative';
     if (!msg.sprinting) p.sprintSpent = false;
     p.sprinting = !!msg.sprinting && !p.sprintSpent && p.stats.canSprint(creative);
-    const inWater = isInWater(this.world, p), glided = this.wing(p, msg, inWater);
+    const inWater = isInWater(this.world, p, undefined, poseHeight(p.sneaking, p.prone));
+    p.swimming = !!msg.swimming && inWater && p.sprinting && !p.flying;
+    const glided = this.wing(p, msg, inWater);
     p.airVy = p.onGround ? GROUND_VY : p.gliding ? dy : fallBy(dy, 0.08, p.stats.effects.has('slow_falling'), p.stats.effects.has('levitation') ? p.stats.effects.get('levitation')!.amplifier + 1 : 0) * 0.98;
-    p.sneaking = !!msg.sneaking && !p.flying && !p.gliding;
+    p.sneaking = !!msg.sneaking && !p.flying && !p.prone;
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     if (p.liftedFrom && (p.onGround || p.flying || inWater)) softLanding(this, p);
     // (vanilla checkFallDistanceAccumulation: nobody falls who glides down gently.)
@@ -1246,7 +1250,8 @@ export class GameServer {
     const was = p.gliding;
     p.gliding = !!msg.gliding && !wet && this.mayGlide(p);
     // Flat on their wings, and after that for as long as there is no room above them.
-    p.prone = p.gliding || ((p.prone || was) && !p.flying && !fitsPose(this.world, p, true));
+    // (And swimmers.)
+    p.prone = p.gliding || p.swimming || (!p.flying && !roomFor(this.world, p, true));
     if (p.gliding && !was) p.glide = { ticks: 0, vx: 0, vz: 0 };
     if (p.gliding && ++p.glide.ticks % WEAR_TICKS === 0) this.wearPiece(p, 1, 1);
     return p.gliding || was;
@@ -1286,7 +1291,7 @@ export class GameServer {
     m.extraVersion++;
     if (m.riders.length === 1) this.mobs.takeReins(m);
     p.riding = m.id;
-    p.gliding = p.prone = false;
+    p.gliding = p.prone = p.swimming = false;
     p.yaw = m.yaw; p.pitch = m.pitch;
     p.sneaking = p.sprinting = p.flying = false;
     p.stats.fallDistance = 0;

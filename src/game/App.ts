@@ -25,7 +25,7 @@ import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/Soun
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
 import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
-import { keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
+import { VIEWS, keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { MccSession, mccMeta, ownAnswers } from '../mcc/MccSession';
@@ -129,6 +129,7 @@ export class App {
     const g = this.game, me = this.online.me;
     if (!g) return;
     g.hand.setSkin(this.wardrobe.wornSkin ?? (g.link && me ? skinOfModel(playerModel('player', me.outfit)) : null));
+    g.own.dress(g.link ? me?.outfit : undefined, this.wardrobe.wornSkin);
     g.others.skins = this.wardrobe.others ? (own) => this.netSkins.get(own) : null;
   }
   /** Counts comings and goings, so that what was on its way for an earlier one is dropped. */
@@ -1204,6 +1205,9 @@ export class App {
     this.music.update(dt);
     if (!g || g.state === 'loading' || g.state === 'closed') return;
     if (this.input.consume('debug')) this.showDebug = !this.showDebug;
+    if (this.input.consume('perspective')) { this.settings.view = VIEWS[(VIEWS.indexOf(this.settings.view) + 1) % VIEWS.length]; this.onSettingsChanged(this.settings, 'view'); }
+    if (this.input.consume('hideHud')) g.bare = this.hud.root.classList.toggle('bare');
+    this.hud.root.classList.toggle('outside', g.outside);
     if (g.state === 'playing') {
       if (this.input.consume('pause')) this.pause();
       else if (this.input.consume('inventory')) this.openInventory();

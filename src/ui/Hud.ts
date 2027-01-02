@@ -174,7 +174,7 @@ export class Hud {
   /** What the attack bar shows (see SightLook). */
   get attackBar(): number { return this.barFill; }
   /** Is there a crosshair at all: not without a HUD, nor for spectators. */
-  get sighted(): boolean { const c = this.root.classList; return !c.contains('hidden') && !c.contains('spectator') && !c.contains('staged'); }
+  get sighted(): boolean { const c = this.root.classList; return !c.contains('hidden') && !c.contains('spectator') && !c.contains('staged') && !c.contains('outside') && !c.contains('bare'); }
   private barFill = -1;
   private readonly sight = document.createElement('div');
 

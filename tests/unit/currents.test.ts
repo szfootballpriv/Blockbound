@@ -126,7 +126,7 @@ describe('currents', () => {
       server.guard = guard;
       const b = createPhysicsState(0.5, 64, 0.5);
       for (let i = 0; i < 100; i++) {
-        tickPhysics(b, { ...idle, forward: walk, yaw: -Math.PI / 2, jump: i % 9 < 3 }, w);
+        tickPhysics(b, { ...idle, forward: walk, yaw: -Math.PI / 2, jump: walk === 1 && i % 9 < 3 }, w);
         server.handle('b', { t: 'move', x: b.x, y: b.y, z: b.z, yaw: 0, pitch: 0, onGround: b.onGround, flying: false, sprinting: false, sneaking: false } as never);
         server.tick();
       }

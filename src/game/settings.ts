@@ -2,6 +2,10 @@ import type { MusicFrequency } from '../audio/MusicPlayer';
 import { CLIP_LENGTHS } from '../clips/lengths';
 import { readKeys, type Keys } from '../input/bindings';
 
+/** From where one looks at the game: from the eyes, from behind, or from ahead (vanilla CameraType). */
+export const VIEWS = ['first', 'back', 'front'] as const;
+export type View = (typeof VIEWS)[number];
+
 /**
  * User settings, persisted in localStorage. Everything has a sane default so
  * missing or corrupt stored values never break the game.
@@ -42,6 +46,7 @@ export interface Settings {
   friendlyVolume: number;
   uiVolume: number;
   musicFrequency: MusicFrequency;
+  view: View; // from the eyes, from behind, or from ahead (vanilla cameraType)
   toggleSneak: boolean; // a press starts it and another ends it; else while held (vanilla toggleCrouch). On by default on phones and tablets
   toggleSprint: boolean;
   showCoords: boolean;
@@ -94,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   friendlyVolume: 1,
   uiVolume: 1,
   musicFrequency: 'default',
+  view: 'first',
   toggleSneak: false,
   toggleSprint: false,
   showCoords: true,
@@ -153,6 +159,7 @@ export function loadSettings(): Settings {
   s.keys = readKeys(s.keys);
   if (!(CLIP_LENGTHS as readonly number[]).includes(s.clips)) s.clips = 0;
   if (!['beams', 'signs', 'off'].includes(s.waypoints)) s.waypoints = 'beams';
+  if (!VIEWS.includes(s.view)) s.view = 'first';
   if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;

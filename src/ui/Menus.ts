@@ -4,7 +4,7 @@ import { GAME_VERSION } from '../version';
 import { clipName } from '../clips/lengths';
 import { modCards } from './Mods';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
-import { SETTING_LIMITS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
+import { SETTING_LIMITS, VIEWS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
 import { isFlat } from '../world/constants';
 import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
@@ -488,6 +488,7 @@ export class Menus {
     toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
     toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
     toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
+    toggle('view', (v) => `View: ${v === 'first' ? 'First Person' : v === 'back' ? 'From Behind' : 'From the Front'}`, (v) => VIEWS[(VIEWS.indexOf(v) + 1) % VIEWS.length]);
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
     toggle('entityShadows', (v) => `Entity Shadows: ${onOff(v)}`, (v) => !v);
     slider('damageTilt', (v) => `Damage Tilt: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);

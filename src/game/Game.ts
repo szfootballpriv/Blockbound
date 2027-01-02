@@ -65,7 +65,9 @@ import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/World
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import { GateShafts, endFlash } from '../engine/EndLight';
 import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
-import { mortal } from './protocol';
+import { PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF, mortal } from './protocol';
+import { OwnBody, roomBehind } from './OwnBody';
+import { lookFrom } from '../server/playerSync';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
 import * as B from '../world/blocks';
@@ -363,6 +365,10 @@ export class Game {
     this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.others.group);
     this.others.seats = (id) => this.mobs.seatedOn(id);
+    this.own = new OwnBody(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    this.own.people.seats = (id) => this.mobs.seatedOn(id);
+    this.own.people.inWater = (x, y, z) => this.others.inWater(x, y, z);
+    renderer.scene.add(this.own.people.group);
     // Someone else's footsteps, on whatever they walk on, their strokes and splashes.
     this.others.onStep = (x, y, z) => { this.ear.footstep(x, y, z); };
     this.others.inWater = (x, y, z) => B.FLUID_KIND[this.world.getBlockOr(Math.floor(x), Math.floor(y + 0.4), Math.floor(z), B.AIR)] === B.FLUID_WATER;
@@ -458,7 +464,7 @@ export class Game {
       eyesInWater: () => this.env.submerged === 'water',
       inventory: () => this.inventory,
       stats: () => this.stats,
-      swing: (hand) => this.hand.swingHand(hand),
+      swing: (hand) => { this.hand.swingHand(hand); this.own.event(hand === 'off' ? 'swingOff' : 'swing'); },
       coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
       gliding: () => !!this.physics.gliding,
@@ -516,6 +522,7 @@ export class Game {
         break;
       case 'hurt': {
         this.hurtTime = 10;
+        this.own.event('hurt');
         // vanilla LocalPlayer.animateHurt: the shake tilts away from where the hit came from.
         this.hurtDir = msg.dir === undefined ? 0 : msg.dir - (180 - this.yaw / DEG);
         this.ear.hurt(msg.cause, msg.amount, this.physics);
@@ -1482,6 +1489,13 @@ export class Game {
       cam.position.set(bed.x + 0.5, bed.y + 0.6875 + 0.2 + 0.3, bed.z + 0.5);
       cam.rotation.set(0, Math.atan2(fx, fz), 0);
     }
+    else if (this.outside) {
+      // vanilla Camera.setup: four blocks back from the eyes along the look, or ahead of them and facing them; more behind a happy ghast.
+      const s = this.settings().view === 'front' ? 1 : -1, cp = Math.cos(this.pitch), dx = -Math.sin(this.yaw) * cp * s, dy = Math.sin(this.pitch) * s, dz = -Math.cos(this.yaw) * cp * s, e = cam.position;
+      const d = roomBehind(this.world, e.x, e.y, e.z, dx, dy, dz, this.mount && this.mobs.lookOf(this.mount.id)?.type === 'happy_ghast' ? 8 : 4);
+      cam.position.set(e.x + dx * d, e.y + dy * d, e.z + dz * d);
+      if (s > 0) cam.rotation.set(-this.pitch, this.yaw + Math.PI, 0);
+    }
     // Hurt shake, death roll and view bobbing (vanilla bobHurt + bobView, applied in view space).
     const hurt = this.hurtTime > 0 ? Math.max(0, (this.hurtTime - a) / 10) : 0;
     const walked = this.bobPhase + (this.bobPhase - this.prevBobPhase) * a;
@@ -1522,7 +1536,7 @@ export class Game {
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
     this.link?.flush(); // a click does not wait for the next tick
-    const t = this.mode === 'adventure' ? null : this.interaction.target; // (nothing to be broken there: vanilla shows no frame)
+    const t = this.mode === 'adventure' || this.bare ? null : this.interaction.target; // (nothing to be broken there: vanilla shows no frame)
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
     this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
     const b = this.interaction.breaking;
@@ -1543,6 +1557,11 @@ export class Game {
     this.mobs.pull = this.oars;
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
     this.others.update(a, cam.position.x, cam.position.y, cam.position.z, this.mobs.guests);
+    if (this.outside) {
+      if (this.mount) this.own.at(px, py, pz);
+      this.own.people.update(a, cam.position.x, cam.position.y, cam.position.z, this.ownGuest);
+      this.mobs.guests.push(...this.ownGuest);
+    }
     {
       // vanilla Player.getRopeHoldPosition in first person: low, a little to the right, just ahead.
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
@@ -1569,7 +1588,7 @@ export class Game {
       if (this.storage) void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
     // First-person hand (hidden in bed, like vanilla).
-    this.hand.visible = !dead && !bed && !stage && !this.spectating && !this.oars;
+    this.hand.visible = !dead && !bed && !stage && !this.spectating && !this.oars && !this.outside && !this.bare;
     this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
@@ -1755,6 +1774,7 @@ export class Game {
     this.fangs.tick();
     this.curse.tick();
     this.others.tick();
+    this.own.tick(this.outside ? this.seenSelf() : null);
     if (this.mount) this.rideTick();
     if (this.link) { this.link.tick(); this.world.moving.step(); }
     else {
@@ -1834,6 +1854,7 @@ export class Game {
       p.crouching = p.sprinting = false;
       p.onGround = true;
       p.inWater = !this.aboard && isInWater(this.world, p);
+      p.swimming = p.prone = false;
       this.jumpQueued = false;
       this.prevEyeH = this.eyeH;
       this.eyeH += (eyeHeight(false) - this.eyeH) * 0.5;
@@ -1862,7 +1883,7 @@ export class Game {
         // Sneak descends while flying (vanilla); C still works too.
         descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
         sneak: playing && this.input.sneak && !p.flying,
-        sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, yaw: this.yaw,
+        sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, swims: true, yaw: this.yaw,
         // (Any key, button or tap that jumps opens the wings: the press counts, not the holding.)
         pitch: this.pitch, wings: this.opens(), pressed: playing && this.jumpQueued && !this.toggled, rockets: this.boosts.length,
         lift: this.effects.level('levitation'),
@@ -1890,7 +1911,7 @@ export class Game {
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
-      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), jumped: p.jumped, tp: this.teleportId, ...(this.link && this.world.gliders.size ? { w: this.world.gliders.near(p.x, p.z)?.tick } : {}),
+      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), ...(p.swimming ? { swimming: true } : {}), jumped: p.jumped, tp: this.teleportId, ...(this.link && this.world.gliders.size ? { w: this.world.gliders.near(p.x, p.z)?.tick } : {}),
     });
     this.useTick();
   }
@@ -1978,6 +1999,22 @@ export class Game {
   private get aboard(): { type: CraftType; at: NonNullable<ReturnType<MobRenderer['positionOf']>> } | null {
     const at = this.mount && this.mobs.positionOf(this.mount.id);
     return at && craftOf(at.type) ? { type: at.type as CraftType, at } : null;
+  }
+
+  /** One's own body, seen from outside. */
+  readonly own: OwnBody;
+  private ownGuest: MobRenderer['guests'] = [];
+  /** F1: no hand, no frame about what is aimed at, no names (vanilla hideGui). */
+  bare = false;
+  get outside(): boolean { return this.settings().view !== 'first' && !this.spectating && !this.sleeping && !this.stage && !this.trip; }
+  private seenSelf(): Parameters<OwnBody['tick']>[0] {
+    const p = this.physics, inv = this.inventory, use = this.interaction.eating !== null ? this.interaction.usingHand : null;
+    return {
+      id: this.playerId, x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch,
+      flags: (p.crouching ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (this.stats.onFire ? PLAYER_ON_FIRE : 0) | (p.onGround ? PLAYER_ON_GROUND : 0) | (use ? PLAYER_USING : 0) | (use === 'off' ? PLAYER_USING_OFF : 0)
+        | (this.state === 'dead' ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0),
+      look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId)),
+    };
   }
 
   /** In a boat of any kind. */
@@ -2272,7 +2309,8 @@ export class Game {
     this.books.dispose();
     this.renderer.scene.remove(this.mobs.group);
     this.mobs.dispose();
-    this.renderer.scene.remove(this.others.group);
+    this.renderer.scene.remove(this.others.group, this.own.people.group);
+    this.own.people.dispose();
     this.others.dispose();
     this.renderer.scene.remove(this.arrows.group);
     this.arrows.dispose();

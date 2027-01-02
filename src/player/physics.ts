@@ -148,8 +148,12 @@ export interface PhysicsState {
   gliding?: boolean;
   /** The last tick was spent on them, if only to land. */
   glided?: boolean;
-  /** Lies flat: on its wings, or come down where there is no room to stand up. */
+  /** Lies flat: on its wings, swimming, or where there is no room to stand up. */
   prone?: boolean;
+  /** Sprints through the water, stretched out. */
+  swimming?: boolean;
+  /** Ran against something at so small an angle that it does not stop a sprint. */
+  grazes?: boolean;
   /** Spectator: always flying, passing through blocks and fluids (vanilla Entity.noPhysics). */
   noClip?: boolean;
   /** Flying speed (vanilla Abilities.flyingSpeed, 0.05; a spectator's scroll wheel sets it, 0 to 0.2). */
@@ -172,6 +176,8 @@ export interface MoveInput {
   sprint: boolean;
   /** A sprint there already is goes on while walking forwards, whatever else is done (vanilla: eating, drawing a bow or sneaking only keep one from starting). */
   sprintOn?: boolean;
+  /** Under water a sprint becomes swimming. */
+  swims?: boolean;
   /** Sneak held: slow, crouched, and no walking off edges. */
   sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
@@ -217,8 +223,8 @@ export function playerBox(s: { x: number; y: number; z: number; crouching?: bool
 }
 
 /** Would the player box fit at its position with the given pose? */
-export function fitsPose(world: BlockSource, s: { x: number; y: number; z: number }, crouching: boolean): boolean {
-  const b = playerBox({ x: s.x, y: s.y, z: s.z, crouching });
+export function fitsPose(world: BlockSource, s: { x: number; y: number; z: number }, crouching: boolean, prone = false): boolean {
+  const b = playerBox({ x: s.x, y: s.y, z: s.z, crouching, prone });
   return collectCollisions(world, { minX: b.minX + 1e-7, minY: b.minY + 1e-7, minZ: b.minZ + 1e-7, maxX: b.maxX - 1e-7, maxY: b.maxY - 1e-7, maxZ: b.maxZ - 1e-7 }, []).length === 0;
 }
 
@@ -514,9 +520,9 @@ export function fluidSurface(id: number): number {
 }
 
 /** Is the lower body (feet to 0.8 up) inside fluid of `kind` (any level)? */
-export function isInFluid(world: BlockSource, s: { x: number; y: number; z: number }, kind: number, hw = PLAYER_WIDTH / 2): boolean {
+export function isInFluid(world: BlockSource, s: { x: number; y: number; z: number }, kind: number, hw = PLAYER_WIDTH / 2, ht = 0.8): boolean {
   const b = { minX: s.x - hw, minY: s.y, minZ: s.z - hw, maxX: s.x + hw, maxZ: s.z + hw };
-  const top = b.minY + 0.8;
+  const top = b.minY + Math.min(0.8, ht);
   const x0 = Math.floor(b.minX + 0.001), x1 = Math.floor(b.maxX - 0.001);
   const y0 = Math.floor(b.minY + 0.001), y1 = Math.floor(top);
   const z0 = Math.floor(b.minZ + 0.001), z1 = Math.floor(b.maxZ - 0.001);
@@ -529,12 +535,42 @@ export function isInFluid(world: BlockSource, s: { x: number; y: number; z: numb
   return false;
 }
 
-export function isInWater(world: BlockSource, s: { x: number; y: number; z: number }, hw?: number): boolean {
-  return isInFluid(world, s, FLUID_WATER, hw);
+export function isInWater(world: BlockSource, s: { x: number; y: number; z: number }, hw?: number, ht?: number): boolean {
+  return isInFluid(world, s, FLUID_WATER, hw, ht);
 }
 
 export function isInLava(world: BlockSource, s: { x: number; y: number; z: number }, hw?: number): boolean {
   return isInFluid(world, s, FLUID_LAVA, hw);
+}
+
+/** How high the water or lava about a body stands above its feet (vanilla getFluidHeight). */
+function fluidDepth(world: BlockSource, s: { x: number; y: number; z: number }, kind: number, ht: number): number {
+  const h = PLAYER_WIDTH / 2 - 0.001;
+  let deep = 0;
+  for (let y = Math.floor(s.y + 0.001); y <= Math.floor(s.y + ht - 0.001); y++) for (let z = Math.floor(s.z - h); z <= Math.floor(s.z + h); z++) for (let x = Math.floor(s.x - h); x <= Math.floor(s.x + h); x++) {
+    const id = world.getBlockOr(x, y, z, 0);
+    if (FLUID_KIND[id] === kind) deep = Math.max(deep, y + (FLUID_KIND[world.getBlockOr(x, y + 1, z, 0)] === kind ? 1 : fluidSurface(id)) - s.y);
+  }
+  return deep;
+}
+
+/** Are the eyes of this pose under water (vanilla isUnderWater)? */
+export function eyesUnder(world: BlockSource, s: { x: number; y: number; z: number; crouching?: boolean; prone?: boolean }): boolean {
+  const eye = s.y + eyeHeight(!!s.crouching, s.prone), x = Math.floor(s.x), y = Math.floor(eye), z = Math.floor(s.z), id = world.getBlockOr(x, y, z, 0);
+  return FLUID_KIND[id] === FLUID_WATER && eye < y + (FLUID_KIND[world.getBlockOr(x, y + 1, z, 0)] === FLUID_WATER ? 1 : fluidSurface(id));
+}
+
+/** Could it be there, in the open and out of every fluid (vanilla Entity.isFree)? */
+function isFree(world: BlockSource, s: PhysicsState, dx: number, dy: number, dz: number): boolean {
+  const b = offset(playerBox(s), dx, dy, dz);
+  for (let y = Math.floor(b.minY); y < Math.ceil(b.maxY); y++) for (let z = Math.floor(b.minZ); z < Math.ceil(b.maxZ); z++) for (let x = Math.floor(b.minX); x < Math.ceil(b.maxX); x++) if (FLUID_KIND[world.getBlockOr(x, y, z, 0)]) return false;
+  return collectCollisions(world, { minX: b.minX + 1e-7, minY: b.minY + 1e-7, minZ: b.minZ + 1e-7, maxX: b.maxX - 1e-7, maxY: b.maxY - 1e-7, maxZ: b.maxZ - 1e-7 }, []).length === 0;
+}
+
+/** What weight does to a body in a fluid: a sixteenth of what it does in air, and a slow sinking at the end (vanilla getFluidFallingAdjustedMovement). */
+function sink(s: PhysicsState, falling: boolean, gravity: number): void {
+  if (s.sprinting) return;
+  s.vy = falling && Math.abs(s.vy - 0.005) >= 0.003 && Math.abs(s.vy - gravity / 16) < 0.003 ? -0.003 : s.vy - gravity / 16;
 }
 
 /** Friction of the block under the feet (vanilla samples 0.5 below the feet). */
@@ -582,7 +618,9 @@ const inScaffold = (world: BlockSource, s: { x: number; y: number; z: number }):
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.careful = !!input.sneak;
   s.weaves = !!input.weaves;
+  const { x, z } = s;
   onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => sinking(!!input.sneak, () => tickMovement(s, input, world)));
+  s.grazes = s.horizontalCollision && grazing(input, s.x - x, s.z - z);
   s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
   if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
@@ -590,30 +628,60 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   s.stuck = s.noClip || s.flying ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
 }
 
+/** Along a wall, less than eight degrees off the way it wants to go (vanilla LocalPlayer.isHorizontalCollisionMinor). */
+function grazing(input: MoveInput, mx: number, mz: number): boolean {
+  const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw), dx = -input.strafe * cos - input.forward * sin, dz = input.strafe * sin - input.forward * cos;
+  const a = dx * dx + dz * dz, b = mx * mx + mz * mz;
+  return a >= 1e-5 && b >= 1e-5 && Math.acos(Math.min(1, (dx * mx + dz * mz) / Math.sqrt(a * b))) < 0.13962634;
+}
+
+/** The same for what stands there for good: a wall that glides by makes nobody duck or lie down. */
+export function roomFor(world: BlockSource, s: { x: number; y: number; z: number }, crouching: boolean, prone = false): boolean {
+  const g = world.gliders, was = g?.off;
+  if (g) g.off = true;
+  try { return fitsPose(world, s, crouching, prone); } finally { if (g) g.off = was; }
+}
+
+/** Off the ground. */
+function leap(s: PhysicsState, input: MoveInput, world: BlockSource): void {
+  s.vy = Math.max(s.vy, JUMP_VELOCITY * jumpFactor(world, s) + 0.1 * (input.leap ?? 0));
+  s.jumped = true;
+  if (!s.sprinting) return;
+  s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
+  s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
+}
+
 function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): void {
-  // Pose: crouch while sneak is held (not flying or swimming); stand up only where there is room.
-  const wantCrouch = !!input.sneak && !s.flying && !s.inWater;
   // (vanilla LivingEntity.canGlide: not on the ground, nor lifted by Levitation; and wings do not open in water.)
   const mayGlide = !!input.wings && !s.onGround && !s.flying && !s.noClip && !input.lift && !isInWater(world, s) && !isInLava(world, s) && !isClimbing(world, s);
   s.gliding = mayGlide && (s.gliding || !!input.pressed);
-  if (s.gliding) { s.prone = true; s.crouching = false; }
-  else if (s.prone && fitsPose(world, s, false)) s.prone = false;
-  else if (s.prone && fitsPose(world, s, true)) { s.prone = false; s.crouching = true; }
-  if (s.prone) s.crouching = false;
-  else if (wantCrouch) s.crouching = true;
-  else if (s.crouching && fitsPose(world, s, false)) s.crouching = false;
-  const slow = s.crouching || (s.prone && !s.gliding) ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
+  const tall = poseHeight(s.crouching, s.prone);
+  s.inWater = !s.flying && isInWater(world, s, undefined, tall);
+  s.inLava = !s.flying && !s.inWater && isInLava(world, s);
+  // vanilla Entity.updateSwimming: it begins with the eyes under water, and lasts for as long as there is any.
+  const under = s.inWater && eyesUnder(world, s);
+  s.swimming = !!input.swims && !s.noClip && s.sprinting && (s.swimming ? s.inWater : under && FLUID_KIND[world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0)] === FLUID_WATER);
+  // vanilla Player.updatePlayerPose: flat on the wings or in the water, crouched while sneaking, else upright; and whatever there is room for.
+  if (s.gliding || s.swimming) { s.prone = true; s.crouching = false; }
+  else {
+    const crouch = !!input.sneak && !s.flying;
+    if (!crouch && (s.crouching || s.prone ? fitsPose : roomFor)(world, s, false)) s.crouching = s.prone = false;
+    else if (roomFor(world, s, true)) { s.crouching = true; s.prone = false; }
+    else if (roomFor(world, s, false, true)) { s.prone = true; s.crouching = false; }
+  }
+  const creeps = s.crouching || (!!s.prone && !s.gliding && !s.inWater);
+  const slow = creeps ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
   const forward = input.forward * 0.98 * slow;
   const strafe = input.strafe * 0.98 * slow;
-  s.sprinting = ((input.sprint && !s.crouching && (!s.prone || !!s.gliding)) || (s.sprinting && !!input.sprintOn)) && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
-  s.inWater = !s.flying && isInWater(world, s);
-  s.inLava = !s.flying && !s.inWater && isInLava(world, s);
+  // vanilla LocalPlayer.canStartSprinting, shouldStopRunSprinting and shouldStopSwimSprinting: no running through shallow water; under it one may.
+  const runs = (input.sprint && input.forward > 0 && (!creeps || under)) || (s.sprinting && !!input.sprintOn);
+  s.sprinting = runs && (s.swimming ? s.inWater && (input.forward > 0 || s.onGround || !!input.sneak) : input.forward > 0 && !(s.inWater && !(under && input.swims)) && (!s.horizontalCollision || !!s.grazes || s.flying));
   s.jumped = s.glided = false;
   s.climbing = !s.flying && isClimbing(world, s);
 
   if (s.noClip) {
     s.flying = true;
-    s.inWater = s.inLava = s.climbing = s.crouching = s.prone = false;
+    s.inWater = s.inLava = s.climbing = s.crouching = s.prone = s.swimming = false;
   }
   if (s.flying) {
     const speed = (s.flySpeed ?? FLY_SPEED) * (s.sprinting ? 2 : 1);
@@ -643,28 +711,38 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   if (s.inWater || s.inLava) carry(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone), s.inWater ? FLUID_WATER : FLUID_LAVA, true);
 
   if (s.inWater) {
-    if (input.jump) s.vy += 0.04;
+    // The sneak key goes down in it, and the jump key up; but where it is no deeper than 0.4 one jumps.
+    if (input.sneak) s.vy -= 0.04;
+    if (input.jump) { if (s.onGround && fluidDepth(world, s, FLUID_WATER, poseHeight(s.crouching, s.prone)) <= 0.4) leap(s, input, world); else s.vy += 0.04; }
+    if (s.swimming) {
+      // Up and down where it looks, and not out of the water by looking up (vanilla Player.travel).
+      const look = Math.sin(input.pitch ?? 0);
+      if (look <= 0 || input.jump || FLUID_KIND[world.getBlockOr(Math.floor(s.x), Math.floor(s.y + 0.9), Math.floor(s.z), 0)]) s.vy += (look - s.vy) * (look < -0.2 ? 0.085 : 0.06);
+    }
     // vanilla travelInWater: Depth Strider brings the pace on land back, a third of it a level, and half as much off the bottom.
-    const stride = Math.min(3, input.strider ?? 0) / 3 * (s.onGround ? 1 : 0.5);
-    moveRelative(s, strafe, forward, WATER_ACCEL + (WALK_SPEED * (input.speed ?? 1) - WATER_ACCEL) * stride, input.yaw);
+    const stride = Math.min(3, input.strider ?? 0) / 3 * (s.onGround ? 1 : 0.5), falling = s.vy <= 0, y = s.y;
+    moveRelative(s, strafe, forward, WATER_ACCEL + (WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1) - WATER_ACCEL) * stride, input.yaw);
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
+    if (s.horizontalCollision && s.climbing) s.vy = 0.2;
     // vanilla: dolphin's grace all but takes the drag of the water away.
-    const drag = input.grace ? 0.96 : 0.8 + (0.54600006 - 0.8) * stride;
+    const keeps = s.sprinting ? 0.9 : 0.8, drag = input.grace ? 0.96 : keeps + (0.54600006 - keeps) * stride;
     s.vx *= drag; s.vy *= 0.8; s.vz *= drag;
-    s.vy -= 0.02;
+    sink(s, falling, gravityOf(GRAVITY, !!input.slowFalling, s.vy));
     // Climb out onto a ledge when pushing against it.
-    if (s.horizontalCollision && input.jump) s.vy = 0.3;
+    if (s.horizontalCollision && isFree(world, s, s.vx, s.vy + 0.6 - s.y + y, s.vz)) s.vy = 0.3;
     return;
   }
 
   if (s.inLava) {
     // Vanilla lava movement: slow and heavy.
-    if (input.jump) s.vy += 0.04;
+    const shallow = fluidDepth(world, s, FLUID_LAVA, poseHeight(s.crouching, s.prone)) <= 0.4, falling = s.vy <= 0, y = s.y;
+    if (input.jump) { if (s.onGround && shallow) leap(s, input, world); else s.vy += 0.04; }
     moveRelative(s, strafe, forward, LAVA_ACCEL, input.yaw);
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
-    s.vx *= 0.5; s.vy *= 0.5; s.vz *= 0.5;
+    s.vx *= 0.5; s.vz *= 0.5;
+    if (shallow) { s.vy *= 0.8; sink(s, falling, GRAVITY); } else s.vy *= 0.5;
     s.vy -= 0.02;
-    if (s.horizontalCollision && input.jump) s.vy = 0.3;
+    if (s.horizontalCollision && isFree(world, s, s.vx, s.vy + 0.6 - s.y + y, s.vz)) s.vy = 0.3;
     return;
   }
 
@@ -679,14 +757,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     return;
   }
 
-  if (input.jump && s.onGround) {
-    s.vy = Math.max(s.vy, JUMP_VELOCITY * jumpFactor(world, s) + 0.1 * (input.leap ?? 0));
-    s.jumped = true;
-    if (s.sprinting) {
-      s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
-      s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
-    }
-  }
+  if (input.jump && s.onGround) leap(s, input, world);
   const slip = s.onGround ? groundSlipperiness(world, s) : 1;
   const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1) * (input.soul && s.onGround && onSouls(world, s) ? soulFactor(input.soul) : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;

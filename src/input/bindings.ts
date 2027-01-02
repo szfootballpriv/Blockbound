@@ -34,6 +34,8 @@ export const BINDS = [
   { id: 'waypoints', name: 'Waypoints', group: 'Miscellaneous', key: 'KeyB' },
   { id: 'hunt', name: 'Parkour Tag: I Hunt', group: 'Miscellaneous', key: 'KeyH' },
   { id: 'clip', name: 'Save Clip', group: 'Miscellaneous', key: 'KeyK' },
+  { id: 'perspective', name: 'Toggle Perspective', group: 'Miscellaneous', key: 'F5' },
+  { id: 'hideHud', name: 'Hide HUD', group: 'Miscellaneous', key: 'F1' },
   { id: 'fullscreen', name: 'Toggle Fullscreen', group: 'Miscellaneous', key: 'F11' },
   { id: 'debug', name: 'Debug Info', group: 'Miscellaneous', key: 'F3' },
 ] as const satisfies readonly { id: string; name: string; group: string; key: string; also?: string }[];

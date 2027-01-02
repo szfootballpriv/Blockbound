@@ -4,7 +4,7 @@ import { keyMap, type BindId, type Keys } from './bindings';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
 /** Things done as a key goes down; the others last for as long as it is held. */
-const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', clip: 'clip', waypoints: 'waypoints', hunt: 'hunt', chat: 'chat', command: 'command', attack: 'attack', use: 'use', pick: 'pick' };
+const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', perspective: 'perspective', hideHud: 'hideHud', clip: 'clip', waypoints: 'waypoints', hunt: 'hunt', chat: 'chat', command: 'command', attack: 'attack', use: 'use', pick: 'pick' };
 
 /**
  * Keyboard + mouse controller with pointer lock. What each key and button

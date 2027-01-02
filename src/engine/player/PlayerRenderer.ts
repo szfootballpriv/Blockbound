@@ -67,6 +67,8 @@ interface Replica {
   /** Elytra on the back: how far open they are, were, and since when they carry. */
   wings: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; pose: Pose; at: WingAngles; was: WingAngles } | null;
   aloft: number; lean: number; wasLean: number;
+  /** How far stretched out to swim or crawl. */
+  swim: number; wasSwim: number;
   labels: NameLabels;
   /** The skin it wears, if one of its own. */
   own?: string;
@@ -179,7 +181,7 @@ export class PlayerRenderer {
       id: s.id, playerId: s.playerId, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
       light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, wet: false, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
-      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, wings: null, aloft: 0, lean: 0, wasLean: 0, labels, skin: s.outfit?.own, plain: this.asset(look, make),
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, wings: null, aloft: 0, lean: 0, wasLean: 0, swim: 0, wasSwim: 0, labels, skin: s.outfit?.own, plain: this.asset(look, make),
     };
     this.players.set(s.id, r);
     this.group.add(mesh, labels.group);
@@ -327,6 +329,9 @@ export class PlayerRenderer {
     for (const r of this.players.values()) if (!(r.flags & PLAYER_DEAD)) yield { x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r) };
   }
 
+  /** Put somebody somewhere, without a way there. */
+  place(id: number, x: number, y: number, z: number): void { const r = this.players.get(id); if (r) { r.x = r.px = x; r.y = r.py = y; r.z = r.pz = z; } }
+
   /** What they hold, all of them. */
   *carried(): Generator<string> {
     for (const r of this.players.values()) for (const hand of ['main', 'off'] as const) if (r.look[hand]) yield r.look[hand]!;
@@ -403,6 +408,8 @@ export class PlayerRenderer {
       }
       const glides = !dead && (r.flags & PLAYER_GLIDING) !== 0;
       r.aloft = glides ? r.aloft + 1 : 0;
+      r.wasSwim = r.swim;
+      r.swim = !dead && !glides && r.flags & PLAYER_PRONE ? Math.min(1, r.swim + 0.09) : Math.max(0, r.swim - 0.09); // (vanilla updateSwimAmount)
       // Somebody on the wing lies along the look, and into the turn by as much as they still drift out of it (vanilla setupRotations).
       r.wasLean = r.lean;
       const off = glides && dx * dx + dz * dz > 1e-4 ? wrap(Math.atan2(-dx, -dz) - r.yaw) : 0;
@@ -455,10 +462,12 @@ export class PlayerRenderer {
       if (!gone) {
         const x = ease(r.px, r.x), y = ease(r.py, r.y), z = ease(r.pz, r.z), body = turn(r.pbody, r.body), sneaking = (r.flags & PLAYER_SNEAKING) !== 0;
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
-        const prone = !dead && (r.flags & PLAYER_PRONE) !== 0, tilt = !prone ? 0 : r.aloft ? Math.min(1, ((r.aloft + a) / 10) ** 2) * (Math.PI / 2 - ease(r.ppitch, r.pitch)) : Math.PI / 2;
+        const prone = !dead && (r.flags & PLAYER_PRONE) !== 0, swim = dead || r.aloft ? 0 : ease(r.wasSwim, r.swim);
+        // (vanilla AvatarRenderer.setupRotations: in the water the body lies along the look.)
+        const tilt = r.aloft ? Math.min(1, ((r.aloft + a) / 10) ** 2) * (Math.PI / 2 - ease(r.ppitch, r.pitch)) : swim * (Math.PI / 2 - (r.wet ? ease(r.ppitch, r.pitch) : 0));
         posePlayer(r.pose, {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead || r.seated || r.aloft ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), seated: !dead && !!r.seated, helm: !!r.seated?.helm, headYaw: r.seated?.boat ? Math.max(-1.5, Math.min(1.5, wrap(turn(r.pyaw, r.yaw) - body))) : wrap(turn(r.pyaw, r.yaw) - body), pitch: prone ? Math.PI / 4 : ease(r.ppitch, r.pitch),
-          time: r.age + a, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
+          time: r.age + a, swim, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).
         r.material.visible = !r.look.invisible || dead;
@@ -470,7 +479,7 @@ export class PlayerRenderer {
           poseMatrices(pose, mesh.material.uniforms.uBones.value as Float32Array);
         }
         const m = r.mesh.matrix.makeRotationY(body).setPosition(x, y - (sneaking ? 0.125 : 0), z).multiply(_m.makeScale(SCALE, SCALE, SCALE));
-        if (tilt) { m.multiply(_m.makeRotationX(-tilt)); if (r.aloft) m.multiply(_m.makeRotationY(-ease(r.wasLean, r.lean))); else m.multiply(_m.makeTranslation(0, -0.9 / SCALE, 0.12)); }
+        if (tilt) { m.multiply(_m.makeRotationX(-tilt)); if (r.aloft) m.multiply(_m.makeRotationY(-ease(r.wasLean, r.lean))); else if (prone) m.multiply(_m.makeTranslation(0, -1 / SCALE, 0.3 / SCALE)); }
         if (dead) m.multiply(_m.makeRotationZ(Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6))) * Math.PI / 2));
         r.mesh.matrixWorldNeedsUpdate = true;
         (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
@@ -478,7 +487,7 @@ export class PlayerRenderer {
         if (r.wings) r.wings.mesh.material.uniforms.uHurt.value = r.material.uniforms.uHurt.value;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: prone ? 0.6 : 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5 + (this.nameLift?.(r.playerId) ?? 0), z, this.nameColour?.(r.playerId), sneaking);
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible && r.name) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5 + (this.nameLift?.(r.playerId) ?? 0), z, this.nameColour?.(r.playerId), sneaking);
       }
       r.labels.end();
     }

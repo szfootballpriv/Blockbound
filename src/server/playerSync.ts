@@ -1,10 +1,11 @@
 import { isEnchanted, loadTicks } from '../inventory/enchantments';
-import { CROSSBOW_LOAD_TICKS, getItem } from '../inventory/items';
+import { CROSSBOW_LOAD_TICKS, getItem, type EffectId } from '../inventory/items';
 import {
   PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../game/protocol';
-import { effectColour } from '../mobs/effects';
+import { effectColour, type EffectInstance } from '../mobs/effects';
+import type { Hand, ItemStack } from '../inventory/Inventory';
 import type { GameServer, ServerPlayer } from './GameServer';
 
 const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD | PLAYER_GLIDING | PLAYER_PRONE;
@@ -18,22 +19,26 @@ function flagsOf(p: ServerPlayer): number {
 }
 
 function lookOf(p: ServerPlayer): PlayerLook {
-  const inv = p.inventory;
+  return lookFrom(p.inventory.selectedStack(), p.inventory.offhand, p.inventory.armor, p.stats.effects, p.bobber && !p.bobber.removed ? p.bobber.hand : null);
+}
+/** What can be seen of somebody with these things in hand and on, and these effects. */
+export function lookFrom(hand: ItemStack | null, offhand: ItemStack | null, armor: readonly (ItemStack | null)[], effects: ReadonlyMap<EffectId, EffectInstance>, cast: Hand | null): PlayerLook {
+  const inv = { selectedStack: () => hand, offhand, armor };
   const look: PlayerLook = {
     main: inv.selectedStack()?.item ?? '', off: inv.offhand?.item ?? '',
     armor: [0, 1, 2, 3].map((i) => inv.armor[i]?.item ?? '') as PlayerLook['armor'],
   };
-  const c = p.stats.effects.size ? effectColour(p.stats.effects) : null;
+  const c = effects.size ? effectColour(effects) : null;
   if (c !== null) look.effectColour = c;
-  if (p.stats.effects.has('invisibility')) look.invisible = true;
-  if (p.stats.effects.has('glowing')) look.glowing = true;
+  if (effects.has('invisibility')) look.invisible = true;
+  if (effects.has('glowing')) look.glowing = true;
   if (inv.armor.some((s) => s?.trim)) look.trims = [0, 1, 2, 3].map((i) => { const t = inv.armor[i]?.trim; return t ? `${t.pattern}:${t.material}` : ''; });
   if (inv.armor.some((s) => s?.dye !== undefined)) look.dyes = [0, 1, 2, 3].map((i) => inv.armor[i]?.dye ?? -1);
   const main = !!inv.selectedStack()?.loaded, off = !!inv.offhand?.loaded;
   for (const s of [inv.selectedStack(), inv.offhand]) if (s && getItem(s.item)?.loads && loadTicks(s) !== CROSSBOW_LOAD_TICKS) look.load = loadTicks(s);
   const shines = [inv.selectedStack(), inv.offhand, ...inv.armor].reduce((n, s, i) => (s && (isEnchanted(s) || getItem(s.item)?.glint) ? n | (1 << i) : n), 0);
   if (shines) look.glint = shines;
-  if (p.bobber && !p.bobber.removed) look.cast = p.bobber.hand;
+  if (cast) look.cast = cast;
   if ([inv.selectedStack(), inv.offhand].some((s) => /rocket/i.test(s?.loaded ?? ''))) look.rocket = true;
   if (main || off) look.loaded = main && off ? 'both' : main ? 'main' : 'off';
   return look;

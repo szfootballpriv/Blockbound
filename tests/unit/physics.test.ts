@@ -288,12 +288,20 @@ describe('sneaking', () => {
     // A crouching player who releases sneak under a ceiling stays crouched, then stands once it is gone.
     const s = createPhysicsState(0.5, 64, 0.5);
     run(s, w, { sneak: true }, 3);
-    w.setBlock(0, 65, 0, B.STONE);
+    w.setBlock(0, 65, 0, B.blockIdByName('blockbound:stone_slab_top'));
     run(s, w, {}, 3);
     expect(s.crouching).toBe(true);
+    expect(s.prone).toBe(false);
+    // Only a block high, it crawls (vanilla Player.updatePlayerPose), also out of standing upright.
+    w.setBlock(0, 65, 0, B.STONE);
+    run(s, w, {}, 3);
+    expect([s.crouching, s.prone]).toEqual([false, true]);
     w.setBlock(0, 65, 0, B.AIR);
     run(s, w, {}, 3);
-    expect(s.crouching).toBe(false);
+    expect([s.crouching, s.prone]).toEqual([false, false]);
+    w.setBlock(0, 65, 0, B.STONE);
+    run(s, w, {}, 3);
+    expect(s.prone).toBe(true);
   });
 });
 
