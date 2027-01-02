@@ -418,3 +418,10 @@ Both must feel like polished MCC-inspired competitive events.
 Do not begin Stage 15 until Stage 14 is fully implemented, tested and reported.
 
 Stage 15 is Multiplayer Minigames.
+
+---
+
+# Second message, the same day (verbatim)
+
+BLOCKBOUND — STAGE 14: TOURNAMENT FLOW ADDITION'):]
+e='Do not begin Stage 15 until Stage 14 is fully implemented and tested.
