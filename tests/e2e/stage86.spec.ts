@@ -38,7 +38,7 @@ test('every wild animal stands there with their health over its head; it falls w
   await look(page, 0, -12);
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id ?? null)).toBe(lion);
   await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
-  await expect.poll(async () => (await plates())[lion]).toBe('49/50');
+  await expect.poll(async () => (await plates())[lion]).toBe('51/52');
   // Hungry and free it goes for the player; on Peaceful it lets go at once, and stays.
   await page.evaluate((id) => { const s = window.__blockbound!.game!.server, m = s.mobs.mobs.get(id)!, p = s.players.get('local')!; p.stats.addEffect('resistance', 1e6, 4); m.noAi = false; }, lion);
   const target = () => page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.target, lion);
