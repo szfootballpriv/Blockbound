@@ -12,6 +12,7 @@ import { paintCraft } from './craftTiles';
 import { paintDeep } from './deepTiles';
 import { paintStructures } from './structureTiles';
 import { paintStructureItems } from './structureItemTiles';
+import { paintHandItems } from './handTiles';
 import { paintEnd } from './endTiles';
 import { paintCopper } from './copperTiles';
 import { paintAncient } from './ancientTiles';
@@ -437,6 +438,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintRedstone(make);
   paintStructures(make);
   paintStructureItems(make);
+  paintHandItems(make);
   paintEnd(make);
   paintFinds(make);
   paintCaves(make);
@@ -1613,6 +1615,14 @@ function paintMobDrops(make: Make, r: Random): void {
       if ((x - 6.5) ** 2 + (y - 6) ** 2 < 1.6) c = [255, 250, 232];
       return c;
     }, [140, 124, 92]);
+  });
+  // Those of warm hens are brown, those of cold ones blue.
+  for (const [id, shell, rim, shine] of [['brown_egg', [186, 130, 88], [96, 58, 34], [236, 196, 158]], ['blue_egg', [134, 190, 200], [56, 96, 110], [220, 246, 250]]] as [string, RGB, RGB, RGB][]) make(id, (t) => {
+    const own = new Random(id.length * 977);
+    shape(t, (x, y) => ellipse(8, y < 9 ? 8.6 : 9, 4.4, y < 9 ? 5.6 : 5)(x, y), (x, y, e) => {
+      const c = scale(shell, lit(x, y, e, 0.3) * (own.next() < 0.1 ? 0.84 : 1));
+      return (x - 6.5) ** 2 + (y - 6) ** 2 < 1.6 ? shine : c;
+    }, rim);
   });
   // String: a loose loop of thread.
   make('string', drawn('string'));

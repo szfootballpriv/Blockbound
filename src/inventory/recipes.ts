@@ -9,6 +9,8 @@ import { arrowItem } from './potions';
 import { copyStack, fitsInBox, type ItemStack } from './Inventory';
 import { FIREWORK_INK, type Burst } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
+import { isBundle } from './bundles';
+import { BUNDLE_COLOURS, bundleName } from './handItems';
 import { STEW_FLOWERS } from './stew';
 import { MEAT_ANIMALS } from './wildMeat';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
@@ -358,6 +360,13 @@ for (const [whole, part] of [['gold_block', 'gold_ingot'], ['netherite_block', '
 shaped('respawn_anchor', ['OOO', 'GGG', 'OOO'], { O: 'crying_obsidian', G: 'glowstone' }, 'respawn_anchor');
 shaped('soul_torch', ['C', '/', 'S'], { C: '#coals', '/': 'stick', S: '#soul_fire_base' }, 'soul_torch', 4);
 shapeless('fire_charge', ['gunpowder', 'blaze_powder', '#coals'], 'fire_charge', 3);
+shaped('carrot_on_a_stick', ['# ', ' X'], { '#': 'fishing_rod', X: 'carrot' }, 'carrot_on_a_stick');
+shaped('bundle', ['-', '#'], { '-': 'string', '#': 'leather' }, 'bundle');
+for (const c of BUNDLE_COLOURS) if (c) shapeless(bundleName(c), ['#bundles', `${c}_dye`], bundleName(c));
+shaped('spyglass', ['#', 'X', 'X'], { '#': 'amethyst_shard', X: 'copper_ingot' }, 'spyglass');
+shapeless('writable_book', ['book', 'ink_sac', 'feather'], 'writable_book');
+shapeless('creeper_banner_pattern', ['paper', 'creeper_head'], 'creeper_banner_pattern');
+shapeless('mojang_banner_pattern', ['paper', 'enchanted_golden_apple'], 'mojang_banner_pattern');
 shaped('warped_fungus_on_a_stick', ['# ', ' X'], { '#': 'fishing_rod', X: 'warped_fungus' }, 'warped_fungus_on_a_stick');
 shapeless('netherite_ingot', [...Array(4).fill('netherite_scrap'), ...Array(4).fill('gold_ingot')], 'netherite_ingot');
 shaped('netherite_upgrade_smithing_template', ['#S#', '#C#', '###'], { '#': 'diamond', S: 'netherite_upgrade_smithing_template', C: 'netherrack' }, 'netherite_upgrade_smithing_template', 2);
@@ -392,7 +401,7 @@ for (const m of ['iron', 'copper']) {
   shapeless(`raw_${m}`, [`raw_${m}_block`], `raw_${m}`, 9);
 }
 shaped('jack_o_lantern', ['A', 'B'], { A: 'carved_pumpkin', B: 'torch' }, 'jack_o_lantern');
-shapeless('pumpkin_pie', ['pumpkin', 'sugar', 'egg'], 'pumpkin_pie');
+shapeless('pumpkin_pie', ['pumpkin', 'sugar', '#eggs'], 'pumpkin_pie');
 shapeless('pumpkin_seeds', ['pumpkin'], 'pumpkin_seeds', 4);
 shapeless('melon_seeds', ['melon_slice'], 'melon_seeds');
 shaped('dried_ghast', ['###', '#X#', '###'], { '#': 'ghast_tear', X: 'soul_sand' }, 'dried_ghast');
@@ -597,8 +606,10 @@ export function craftingResult(grid: (ItemStack | null)[], size: number): ItemSt
     const sherds = grid.filter((s) => s).map((s) => (s!.item === 'blockbound:brick' ? 'brick' : s!.item.slice(11).replace('_pottery_sherd', '')));
     return { ...r.result, ...(sherds.some((s) => s !== 'brick') ? { sherds } : {}) };
   }
-  // A shulker box is dyed with all that is in it (vanilla TransmuteRecipe).
-  if (r && !fitsInBox(r.result.item)) { const box = grid.find((s) => s && !fitsInBox(s.item)); if (box) return { ...copyStack(box, 1), item: r.result.item }; }
+  // A shulker box or a bundle is dyed with all that is in it, unless it has that colour (vanilla TransmuteRecipe).
+  if (r && !fitsInBox(r.result.item)) { const box = grid.find((s) => s && !fitsInBox(s.item)); if (box) return box.item === r.result.item ? null : { ...copyStack(box, 1), item: r.result.item }; }
+  const pouch = r && isBundle(r.result) ? grid.find(isBundle) : undefined;
+  if (r && pouch) return pouch.item === r.result.item ? null : { ...copyStack(pouch, 1), item: r.result.item };
   if (r) return { ...r.result };
   return repairResult(grid);
 }

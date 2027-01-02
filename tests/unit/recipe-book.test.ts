@@ -132,3 +132,13 @@ describe('the recipe book', () => {
     for (const bad of [{ t: 'placeRecipe', id: 5, most: true }, { t: 'placeRecipe', id: 'torch' }, { t: 'placeRecipe', id: 'x'.repeat(200), most: false }]) expect(readMessage(bad)).toBeNull();
   });
 });
+
+describe('every shaped recipe', () => {
+  it('has no empty column or row at its edge, which no grid could ever match', () => {
+    for (const r of recipeById.values()) {
+      if (r.kind !== 'shaped') continue;
+      const w = Math.max(...r.pattern.map((l) => l.length)), filled = (x: number): boolean => r.pattern.some((l) => (l[x] ?? ' ') !== ' ');
+      expect([r.id, filled(0), filled(w - 1), !!r.pattern[0].trim(), !!r.pattern.at(-1)!.trim()]).toEqual([r.id, true, true, true, true]);
+    }
+  });
+});

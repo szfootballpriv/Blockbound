@@ -470,7 +470,7 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'rod' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown' | 'trident' | 'tridentUp';
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'rod' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown' | 'trident' | 'tridentUp' | 'tube' | 'tubeUp' | 'horn' | 'hornUp';
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
@@ -486,6 +486,11 @@ const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   spearDown: { r: [0, -90, 0], t: [0, 7, -6.5], s: 1.75 },
   trident: { r: [0, 60, 0], t: [11, 17, -2], s: 1 },
   tridentUp: { r: [0, 90, 180], t: [8, -17, 9], s: 1 },
+  tube: { r: [0, 0, 0], t: [0, -2, 0], s: 1 },
+  // (At the eye: see PlayerRenderer.placeHeld.)
+  tubeUp: { r: [0, 0, 0], t: [0, -2, 0], s: 1 },
+  horn: { r: [0, 180, 0], t: [0, 3, 1], s: 0.55 },
+  hornUp: { r: [0, -125, 0], t: [-1, 2, 2], s: 0.5 },
 };
 /** And in the left hand (vanilla thirdperson_lefthand, where a model has one; mirrored when it is applied). */
 const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
@@ -507,8 +512,10 @@ export function heldKind(id: string): HeldKind {
   if (getItem(id)?.use === 'hurl') return 'trident';
   if (getItem(id)?.loads) return 'crossbow';
   if (getItem(id)?.use === 'block') return 'shield';
-  if (itemModel(id).cube) return 'block';
   const item = getItem(id);
+  if (item?.use === 'scope') return 'tube';
+  if (item?.use === 'toot') return 'horn';
+  if (itemModel(id).cube) return 'block';
   if (item?.use === 'fish' || item?.use === 'lure') return 'rod';
   return item?.tool || HANDHELD.has(id) ? 'handheld' : 'generated';
 }
@@ -1006,7 +1013,7 @@ export class MobRenderer {
     r.heldId = held;
     if (r.held) { r.mesh.remove(r.held); r.held = null; }
     if (!held) return;
-    const mesh = new THREE.Mesh((getItem(held)?.use === 'hurl' ? iconModel('trident_held') : itemModel(held)).geometry, this.itemMaterial);
+    const mesh = new THREE.Mesh((['hurl', 'scope'].includes(getItem(held)?.use ?? '') ? iconModel(`${held.slice(11)}_held`) : itemModel(held)).geometry, this.itemMaterial);
     mesh.matrixAutoUpdate = false;
     lightPerObject(mesh, () => r.light, () => ((r.extra?.glint ?? 0) & 1) !== 0);
     r.held = mesh;

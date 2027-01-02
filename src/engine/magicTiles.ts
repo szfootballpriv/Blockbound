@@ -189,7 +189,7 @@ function heap(t: Tile, r: Random, lo: RGB, hi: RGB, spark: RGB): void {
   for (const [x, y] of [[2, 11], [13, 12], [12, 9], [3, 8], [10, 13], [5, 14]]) t.set(x, y, mixc(lo, hi, 0.5));
 }
 
-const BOOK = [
+export const BOOK = [
   '................',
   '................',
   '........oooo....',

@@ -27,7 +27,7 @@ const WARN_RANGE = 16, WARN_PAUSE = 200, WARN_FADES = 12000, LAST_WARNING = 4, W
 export const DARK = { ticks: 260, range: 40 };
 
 /** How a stir of each sort sounds to a comparator (vanilla VIBRATION_FREQUENCY_FOR_EVENT). */
-export const STIR = { step: 1, land: 2, shoot: 3, act: 4, mount: 6, hurt: 7, eat: 8, close: 9, open: 10, change: 11, destroy: 12, place: 13, teleport: 14, die: 15 } as const;
+export const STIR = { step: 1, land: 2, shoot: 3, act: 4, mount: 6, hurt: 7, eat: 8, close: 9, open: 10, change: 11, destroy: 12, place: 13, teleport: 14, die: 15, instrument: 15 } as const;
 /** What is heard of it when nothing else says what it was, by the name of its sound. */
 const NOISY: [RegExp, number][] = [
   [/^(entity\.(warden|breeze|wind_charge)|block\.(sculk|sculk_\w+|trial_spawner|vault|portal|fire|water|lava|campfire)|ambient|music)\./, 0],

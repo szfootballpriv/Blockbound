@@ -123,6 +123,8 @@ export class InteractionController {
 
   private held(hand: Hand = 'main'): string | null { return this.stack(hand)?.item ?? null; }
 
+  private useOf(hand: Hand = 'main'): string | null { return getItem(this.held(hand) ?? '')?.use ?? null; }
+
   private stack(hand: Hand): ItemStack | null {
     const inv = this.ctx.inventory();
     return (hand === 'off' ? inv.offhand : inv.slots[inv.selected]) ?? null;
@@ -185,6 +187,9 @@ export class InteractionController {
     return !!h && (getItem(h)?.use === 'block' || getItem(h)?.use === 'spear') && !this.ctx.coolingDown?.(h);
   }
 
+  /** Held up or held open for as long as the button is down: a spyglass, a horn, a bundle. */
+  canHoldHeld(hand: Hand = 'main'): boolean { const u = getItem(this.held(hand) ?? '')?.use; return u === 'scope' || u === 'pouch' || (u === 'toot' && !this.ctx.coolingDown?.(this.held(hand)!)); }
+
   /** In the minigames some things in the hand do what the game says (back to the checkpoint), though they are good for nothing elsewhere. */
   private toolOfGame(item: string): boolean { return this.ctx.world.dimension.id === MCC.id && (item === 'blockbound:feather' || item === 'blockbound:paper'); }
   /** An egg, a snowball or a potion to throw: a tap throws it too, but hits whoever stands in front. */
@@ -192,17 +197,17 @@ export class InteractionController {
 
   /** The hand whose item "use" would act with: eat, drink, draw, shoot, throw or block; null when neither has one. */
   holdingHand(): Hand | null {
-    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.loadedHeld(hand) || this.throwsHeld(hand) || this.canBlockHeld(hand)) return hand;
+    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.loadedHeld(hand) || this.throwsHeld(hand) || this.canBlockHeld(hand) || this.canHoldHeld(hand)) return hand;
     return null;
   }
 
   /** What the held "use" is doing: eating, drawing a bow, holding up a shield, or nothing. */
-  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | 'spear' | 'trident' | null {
+  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | 'spear' | 'trident' | 'scope' | 'pouch' | 'toot' | null {
     const h = this.usingItem;
     if (this.eating === null) return null;
     const use = h ? getItem(h)?.use : null;
     if (h && getItem(h)?.loads) return 'crossbow';
-    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : use === 'spear' ? 'spear' : use === 'hurl' ? 'trident' : 'eat';
+    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : use === 'spear' ? 'spear' : use === 'hurl' ? 'trident' : use === 'scope' || use === 'pouch' || use === 'toot' ? use : 'eat';
   }
 
   /**
@@ -238,7 +243,7 @@ export class InteractionController {
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
   holdAction(): 'attack' | 'use' {
-    return (this.canEatHeld() || this.canDrawHeld() || this.canHurlHeld() || this.loadedHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
+    return (this.canEatHeld() || this.canDrawHeld() || this.canHurlHeld() || this.loadedHeld() || this.canBlockHeld() || (this.canHoldHeld() && (this.useOf() !== 'pouch' || !this.target))) && !this.targetHasMenu() ? 'use' : 'attack';
   }
 
   private ticksFor(block: number): number {
@@ -399,7 +404,7 @@ export class InteractionController {
     if (t && this.plantsOnTarget(hand)) return place(t);
     // A loaded crossbow shoots at once (and is drawn back again if the button stays down).
     if (this.loadedHeld(hand)) return useItem(true, false);
-    if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.canBlockHeld(hand)) {
+    if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.canBlockHeld(hand) || this.canHoldHeld(hand)) {
       this.eating = 0;
       this.usingHand = hand;
       this.ctx.send({ t: 'startUse', ...off });

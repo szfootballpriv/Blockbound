@@ -6,6 +6,7 @@ import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { POTIONS, type PotionId } from './potions';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
 import type { SavedMob } from '../server/mobs/Mob';
+import { bundleClick, cleanBundle, pointAt } from './bundles';
 import { cleanRocket, cleanStar, type FireworkStar, type Rocket } from './endItems';
 
 export interface ItemStack {
@@ -39,6 +40,10 @@ export interface ItemStack {
   map?: MapRef;
   /** What is in a shulker box, 27 places; missing = nothing. Never changed in place. */
   contents?: (ItemStack | null)[];
+  /** What is in a bundle, the last thing put in first; missing = nothing. Never changed in place. */
+  bundle?: ItemStack[];
+  /** Which of those is about to come out. Not kept, and no difference between two bundles. */
+  chosen?: number;
   /** What the block it was picked from kept, for the one it becomes (vanilla block_entity_data). Never changed in place. */
   entity?: { type: string; [k: string]: unknown };
   /** How far a firework rocket flies and what it carries; missing = the plainest. */
@@ -56,7 +61,7 @@ export const fitsInBox = (item: string): boolean => !item.endsWith('shulker_box'
 export interface Trim { pattern: string; material: string }
 export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
 /** Fields that are a small thing of their own: alike when they say the same. */
-const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'entity', 'rocket', 'star'] as const;
+const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'bundle', 'entity', 'rocket', 'star'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket' | `arrow:${PotionId}` | `free:${PotionId}`;
 /** The potion the arrow in a crossbow was dipped in. */
@@ -89,6 +94,8 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
   if (s.contents) c.contents = s.contents;
+  if (s.bundle) c.bundle = s.bundle;
+  if (s.chosen !== undefined) c.chosen = s.chosen;
   if (s.entity) c.entity = s.entity;
   if (s.rocket) c.rocket = s.rocket;
   if (s.star) c.star = s.star;
@@ -148,9 +155,10 @@ export function sanitize(s: ItemStack): ItemStack {
   const sherds = s.sherds && s.item === 'blockbound:decorated_pot' ? cleanSherds(s.sherds) : undefined;
   const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
+  const bundle = def.use === 'pouch' ? cleanBundle(s.bundle, sanitize) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
   const dye = dyeable(s.item) && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
-  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(bundle ? { bundle } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**
@@ -284,6 +292,7 @@ export class Inventory {
     if (!Number.isInteger(slot) || slot < 0 || slot >= INVENTORY_SIZE) return;
     const s = this.slots[slot];
     if (shift) {
+      pointAt(s, -1);
       if (!s) return;
       const toHotbar = slot >= HOTBAR_SIZE;
       const [from, to] = toHotbar ? [0, HOTBAR_SIZE] : [HOTBAR_SIZE, INVENTORY_SIZE];
@@ -301,9 +310,10 @@ export class Inventory {
       if (s.count <= 0) this.slots[slot] = null;
       return;
     }
-    const c = this.cursor;
+    const c = this.cursor, b = bundleClick(c, s, button);
+    if (b) { this.cursor = b.c; this.slots[slot] = b.s; return; }
     if (button === 0) {
-      if (!c) { this.cursor = s; this.slots[slot] = null; return; }
+      if (!c) { pointAt(s, -1); this.cursor = s; this.slots[slot] = null; return; }
       if (!s) { this.slots[slot] = c; this.cursor = null; return; }
       if (sameItem(s, c)) {
         const n = Math.min(maxStack(s.item) - s.count, c.count);

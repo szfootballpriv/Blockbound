@@ -4,7 +4,7 @@ import { isSpent } from '../player/glide';
 import { getItem } from '../inventory/items';
 import type { BossBar, StatsSnapshot } from '../game/protocol';
 import { COMBAT_SECONDS, WINGS_SECONDS } from '../net/wire';
-import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
+import { framesSheet, itemIcon, pumpkinView, scopeView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
@@ -65,6 +65,15 @@ export class Hud {
   private lastTickAt = 0;
   private holdTimer: number | null = null;
 
+  private scope: HTMLElement;
+  /** What is seen through a spyglass: a round hole in the dark, that opens from half its size (vanilla Gui.renderSpyglassOverlay). */
+  setScope(on: boolean): void {
+    if (this.scope.classList.contains('on') === on) return;
+    const hole = this.scope.firstElementChild as HTMLElement;
+    if (!hole.style.backgroundImage) hole.style.backgroundImage = `url(${scopeView()})`;
+    this.scope.classList.toggle('on', on);
+  }
+
   constructor(parent: HTMLElement, private onSelect: (slot: number) => void, private onDrop: (slot: number) => void = () => undefined, private onSwap: () => void = () => undefined) {
     this.root = document.createElement('div');
     this.root.className = 'hud hidden';
@@ -74,6 +83,7 @@ export class Hud {
       <div class="travel hidden"><span></span></div>
       <div class="hurt-flash"></div>
       <div class="pumpkin-view hidden" data-testid="pumpkin-view"></div>
+      <div class="scope-view" data-testid="scope-view"><i></i></div>
       <div class="frost-overlay" data-testid="frost"></div>
       <div class="queasy-overlay" data-testid="queasy"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
@@ -152,6 +162,7 @@ export class Hud {
     this.fire = this.root.querySelector('.fire-overlay')!;
     this.frost = this.root.querySelector('.frost-overlay')!;
     this.mask = this.root.querySelector('.pumpkin-view')!;
+    this.scope = this.root.querySelector('.scope-view')!;
     this.hurtEl = this.root.querySelector('.hurt-flash')!;
     const make = (sel: string, list: HTMLImageElement[]) => {
       const bar = this.root.querySelector(sel)!;

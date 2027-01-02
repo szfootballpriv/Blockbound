@@ -73,7 +73,7 @@ class Mirror extends World {
 }
 
 /** What is heard or seen in any case, however the dice fall: they only decided how far something scatters. */
-const SURE: ReadonlySet<string> = new Set(['bonemeal', 'eggThrow', 'bowShoot', 'crossbowShoot', 'cast', 'reel', 'entity.vehicle.place', 'entity.wind_charge.throw', 'item.trident.throw', 'item.trident.riptide_1', 'item.trident.riptide_2', 'item.trident.riptide_3']);
+const SURE: ReadonlySet<string> = new Set(['bonemeal', 'eggThrow', 'bowShoot', 'crossbowShoot', 'cast', 'reel', 'entity.vehicle.place', 'entity.wind_charge.throw', 'item.trident.throw', 'item.trident.riptide_1', 'item.trident.riptide_2', 'item.trident.riptide_3', 'item.bundle.drop_contents', 'item.spyglass.use', 'item.spyglass.stop_using']);
 /** What there is to hear and see of things in flight and of a bow being drawn, message or not. */
 const FLYING: ReadonlySet<string> = new Set(['bobberSplash', 'crossbowLoad', 'arrowHit', 'item.crossbow.hit', 'item.crossbow.quick_charge', 'thrownBreak', 'blink', 'splash', 'gust', 'entity.wind_charge.wind_burst', 'item.trident.hit', 'item.trident.hit_ground']);
 const SPAWNS = /(_spawn_egg|:lead)$/;

@@ -15,6 +15,7 @@ import { STRUCTURE_TILES } from '../world/structureBlocks';
 import { END_TILES } from '../world/endBlocks';
 import { END_ITEM_TILES } from '../inventory/endItems';
 import { STRUCTURE_ITEM_TILES } from '../inventory/structureItems';
+import { HAND_TILES } from '../inventory/handItems';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { MEAT_ANIMALS } from '../inventory/wildMeat';
@@ -167,7 +168,7 @@ export const TILE_NAMES = [
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
-  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES, ...COLOUR_TILES, ...REST_TILES, ...PROP_TILES,
+  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES, ...CREATURE_TILES, ...COPPER_TILES, ...ANCIENT_TILES, ...COLOUR_TILES, ...REST_TILES, ...PROP_TILES, ...HAND_TILES,
   ...(['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'spear', 'spear_held', 'helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `copper_${k}` as const),
 ] as const;
 

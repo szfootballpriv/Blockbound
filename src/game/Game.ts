@@ -114,6 +114,8 @@ export interface GameHooks {
   onHotbar?(): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
   onAttackStrength?(f: number, ready: boolean): void;
+  /** The player looks through a spyglass, or no longer. */
+  onScope?(on: boolean): void;
   /** On the way to a dimension, or there (null). */
   onTravel?(to: DimensionType | null): void;
   /** The bar of a boss: there, changed or gone. */
@@ -1322,7 +1324,7 @@ export class Game {
   }
 
   /** The picture of the bow or crossbow being drawn right now, or null. */
-  drawnLook(): string | null { return this.interaction.eating === null || this.interaction.useKind === 'spear' || this.interaction.useKind === 'trident' ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
+  drawnLook(): string | null { return this.interaction.eating === null || !['bow', 'crossbow'].includes(this.interaction.useKind ?? '') ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
 
   /** Everything cooling down, with how much is left. */
   cooling(): Map<string, number> {
@@ -1589,7 +1591,11 @@ export class Game {
     // vanilla: the view widens and narrows with walking speed, (speed / walk + 1) / 2 (slowness narrows it).
     const speedFov = s.fovEffects && !this.physics.flying ? ((this.stats.speed ?? 1) + 1) / 2 : 1;
     const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1) * bowZoom * speedFov;
-    this.fovBoost += (targetFov / s.fov - this.fovBoost) * Math.min(1, dt * 10);
+    // vanilla: through a spyglass everything is ten times as near, whatever the other effects, and one turns an eighth as far.
+    const scope = this.scoping;
+    this.input.scoped = scope;
+    this.hooks.onScope?.(scope);
+    this.fovBoost += ((scope ? 0.1 : targetFov / s.fov) - this.fovBoost) * Math.min(1, dt * (scope || this.fovBoost < 0.6 ? 14 : 10));
     // Vanilla getFov: water or lava at the eyes narrows the view to 6/7 (scaled by FOV effects).
     const fluidFov = this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1;
     this.renderer.setFov(s.fov * this.fovBoost * fluidFov);
@@ -1668,7 +1674,7 @@ export class Game {
     this.hand.setView(this.yaw, this.pitch);
     this.hand.spins = !!this.physics.spin;
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', spear: 'spear', trident: 'trident', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
+    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', spear: 'spear', trident: 'trident', eat: 'eat', drink: 'eat', scope: 'scope', toot: 'toot', pouch: 'pouch' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
@@ -2057,6 +2063,9 @@ export class Game {
       }
     }
   }
+
+  /** Looking through a spyglass (vanilla Player.isScoping, in the first person). */
+  private get scoping(): boolean { return this.interaction.useKind === 'scope' && !this.outside && this.state === 'playing'; }
 
   /** The mount obeys: the front seat of a saddled one. */
   private get steering(): boolean {

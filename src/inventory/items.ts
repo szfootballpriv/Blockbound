@@ -10,6 +10,7 @@ import { MEAT_ANIMALS, WILD_MEAT } from './wildMeat';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { FOUND_ITEMS, SHERDS } from './structureItems';
 import { END_ITEMS } from './endItems';
+import { BUNDLE_COLOURS, HAND_ITEMS, bundleName, type HandUse } from './handItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { POTIONS, POTION_IDS, arrowItem, arrowName, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
@@ -126,7 +127,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'hurl' | 'fish' | 'craft' | 'cart' | 'map' | 'hang' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'hurl' | 'fish' | 'craft' | 'cart' | 'map' | 'hang' | HandUse | null;
   /** What it hangs on a wall or puts down (see mobs/props.ts). */
   hangs?: PropType;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
@@ -268,7 +269,7 @@ add({ id: 'blockbound:wolf_armor', displayName: 'Wolf Armor', maxStack: 1, maxDa
 // Slimeballs, so far only from a baby panda's sneeze: what frogs and tadpoles eat.
 add({ id: 'blockbound:slime_ball', displayName: 'Slimeball' });
 // Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
-for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
+for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: 'Goat Horn', use: 'toot', icon: 'goat_horn', maxStack: 1 });
 // Stage 5 I: what riding needs. Horse armor (vanilla ArmorMaterials' body values): only leather can be crafted.
 for (const [id, name] of [['sugar', 'Sugar'], ['paper', 'Paper'], ['iron_nugget', 'Iron Nugget'], ['gold_nugget', 'Gold Nugget'], ['copper_nugget', 'Copper Nugget'], ['lead', 'Lead'], ['name_tag', 'Name Tag']]) add({ id: `blockbound:${id}`, displayName: name });
 add({ id: 'blockbound:golden_carrot', displayName: 'Golden Carrot', food: { nutrition: 6, saturationModifier: 1.2 } });
@@ -459,14 +460,15 @@ for (const plant of ['pumpkin', 'melon'] as const) add({ id: `blockbound:${plant
 // Stage 8.5: what points the way and tells the time, discs, templates, patterns, fishing, and things for a happy ghast.
 add({ id: 'blockbound:compass', displayName: 'Compass', icon: 'compass_16' });
 add({ id: 'blockbound:clock', displayName: 'Clock', icon: 'clock_0' });
-for (const d of DISCS) add({ id: d.item, displayName: 'Music Disc', maxStack: 1, rarity: d.item.endsWith('tears') ? 'uncommon' : 'rare' });
+for (const d of DISCS) add({ id: d.item, displayName: 'Music Disc', maxStack: 1, rarity: /(pigstep|lava_chicken|otherside|creator)$/.test(d.item) ? 'rare' : 'uncommon' });
 for (const id of Object.keys(TRIM_PATTERNS)) add({ id: trimTemplate(id), displayName: `${TRIM_PATTERNS[id].name} Armor Trim`, rarity: 'uncommon' });
-for (const [id, name, rarity] of [['flower', 'Flower Charge', undefined], ['skull', 'Skull Charge', 'rare'], ['field_masoned', 'Field Masoned', undefined], ['bordure_indented', 'Bordure Indented', undefined], ['piglin', 'Snout', 'uncommon'], ['flow', 'Flow Charge', 'rare'], ['guster', 'Guster', 'rare']] as const) add({ id: `blockbound:${id}_banner_pattern`, displayName: `${name} Banner Pattern`, maxStack: 1, rarity });
+for (const [id, name, rarity] of [['flower', 'Flower Charge', undefined], ['skull', 'Skull Charge', 'rare'], ['field_masoned', 'Field Masoned', undefined], ['bordure_indented', 'Bordure Indented', undefined], ['piglin', 'Snout', 'uncommon'], ['flow', 'Flow Charge', 'rare'], ['guster', 'Guster', 'rare'], ['creeper', 'Creeper Charge', 'uncommon'], ['globe', 'Globe', undefined], ['mojang', 'Thing', 'rare']] as const) add({ id: `blockbound:${id}_banner_pattern`, displayName: `${name} Banner Pattern`, maxStack: 1, rarity });
 add({ id: 'blockbound:fishing_rod', displayName: 'Fishing Rod', maxStack: 1, maxDamage: 64, use: 'fish', fuel: 300 });
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_harness`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Harness`, maxStack: 1 });
 
 // Stage 10: what lies in the structures.
 for (const f of FOUND_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, use: f.use ?? null, fireproof: f.fireproof, creative: f.id !== 'filled_map' });
+for (const h of HAND_ITEMS) add({ id: `blockbound:${h.id}`, displayName: h.name, maxStack: h.stack ?? 64, maxDamage: h.damage ?? 0, rarity: h.rarity, use: h.use ?? null, icon: h.icon ?? h.id, glint: h.foil });
 // Stage 11: what the End gives. Wings are worn on the chest, and never wear out quite (vanilla ElytraItem).
 for (const f of END_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, glint: f.foil });
 Object.assign(ITEMS.get('blockbound:elytra')!, { use: 'equip', armor: { slot: 'chest', material: 'elytra', defense: 0, toughness: 0 } });
@@ -608,7 +610,8 @@ export const TAGS: Record<string, string[]> = {
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
-  eggs: ['blockbound:egg'],
+  eggs: ['blockbound:egg', 'blockbound:brown_egg', 'blockbound:blue_egg'],
+  bundles: BUNDLE_COLOURS.map((c) => `blockbound:${bundleName(c)}`),
   beds: [...ITEMS.keys()].filter((id) => id.endsWith('_bed') && id !== 'blockbound:straw_bed'),
   cushions: [...ITEMS.keys()].filter((id) => id.endsWith('_cushion')),
   wool_slabs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_slab')),

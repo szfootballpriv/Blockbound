@@ -3,7 +3,8 @@ import { chestTiles } from '../engine/itemModels';
 import { liveLook } from '../engine/liveLooks';
 import { tilePixels, TINT_A } from '../engine/TexturePainter';
 import { FACE_ROT, FACE_UP, TILE_SIZE } from '../engine/tiles';
-import { loadedLook, type ItemStack } from '../inventory/Inventory';
+import { FULL, filled, isBundle } from '../inventory/bundles';
+import { copyStack, loadedLook, type ItemStack } from '../inventory/Inventory';
 import { isSpent } from '../player/glide';
 import { glints } from './itemText';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
@@ -227,11 +228,30 @@ export function stackHtml(s: ItemStack | null): string {
     const w = Math.round(f * 13);
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
+  // How full a bundle is: blue, and red to the brim (vanilla BundleItem.getBarWidth, getBarColor).
+  const full = isBundle(s) ? filled(s) / FULL : 0;
+  if (full > 0) bar = `<span class="dura"><span style="width:${(Math.min(13, 1 + Math.floor(full * 12)) / 13) * 100}%;background:${full >= 1 ? 'rgb(255,85,85)' : 'rgb(112,135,255)'}"></span></span>`;
+  // Open, with what is to come out next looking out of it.
+  const next = s.chosen !== undefined ? s.bundle?.[s.chosen] : undefined, look = s.item.slice(s.item.indexOf(':') + 1);
+  if (next) return `<img src="${itemIcon(s.item, `${look}_open_back`)}" data-item="${s.item}" alt=""><span class="peep">${stackHtml(copyStack(next, 1))}</span><img src="${itemIcon(s.item, `${look}_open_front`)}" alt="">${bar}<span class="count"></span>`;
   const at = s.lodestone, live = liveLook(s.item, at);
   const icon = s.dye !== undefined ? dyedIcon(s.item, s.dye) : s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, isSpent(s) ? 'elytra_broken' : s.loaded ? loadedLook(s.loaded) : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : live);
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
   return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+}
+
+/** The end of a spyglass: a round hole, its rim of worn copper fading into the dark of the tube. */
+export function scopeView(): string {
+  const c = document.createElement('canvas'), N = 128, g = c.getContext('2d')!, d = g.createImageData(N, N);
+  c.width = c.height = N;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot(x - N / 2 + 0.5, y - N / 2 + 0.5), a = Math.atan2(y - N / 2, x - N / 2), i = (y * N + x) * 4, lit = 0.5 + 0.5 * Math.cos(a + 2.2);
+    const [cr, cg, cb, ca] = r < 50 ? [0, 0, 0, 0] : r < 54 ? [6, 3, 4, (r - 49) * 38] : r < 56 ? [70 + 70 * lit, 36 + 34 * lit, 24 + 20 * lit, 255] : r < 58 ? [34 + 20 * lit, 17 + 10 * lit, 12 + 8 * lit, 255] : [0, 0, 0, 255];
+    d.data[i] = cr; d.data[i + 1] = cg; d.data[i + 2] = cb; d.data[i + 3] = ca;
+  }
+  g.putImageData(d, 0, 0);
+  return c.toDataURL();
 }
 
 /** The world as seen from inside a carved pumpkin: dark, but for two eyes and a ragged grin. */

@@ -269,12 +269,34 @@ function tridentModel(tile: string): THREE.BufferGeometry {
   return b.build();
 }
 
+/** A spyglass: a thin tube in a thick one, a gold ring where they meet and a crystal at the far end (the boxes are vanilla's spyglass_in_hand). */
+function spyglassModel(tile: string): THREE.BufferGeometry {
+  const b = new Builder(), layer = tileIndex(tile), white = [1, 1, 1];
+  const p = (x: number, y: number, z: number) => [x / 16 - 0.5, y / 16 - 0.5, z / 16 - 0.5];
+  /** Four sides lit from the left, out of row `row` of the picture's four, and its ends. */
+  const tube = (r: number, y0: number, y1: number, row: number, top: number | null = null, bottom: number | null = null) => {
+    const a = 8 - r, c = 8 + r, at = (n: number) => { const v0 = n * 4 / 16 + 0.02, v1 = n * 4 / 16 + 0.23; return [[0, v1], [0.25, v1], [0.25, v0], [0, v0]]; }, uv = at(row);
+    b.quad(p(a, y0, c), p(c, y0, c), p(c, y1, c), p(a, y1, c), [0, 0, 1], uv, layer, white);
+    b.quad(p(c, y0, a), p(a, y0, a), p(a, y1, a), p(c, y1, a), [0, 0, -1], uv, layer, white);
+    b.quad(p(c, y0, c), p(c, y0, a), p(c, y1, a), p(c, y1, c), [1, 0, 0], uv, layer, white);
+    b.quad(p(a, y0, a), p(a, y0, c), p(a, y1, c), p(a, y1, a), [-1, 0, 0], uv, layer, white);
+    if (top !== null) b.quad(p(a, y1, c), p(c, y1, c), p(c, y1, a), p(a, y1, a), [0, 1, 0], at(top), layer, white);
+    if (bottom !== null) b.quad(p(a, y0, a), p(c, y0, a), p(c, y0, c), p(a, y0, c), [0, -1, 0], at(bottom), layer, white);
+  };
+  tube(1, 8.5, 12.7, 0, null);
+  tube(1.12, 12.7, 13.5, 2, 1);
+  tube(1.1, 3.2, 7.8, 1);
+  tube(1.24, 7.8, 8.6, 2, 2, 2);
+  tube(1.24, 2.4, 3.2, 2, 2, 3);
+  return b.build();
+}
+
 /** A flat sprite model of a texture tile by name (bow pulling stages). */
 export function iconModel(tile: string): ItemModel {
   const key = `icon:${tile}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const model = { geometry: tile === 'trident_held' ? tridentModel(tile) : tile.endsWith('_spear_held') ? spearModel(tile) : spriteModel(tile, [1, 1, 1]), cube: false };
+  const model = { geometry: tile === 'trident_held' ? tridentModel(tile) : tile === 'spyglass_held' ? spyglassModel(tile) : tile.endsWith('_spear_held') ? spearModel(tile) : spriteModel(tile, [1, 1, 1]), cube: false };
   cache.set(key, model);
   return model;
 }

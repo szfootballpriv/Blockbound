@@ -16,6 +16,16 @@
  {"id":"day_jobs","title":"Day Jobs","author":"Holizna","group":"disc","where":"Music disc (Pigstep)","file":"chillout-instrumentals-collection__02*","source":"https://opengameart.org/content/chillout-instrumentals-collection"},
  {"id":"boredom","title":"Boredom","author":"Holizna","group":"disc","where":"Music disc (Tears)","file":"relaxing-instrumentals-collection__03*","source":"https://opengameart.org/content/relaxing-instrumentals-collection"},
  {"id":"pixel_party","title":"Pixel Party","author":"Holizna","group":"disc","where":"Music disc (Lava Chicken)","file":"chill-chiptunes-collection__03*","source":"https://opengameart.org/content/chill-chiptunes-collection"},
+ {"id":"cave_four","title":"Cave 4","author":"Holizna","group":"disc","where":"Music disc (11)","max":150,"file":"caves-collection__03*","source":"https://opengameart.org/content/caves-collection"},
+ {"id":"childhood","title":"Childhood","author":"Holizna","group":"disc","where":"Music disc (Blocks)","file":"chillout-instrumentals-collection__03*","source":"https://opengameart.org/content/chillout-instrumentals-collection"},
+ {"id":"families","title":"Families","author":"Holizna","group":"disc","where":"Music disc (Chirp)","file":"chill-beats-collection__03*","source":"https://opengameart.org/content/chill-beats-collection"},
+ {"id":"dream_pop","title":"Dream Pop","author":"Holizna","group":"disc","where":"Music disc (Far)","max":170,"file":"chill-beats-collection__08*","source":"https://opengameart.org/content/chill-beats-collection"},
+ {"id":"autumn","title":"Autumn","author":"Holizna","group":"disc","where":"Music disc (Mall)","file":"chill-beats-collection__28*","source":"https://opengameart.org/content/chill-beats-collection"},
+ {"id":"village_one","title":"Quiet Village 1","author":"Holizna","group":"disc","where":"Music disc (Mellohi)","max":150,"file":"quiet-village-collection__04*","source":"https://opengameart.org/content/quiet-village-collection"},
+ {"id":"cave_five","title":"Cave 5","author":"Holizna","group":"disc","where":"Music disc (Stal)","file":"caves-collection__04*","source":"https://opengameart.org/content/caves-collection"},
+ {"id":"village_three","title":"Quiet Village 3","author":"Holizna","group":"disc","where":"Music disc (Strad)","max":170,"file":"quiet-village-collection__02*","source":"https://opengameart.org/content/quiet-village-collection"},
+ {"id":"village_four","title":"Quiet Village 4","author":"Holizna","group":"disc","where":"Music disc (Wait)","file":"quiet-village-collection__03*","source":"https://opengameart.org/content/quiet-village-collection"},
+ {"id":"cave_one","title":"Cave 1","author":"Holizna","group":"disc","where":"Music disc (Ward)","file":"caves-collection__05*","source":"https://opengameart.org/content/caves-collection"},
  {"id":"far_shore","title":"The Far Shore","author":"BLOCKBOUND (played by tools/sounds/compose.py)","group":"end","where":"The End","file":"blockbound-end.wav","source":""},
  {"id":"last_wing","title":"Last Wing","author":"BLOCKBOUND (played by tools/sounds/compose.py)","group":"dragon","where":"While the dragon lives and its bar is up","file":"blockbound-dragon.wav","source":""}
 ]

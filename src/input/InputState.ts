@@ -23,6 +23,8 @@ export class InputState {
   list = false;
   attack = false;
   use = false;
+  /** Looking through a spyglass: every turn is an eighth of what it was. */
+  scoped = false;
   /** Accumulated look deltas in degrees since last consumed. */
   lookYaw = 0;
   lookPitch = 0;
@@ -61,7 +63,7 @@ export class InputState {
   }
 
   takeLook(): [number, number] {
-    const r: [number, number] = [this.lookYaw, this.lookPitch];
+    const k = this.scoped ? 1 / 8 : 1, r: [number, number] = [this.lookYaw * k, this.lookPitch * k];
     this.lookYaw = 0;
     this.lookPitch = 0;
     return r;

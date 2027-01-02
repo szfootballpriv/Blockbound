@@ -1,4 +1,5 @@
 import { enchantLevel } from '../inventory/enchantments';
+import { bundleClick, pointAt } from '../inventory/bundles';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, fitsInBox, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem, wornOn } from '../inventory/items';
 import { type CraftingRecipe, STONECUTTING, craftingResult, cutCount, findCraftingRecipe, fuelTicks } from '../inventory/recipes';
@@ -147,10 +148,22 @@ export abstract class Menu {
     const kind: SlotKind = menuSlot >= 0 ? this.slotKind(menuSlot) : 'normal';
     // A piece with the Curse of Binding stays on until it breaks or its wearer dies (vanilla ArmorSlot.mayPickup).
     if (Menu.isArmorAddr(addr) && enchantLevel(this.getAt(addr), 'binding_curse') && !this.owner.creative?.()) return;
-    if (shift) { this.quickMove(addr); return; }
+    if (shift) { this.point(addr, -1); this.quickMove(addr); return; }
     const s = this.getAt(addr), c = inv.cursor;
+    const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
+    const max = (item: string) => Math.min(maxStack(item), menuSlot >= 0 ? this.slotMax(menuSlot) : Menu.isArmorAddr(addr) ? 1 : 64);
+    const made = kind === 'result' || kind === 'output', b = made && s && !this.mayTake(menuSlot) ? null : bundleClick(c, s, button, made, may, max);
+    if (b) {
+      inv.cursor = b.c;
+      if (b.s === s) return;
+      const taken = made && copyStack(s!);
+      if (kind === 'result') { this.onTakeResult(menuSlot, taken as ItemStack); return; }
+      this.setAt(addr, b.s);
+      if (made) { this.onTakeOutput(); this.owner.onCrafted?.(taken as ItemStack); }
+      return;
+    }
 
-    if (kind === 'result' || kind === 'output') {
+    if (made) {
       // Take-only: the whole stack goes to the cursor if it fits there.
       if (!s || !this.mayTake(menuSlot)) return;
       if (c && (!sameItem(c, s) || c.count + s.count > maxStack(s.item))) return;
@@ -160,10 +173,8 @@ export abstract class Menu {
       else { this.setAt(addr, null); this.onTakeOutput(); this.owner.onCrafted?.(taken); }
       return;
     }
-    const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
-    const max = (item: string) => Math.min(maxStack(item), menuSlot >= 0 ? this.slotMax(menuSlot) : Menu.isArmorAddr(addr) ? 1 : 64);
     if (button === 0) {
-      if (!c) { if (s) { inv.cursor = s; this.setAt(addr, null); } return; }
+      if (!c) { if (s) { delete s.chosen; inv.cursor = s; this.setAt(addr, null); } return; }
       if (!s) { if (may(c)) { const n = Math.min(c.count, max(c.item)); this.setAt(addr, copyStack(c, n)); c.count -= n; if (c.count <= 0) inv.cursor = null; } return; }
       if (sameItem(s, c)) {
         const n = Math.min(max(s.item) - s.count, c.count);
@@ -189,6 +200,11 @@ export abstract class Menu {
     if (may(c) && c.count <= max(c.item)) { this.setAt(addr, c); inv.cursor = s; }
   }
 
+  /** One of the things in the bundle there is pointed at, to come out next. */
+  point(addr: number, index: number): void {
+    if (this.validAddr(addr)) pointAt(this.getAt(addr), index);
+  }
+
   /** What a slot is, and whether its stack may be taken out of it. */
   private taking(addr: number): { i: number; kind: SlotKind; may: boolean } {
     const i = addr >= MENU_SLOT_BASE ? addr - MENU_SLOT_BASE : -1, kind = i >= 0 ? this.slotKind(i) : 'normal';
@@ -199,6 +215,7 @@ export abstract class Menu {
   swap(addr: number, to: number): void {
     const inv = this.inv;
     if (inv.cursor || !this.validAddr(addr) || addr === to || !((to >= 0 && to < HOTBAR_SIZE && Number.isInteger(to)) || to === OFFHAND_SLOT)) return;
+    this.point(addr, -1);
     const mine = this.getAt(to), s = this.getAt(addr), { i, kind, may } = this.taking(addr);
     if ((!mine && !s) || (s && !may)) return;
     if (mine && (kind !== 'normal' || !(Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, mine) : i < 0 || this.mayPlace(i, mine)))) return;

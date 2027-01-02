@@ -19,5 +19,16 @@ export const DISCS: readonly Disc[] = [
   { item: 'blockbound:music_disc_creator_music_box', title: 'Tozan - Simple Piano with Electric Melody', piece: 'simple_piano', seconds: 178 },
   { item: 'blockbound:music_disc_bounce', title: 'Tsorthan Grove - Background Drones Vol 2: Streets', piece: 'streets', seconds: 178 },
   { item: 'blockbound:music_disc_flurry', title: 'Tsorthan Grove - The Winged Forest', piece: 'winged_forest', seconds: 187 },
+  // Those a creeper leaves when a skeleton shoots it.
+  { item: 'blockbound:music_disc_blocks', title: 'Holizna - Childhood', piece: 'childhood', seconds: 130 },
+  { item: 'blockbound:music_disc_chirp', title: 'Holizna - Families', piece: 'families', seconds: 143 },
+  { item: 'blockbound:music_disc_far', title: 'Holizna - Dream Pop', piece: 'dream_pop', seconds: 170 },
+  { item: 'blockbound:music_disc_mall', title: 'Holizna - Autumn', piece: 'autumn', seconds: 169 },
+  { item: 'blockbound:music_disc_mellohi', title: 'Holizna - Quiet Village 1', piece: 'village_one', seconds: 150 },
+  { item: 'blockbound:music_disc_stal', title: 'Holizna - Cave 5', piece: 'cave_five', seconds: 118 },
+  { item: 'blockbound:music_disc_strad', title: 'Holizna - Quiet Village 3', piece: 'village_three', seconds: 170 },
+  { item: 'blockbound:music_disc_ward', title: 'Holizna - Cave 1', piece: 'cave_one', seconds: 118 },
+  { item: 'blockbound:music_disc_11', title: 'Holizna - Cave 4', piece: 'cave_four', seconds: 150 },
+  { item: 'blockbound:music_disc_wait', title: 'Holizna - Quiet Village 4', piece: 'village_four', seconds: 134 },
 ];
 export const discOf = (item: string): Disc | undefined => DISCS.find((d) => d.item === item);

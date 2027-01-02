@@ -219,9 +219,11 @@ export class App {
     });
     this.sleepScreen = new SleepScreen(uiRoot, { leave: () => this.game?.leaveBed() });
     this.inventoryScreen = new InventoryScreen(uiRoot, {
-      click: (slot, button, shift) => { this.ui.clicked(slot, shift); this.game?.send({ t: 'inventoryClick', slot, button, shift }); },
+      click: (slot, button, shift) => { this.ui.clicked(slot, shift, button); this.game?.send({ t: 'inventoryClick', slot, button, shift }); },
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
       key: (slot, to) => this.game?.send({ t: 'inventoryKey', slot, to }),
+      bundle: (slot, index) => this.game?.send({ t: 'bundlePick', slot, index }),
+      scroll: () => this.settings.scrollSensitivity,
       creativeKey: (item, to) => this.game?.send({ t: 'creativeSetSlot', slot: to, stack: { ...item, count: getItem(item.item)?.maxStack ?? 64 } }),
       creativeTrash: (all) => {
         const g = this.game;
@@ -884,6 +886,7 @@ export class App {
         },
         onFlyingChanged: (f) => this.touch.setFlying(f),
         onAttackStrength: (f, ready) => this.hud.setAttackStrength(f, ready),
+        onScope: (on) => this.hud.setScope(on),
         toast: (m) => this.hud.toast(m),
         onStats: (st) => this.hud.setStats(st, !mortal(this.game?.mode ?? meta.gameMode)),
         onGameMode: () => this.applyGameMode(),

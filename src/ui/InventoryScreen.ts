@@ -8,6 +8,8 @@ import { PAINTING_IDS, PLACEABLE, type PaintingId } from '../mobs/props';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
 import { readHotbars } from '../inventory/savedHotbars';
 import { CREATIVE_TABS, creativeRank, creativeTabs, type CreativeTab } from '../inventory/creativeTabs';
+import { isBundle, nextChoice, shownIn } from '../inventory/bundles';
+import { WheelSteps } from '../input/wheel';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
@@ -36,6 +38,9 @@ export interface InventoryActions {
   creativeTake(stack: ItemStack, button: 0 | 1, shift: boolean): void;
   /** A key over a slot (see the inventoryKey message). */
   key(slot: number, to: number | 'one' | 'all'): void;
+  /** One of the things in a bundle is pointed at (-1: none), and how far a wheel goes. */
+  bundle(slot: number, index: number): void;
+  scroll(): number;
   /** The same over something of the creative list: a stack of it goes to that hotbar slot. */
   creativeKey(stack: ItemStack, to: number): void;
   /** What is held goes; or, on one's own page with Shift, everything one has (vanilla). */
@@ -141,6 +146,14 @@ export class InventoryScreen {
     };
     this.root.addEventListener('pointermove', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('pointerdown', (e) => track(e.clientX, e.clientY));
+    // Over a bundle the wheel goes along what is in it, and the last thing pointed at comes out (vanilla BundleMouseActions).
+    this.root.addEventListener('wheel', (e) => {
+      const el = (e.target as HTMLElement).closest?.<HTMLElement>('.inv-slot[data-slot]'), slot = Number(el?.dataset.slot), s = el && this.stackAt(slot);
+      if (!isBundle(s) || !s.bundle) return;
+      e.preventDefault();
+      const n = this.wheel.steps(e, this.actions.scroll());
+      if (n) this.actions.bundle(slot, nextChoice(s.chosen, n, s.bundle.length));
+    }, { passive: false });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('resize', () => { if (this.isOpen && this.gridSize && this.actions.bookPrefs().open && this.narrow() !== this.wasNarrow) this.render(); });
     // A click on the dim background outside the panel throws the carried stack (vanilla slot -999).
@@ -155,6 +168,15 @@ export class InventoryScreen {
       this.actions.click(SLOT_OUTSIDE, 0, false);
     });
   }
+
+  private readonly wheel = new WheelSteps();
+  /** What lies in the slot of that number. */
+  private stackAt(n: number): ItemStack | null {
+    const s = this.snap;
+    return (n >= MENU_SLOT_BASE ? this.menu?.slots[n - MENU_SLOT_BASE] : n === OFFHAND_SLOT ? s?.offhand : n >= ARMOR_SLOT_BASE ? s?.armor?.[n - ARMOR_SLOT_BASE] : s?.slots[n]) ?? null;
+  }
+  /** The slot that says what it holds, for as long as it is pointed at. */
+  private tipOf: (() => string) | null = null;
 
   /** Show a tooltip beside the pointer (HTML; '' hides it). */
   private showTip(html: string, touch = false): void {
@@ -190,6 +212,7 @@ export class InventoryScreen {
     this.book?.unmount();
     this.recipes.stop();
     this.ghost = null;
+    this.tipOf = null;
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
@@ -433,6 +456,15 @@ export class InventoryScreen {
     });
     let pressAt = 0;
     let timer: number | null = null;
+    /** Touch: a bundle held down; sliding the finger goes along what is in it, and letting go takes that out. */
+    let choosing: { x: number; y: number; at: number } | null = null;
+    const slot = Number(el.dataset.slot ?? NaN), pouch = () => { const s = this.snap?.cursor ? null : this.stackAt(slot); return isBundle(s) && s.bundle ? s.bundle.length : 0; };
+    el.addEventListener('touchmove', (e) => {
+      const t = e.changedTouches[0], n = shownIn(pouch());
+      if (!choosing || !t || !n) return;
+      const px = parseFloat(getComputedStyle(el).height) || 36, at = Math.max(0, Math.min(n - 1, Math.round((t.clientX - choosing.x) / px) + 4 * Math.round((t.clientY - choosing.y) / px)));
+      if (at !== choosing.at) { choosing.at = at; this.actions.bundle(slot, at); }
+    }, { passive: true });
     el.addEventListener('touchstart', (e) => {
       e.preventDefault();
       pressAt = performance.now();
@@ -441,8 +473,13 @@ export class InventoryScreen {
       // What is under the finger says what it is, until a moment after it lifts.
       clearTimeout(this.tipTimer);
       this.showTip(name(), true);
+      this.tipOf = name;
+      choosing = null;
       // Long press = right click, fired while still holding so the result is visible at once.
-      timer = window.setTimeout(() => { timer = null; pressAt = -1; onClick(1, false); }, LONG_PRESS_MS);
+      timer = window.setTimeout(() => {
+        timer = null; pressAt = -1;
+        if (pouch()) { choosing = { x: this.mouseX, y: this.mouseY, at: 0 }; this.actions.bundle(slot, 0); } else onClick(1, false);
+      }, LONG_PRESS_MS);
     }, { passive: false });
     el.addEventListener('touchend', (e) => {
       e.preventDefault();
@@ -450,12 +487,18 @@ export class InventoryScreen {
       const t = e.changedTouches[0];
       if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; this.cursorEl.style.left = `${t.clientX}px`; this.cursorEl.style.top = `${t.clientY}px`; }
       this.tipTimer = window.setTimeout(() => this.tooltip.classList.add('hidden'), 900);
-      if (pressAt >= 0) onClick(0, false);
+      if (pressAt >= 0 || choosing) onClick(choosing ? 1 : 0, false);
+      choosing = null;
     }, { passive: false });
     el.addEventListener('mouseenter', () => {
       this.showTip(name());
+      this.tipOf = name;
     });
-    el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
+    el.addEventListener('mouseleave', () => {
+      this.tooltip.classList.add('hidden');
+      this.tipOf = null;
+      if (this.stackAt(slot)?.chosen !== undefined) this.actions.bundle(slot, -1);
+    });
   }
 
   /** Touch: a button held down says what it would do, and does not do it. */
@@ -708,5 +751,7 @@ export class InventoryScreen {
       this.cursorEl.style.top = `${this.mouseY}px`;
       this.cursorEl.classList.remove('hidden');
     } else this.cursorEl.classList.add('hidden');
+    // (A bundle one points at has something else in it now.)
+    if (this.tipOf && !this.tooltip.classList.contains('hidden')) this.showTip(this.tipOf(), this.tipTouch);
   }
 }

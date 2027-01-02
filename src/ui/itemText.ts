@@ -10,6 +10,8 @@ import { loadedTip, type ItemStack } from '../inventory/Inventory';
 import { FIREWORK_INK, type Burst, type FireworkStar } from '../inventory/endItems';
 import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
+import { FULL, filled, isBundle, shownIn } from '../inventory/bundles';
+import { stackHtml } from './icons';
 
 /** What an item says about itself: its name, coloured by how rare it is, and the lines under it (vanilla ItemStack.getTooltipLines). */
 
@@ -66,10 +68,22 @@ function starLines(s: FireworkStar): string[] {
   return [SHAPES[s.shape], s.colours.map(inkName).join(', '), ...(s.fades ? [`Fade to ${s.fades.map(inkName).join(', ')}`] : []), ...(s.trail ? ['Trail'] : []), ...(s.twinkle ? ['Twinkle'] : [])];
 }
 
+/** What lies in a bundle, in rows of four from the bottom up, and how full it is (vanilla ClientBundleTooltip). */
+function bundleHtml(s: ItemStack): string {
+  const all = s.bundle ?? [], n = shownIn(all.length), rows = Math.ceil(all.length > 12 ? 3 : all.length / 4), full = filled(s) / FULL, cells: string[] = [];
+  if (!all.length) cells.push('<p>Can hold a mixed stack of items</p>');
+  for (let i = all.length > 12 ? n + 1 : n; i < rows * 4; i++) cells.push('<i class="none"></i>');
+  for (let i = 0; i < n; i++) cells.push(`<i${i === s.chosen ? ' class="on"' : ''}>${stackHtml(all[i])}</i>`);
+  if (all.length > n) cells.push(`<i class="none">+${all.slice(n).reduce((k, o) => k + o.count, 0)}</i>`);
+  const next = s.chosen !== undefined ? all[s.chosen] : undefined;
+  return `<div class="bundle-tip">${next ? `<b>${nameHtml(next)}</b>` : ''}${cells.join('')}<u class="${full >= 1 ? 'full' : ''}"><s style="width:${Math.min(1, full) * 100}%"></s><em>${full >= 1 ? 'Full' : all.length ? '' : 'Empty'}</em></u></div>`;
+}
+
 /** The whole tooltip as HTML ('' for nothing). */
 export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item), lines = [nameHtml(s)];
+  if (isBundle(s)) lines[0] += bundleHtml(s);
   if (def?.potion) lines.push(...potionLines(def.potion, def.lingers ? LINGERING_SCALE : 1));
   if (def?.tip) lines.push(...potionLines(def.tip, ARROW_SCALE));
   // vanilla SmithingTemplateItem: what it is for.
@@ -107,7 +121,7 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
     const parts = Object.keys(s).filter((k) => k !== 'item' && k !== 'count').length;
     if (parts) lines.push(`<span class="faint">${parts} component(s)</span>`);
   }
-  return lines.join('\n');
+  return isBundle(s) ? lines[0] + lines.slice(1).join('\n') : lines.join('\n');
 }
 /** More about every thing one points at (F3+H). */
 export const TIPS = { advanced: false };

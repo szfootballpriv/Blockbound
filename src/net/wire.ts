@@ -218,7 +218,7 @@ export interface ServerFrame { k: number; m: (ServerMessage | NetMessage)[] }
  */
 export const COUNTED: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
   'breakBlock', 'placeBlock', 'useItem', 'selectSlot', 'swapHands', 'extinguish', 'pickBlock', 'pickEntity', 'drop', 'startUse', 'stopUse', 'interact',
-  'openInventory', 'closeInventory', 'inventoryClick', 'inventoryKey', 'menuButton', 'placeRecipe', 'creativeSetSlot', 'creativeSetCursor', 'anvilName',
+  'openInventory', 'closeInventory', 'inventoryClick', 'inventoryKey', 'bundlePick', 'menuButton', 'placeRecipe', 'creativeSetSlot', 'creativeSetCursor', 'anvilName',
 ]);
 /** One of those that could not be read counts as well: nothing came of it. */
 export interface Unread { t: 'unread' }

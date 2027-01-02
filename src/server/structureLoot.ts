@@ -77,14 +77,14 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
       L('arrow', 1, [1, 3]), L('bone', 1, [2, 4]), L('bowl', 1, [1, 2]), L('bread', 1, [1, 3]), L('coal', 1, [2, 4]), L('cobweb'), L('glass_bottle', 1, [1, 3]), L('leather', 1, [1, 3]), L('rabbit_hide', 1, [1, 4]), L('string', 1, [1, 2]),
       L('wheat', 1, [1, 4]), L('candle', 1, [1, 3]),
     ] },
-    { rolls: 1, lines: [L('wooden_axe'), L('fishing_rod')] },
+    { rolls: 1, lines: [L('bundle'), L('wooden_axe'), L('fishing_rod')] },
   ],
   abandoned_camp_common_chest: [
     { rolls: [4, 6], lines: [
       L('arrow', 1, 4), L('map', 1), L('bone', 1, [2, 4]), L('cobweb'), L('compass'), L('map', 1, [1, 2]), L('gunpowder', 1, [2, 4]), L('fishing_rod'), L('flint_and_steel'), L('glass_bottle', 1, [1, 4]), L('lead', 1, [1, 3]),
-      L('leather', 1, [1, 4]), L('rabbit_hide', 1, [1, 4]), L('saddle'), L('candle', 1, [1, 3]),
+      L('leather', 1, [1, 4]), L('rabbit_hide', 1, [1, 4]), L('saddle'), L('candle', 1, [1, 3]), L('bundle'),
     ] },
-    { rolls: 2, lines: [L('bow'), L('bucket'), L('copper_axe'), L('copper_boots'), L('copper_chestplate'), L('copper_leggings'), L('copper_spear'), L('copper_sword'), L('shears')] },
+    { rolls: 2, lines: [L('spyglass'), L('bow'), L('bucket'), L('copper_axe'), L('copper_boots'), L('copper_chestplate'), L('copper_leggings'), L('copper_spear'), L('copper_sword'), L('shears')] },
     { rolls: 1, lines: ['bamboo', 'birch', 'cherry', 'dappled', 'flower', 'pale', 'swamp', 'windswept'].map((c) => L('filled_map', 1, 1, { map: `${c}_camp` })) },
   ],
   abandoned_camp_secret_chest: [
@@ -131,7 +131,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     { rolls: [2, 3], lines: [L('wheat', 7, [3, 5]), L('potato', 5, [2, 5]), L('carrot', 5, [3, 5])] },
     { rolls: [1, 3], lines: [L('dark_oak_log', 1, [2, 3])] },
     { rolls: [2, 3], lines: [L('experience_bottle', 7), L('string', 4, [1, 6]), L('arrow', 4, [2, 7]), L('tripwire_hook', 3, [1, 3]), L('iron_ingot', 3, [1, 3]), L('book', 1, 1, { ench: 'any' })] },
-    { rolls: [0, 1], lines: [none(1)] },
+    { rolls: [0, 1], lines: ['ponder', 'sing', 'seek', 'feel'].map((h) => L(`${h}_goat_horn`)) },
     { rolls: 1, lines: [none(3), L('sentry_armor_trim_smithing_template', 1, 2)] },
   ],
   shipwreck_map: [
@@ -271,11 +271,11 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ],
   village_cartographer: [
     { rolls: [1, 5], lines: [L('map', 10, [1, 3]), L('paper', 15, [1, 5]), L('compass', 5), L('bread', 15, [1, 4]), L('stick', 5, [1, 2])] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_desert_house: [
     { rolls: [3, 8], lines: [L('clay_ball'), L('green_dye'), L('cactus', 10, [1, 4]), L('wheat', 10, [1, 7]), L('bread', 10, [1, 4]), L('book'), L('dead_bush', 2, [1, 3]), L('emerald', 1, [1, 3])] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_fisher: [
     { rolls: [1, 5], lines: [L('emerald'), L('cod', 2, [1, 3]), L('salmon', 1, [1, 3]), L('water_bucket', 1, [1, 3]), L('barrel', 1, [1, 3]), L('wheat_seeds', 3, [1, 3]), L('coal', 2, [1, 3])] },
@@ -291,14 +291,14 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
       L('gold_nugget', 1, [1, 3]), L('dandelion', 2), L('poppy'), L('potato', 10, [1, 7]), L('bread', 10, [1, 4]), L('apple', 10, [1, 5]), L('book'), L('feather'), L('emerald', 2, [1, 4]),
       L('oak_sapling', 5, [1, 2]),
     ] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_savanna_house: [
     { rolls: [3, 8], lines: [
       L('gold_nugget', 1, [1, 3]), L('short_grass', 5), L('tall_grass', 5), L('bread', 10, [1, 4]), L('wheat_seeds', 10, [1, 5]), L('emerald', 2, [1, 4]), L('acacia_sapling', 10, [1, 2]),
       L('saddle'), L('torch', 1, [1, 2]), L('bucket'),
     ] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_shepherd: [
     { rolls: [1, 5], lines: [
@@ -311,18 +311,18 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
       L('blue_ice'), L('snow_block', 4), L('potato', 10, [1, 7]), L('bread', 10, [1, 4]), L('beetroot_seeds', 10, [1, 5]), L('beetroot_soup'), L('furnace'), L('emerald', 1, [1, 4]),
       L('snowball', 10, [1, 7]), L('coal', 5, [1, 4]),
     ] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_taiga_house: [
     { rolls: [3, 8], lines: [
       L('iron_nugget', 1, [1, 5]), L('fern', 2), L('large_fern', 2), L('potato', 10, [1, 7]), L('sweet_berries', 5, [1, 7]), L('bread', 10, [1, 4]), L('pumpkin_seeds', 5, [1, 5]), L('pumpkin_pie'),
       L('emerald', 2, [1, 4]), L('spruce_sapling', 5, [1, 5]), L('spruce_sign'), L('spruce_log', 10, [1, 5]),
     ] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_tannery: [
     { rolls: [1, 5], lines: [L('leather', 1, [1, 3]), L('leather_chestplate', 2), L('leather_boots', 2), L('leather_helmet', 2), L('bread', 5, [1, 4]), L('leather_leggings', 2), L('saddle'), L('emerald', 1, [1, 4])] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   village_temple: [
     { rolls: [3, 8], lines: [L('redstone', 2, [1, 4]), L('bread', 7, [1, 4]), L('rotten_flesh', 7, [1, 4]), L('lapis_lazuli', 1, [1, 4]), L('gold_ingot', 1, [1, 4]), L('emerald', 1, [1, 4])] },
@@ -339,7 +339,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
       none(7), L('iron_chestplate', 5), L('iron_helmet', 5), L('iron_leggings', 5), L('iron_boots', 5), L('obsidian', 5, [3, 7]), L('oak_sapling', 5, [3, 7]), L('saddle', 3),
       L('copper_horse_armor'), L('iron_horse_armor'), L('golden_horse_armor'), L('diamond_horse_armor'),
     ] },
-    { rolls: 1, lines: [none(1), none(2)] },
+    { rolls: 1, lines: [L('bundle'), none(2)] },
   ],
   woodland_mansion: [
     { rolls: [1, 3], lines: [

@@ -1,7 +1,8 @@
 import type { SoundEngine } from './SoundEngine';
 import type { SoundName } from './names';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuSnapshot } from '../game/protocol';
-import type { InventorySnapshot } from '../inventory/Inventory';
+import { bundleClick } from '../inventory/bundles';
+import { ARMOR_SLOT_BASE, OFFHAND_SLOT, type InventorySnapshot } from '../inventory/Inventory';
 
 /** Where each kind of menu puts what it makes, and what taking it sounds like (others are heard from their block). */
 const RESULT: Partial<Record<MenuSnapshot['kind'], [slot: number, sound: SoundName | null]>> = {
@@ -39,7 +40,11 @@ export class UiSounds {
   private lidded(m: MenuSnapshot | null): boolean { return m?.kind === 'chest' && (!!m.picky || LIDS.test(m.title ?? 'Chest')); }
 
   /** A slot was clicked; what came of it is heard with the next word of the server. */
-  clicked(slot: number, shift: boolean): void {
+  clicked(slot: number, shift: boolean, button: 0 | 1 = 0): void {
+    // What a bundle takes in or gives out is known at once.
+    const own = this.bag, in_ = slot === SLOT_OUTSIDE || shift || !own ? undefined : slot >= MENU_SLOT_BASE ? this.menu?.slots[slot - MENU_SLOT_BASE] : slot === OFFHAND_SLOT ? own.offhand : slot >= ARMOR_SLOT_BASE ? own.armor?.[slot - ARMOR_SLOT_BASE] : own.slots[slot];
+    const b = in_ === undefined ? null : bundleClick(own!.cursor, in_, button), near = () => 0.8 + Math.random() * 0.4;
+    if (b) { this.asked = null; if (b.sound) this.play(`item.bundle.${b.sound}`, b.sound === 'insert_fail' ? 1 : 0.8, b.sound === 'insert_fail' ? 1 : near()); return; }
     const c = this.bag?.cursor ?? null, kind = this.menu?.kind, r = kind && RESULT[kind];
     this.asked = { slot, shift, cursor: c?.item ?? '', held: c?.count ?? 0, total: count(this.bag), made: r && slot === MENU_SLOT_BASE + r[0] ? r[1] : null };
   }

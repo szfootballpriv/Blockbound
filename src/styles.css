@@ -1510,3 +1510,27 @@ body:has(.mcc-hud:not(.hidden):is([data-game=hole_in_the_wall], [data-game=tgtto
 /* Nausea for whoever does not want the view bent. */
 .queasy-overlay { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(40, 110, 30, .18), rgba(30, 120, 20, .62)); }
 .hud.spectator .queasy-overlay { display: none; }
+
+/* Bundles: what is in one, how full it is, and what looks out of it next. */
+.inv-slot .peep, .slot .peep, .bundle-tip .peep { position: absolute; inset: 0; }
+.bundle-tip { position: relative; display: grid; grid-template-columns: repeat(4, calc(20 * var(--px))); gap: 0 calc(1 * var(--px)); width: max-content; margin: calc(2 * var(--px)) auto; white-space: normal; }
+.bundle-tip p { grid-column: 1 / 5; margin: 0 0 calc(2 * var(--px)); color: #a8a8a8; max-width: calc(84 * var(--px)); }
+.bundle-tip i { position: relative; height: calc(20 * var(--px)); font-style: normal; background: rgba(255,255,255,0.07); display: flex; align-items: center; justify-content: center; margin-bottom: calc(1 * var(--px)); }
+.bundle-tip i.none { background: none; color: #fff; }
+.bundle-tip i.on { background: rgba(255,255,255,0.28); outline: var(--px) solid #fff; outline-offset: calc(-1 * var(--px)); }
+.bundle-tip i img, .bundle-tip i .foil { position: absolute; inset: calc(2 * var(--px)); width: calc(16 * var(--px)); height: calc(16 * var(--px)); image-rendering: pixelated; }
+.bundle-tip i .count { position: absolute; right: calc(1 * var(--px)); bottom: 0; text-shadow: var(--px) var(--px) 0 #3f3f3f; }
+.bundle-tip i .dura { position: absolute; left: 20%; bottom: 14%; width: 65%; height: calc(2 * var(--px)); background: #000; }
+.bundle-tip u { grid-column: 1 / 5; position: relative; display: block; height: calc(11 * var(--px)); margin-top: calc(2 * var(--px)); box-sizing: border-box; background: #10101c; border: var(--px) solid #8b8b9c; text-decoration: none; }
+.bundle-tip u s { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#8ea2ff 50%, #6a80f0 50%); }
+.bundle-tip u.full s { background: linear-gradient(#ff7a7a 50%, #e84c4c 50%); }
+.bundle-tip u em { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; color: #fff; text-shadow: var(--px) var(--px) 0 #3f3f3f; }
+.bundle-tip b { position: absolute; left: 50%; bottom: calc(100% + 1 * var(--px)); transform: translateX(-50%); font-weight: inherit; white-space: nowrap; background: rgb(16, 0, 16); border: var(--px) solid #5000ff80; padding: calc(1 * var(--px)) calc(4 * var(--px)); z-index: 2; }
+.palette.kept .kept-head span { font-size: calc(7 * var(--px)); }
+
+/* Through a spyglass. */
+.scope-view { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; }
+.scope-view.on { display: block; }
+.scope-view i { position: absolute; left: 50%; top: 50%; width: 100vmin; height: 100vmin; margin: -50vmin 0 0 -50vmin; background-size: 100% 100%; image-rendering: pixelated; box-shadow: 0 0 0 150vmax #000; transform: scale(1.125); animation: scope-opens .32s ease-out; }
+@keyframes scope-opens { from { transform: scale(.5); } }
+.hud.outside .scope-view { display: none; }

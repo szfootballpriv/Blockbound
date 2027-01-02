@@ -36,6 +36,8 @@ import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BossBars } from './bossBars';
 import { isWitherSkull } from './mobs/wither';
+import { HELD_USES, begin, goOn, leftOff } from './handy';
+import { pointAt } from '../inventory/bundles';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
 import { newcomerHost, witherRose } from './newcomers';
@@ -1109,6 +1111,10 @@ export class GameServer {
         return;
       case 'inventoryKey':
         if (p.menu) { if (typeof msg.to === 'number') p.menu.swap(msg.slot, msg.to); else p.menu.throwOut(msg.slot, msg.to === 'all'); p.sent.menuDirty = true; this.markInv(p); }
+        return;
+      case 'bundlePick':
+        if (p.menu) { p.menu.point(msg.slot, msg.index); p.sent.menuDirty = true; } else pointAt(p.inventory.slots[msg.slot] ?? null, msg.index);
+        this.markInv(p);
         return;
       case 'menuButton':
         if (p.menu && Number.isInteger(msg.index)) { p.menu.choose(msg.index); p.sent.menuDirty = true; this.markInv(p); }
@@ -2324,6 +2330,7 @@ export class GameServer {
     const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0, since: performance.now() }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
     if (s && this.cooling(p, s.item)) { p.send({ t: 'useFinished', done: false }); return; }
     if (s && (getItem(s.item)?.use === 'block' || getItem(s.item)?.use === 'spear')) { start(); return; }
+    if (s && HELD_USES.has(getItem(s.item)?.use ?? '')) { start(); begin(this, p, s); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
     if (s?.item === 'blockbound:bow') {
       if (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0) {
@@ -2440,6 +2447,7 @@ export class GameServer {
   }
 
   stopUsing(p: ServerPlayer, done: boolean): void {
+    if (p.using) leftOff(this, p, p.using.item);
     p.using = null;
     p.send({ t: 'useFinished', done });
   }
@@ -2448,6 +2456,7 @@ export class GameServer {
     const u = p.using!;
     const s = p.inventory.at(u.slot);
     if ((u.hand === 'main' && p.inventory.selected !== u.slot) || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    if (HELD_USES.has(getItem(u.item)?.use ?? '')) { u.ticks++; if (!goOn(this, p, s, u.ticks)) this.stopUsing(p, false); return; }
     if (getItem(u.item)?.use === 'spear') { u.ticks = Math.min(u.ticks + 1, 72000); charge(this, p); return; }
     if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block' || getItem(u.item)?.use === 'hurl') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     if (getItem(u.item)?.loads) {

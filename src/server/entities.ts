@@ -501,7 +501,7 @@ export class EntityManager {
   /** Something lying there is destroyed; what was in it falls out (vanilla ItemUtils.onContainerDestroyed). */
   destroyed(e: ItemEntity): void {
     this.remove(e);
-    for (const s of e.stack.contents ?? []) if (s) this.spawnItem(e.x, e.y, e.z, copyStack(s));
+    for (const s of [...e.stack.contents ?? [], ...e.stack.bundle ?? []]) if (s) this.spawnItem(e.x, e.y, e.z, copyStack(s));
   }
 
   /** Do things alike that lie together become one? */

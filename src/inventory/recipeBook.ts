@@ -70,20 +70,20 @@ export const RECIPE_TABS: readonly RecipeTab[] = ['all', 'equipment', 'building'
 
 const MISC_THOUGH_BLOCK = /copper_chest$|_(sign|shelf|fence|wall|carpet|banner|bed)$|^(crafting_table|furnace|snow|beehive|honeycomb_block|chest|barrel|composter|loom|fletching_table|smithing_table|smoker|blast_furnace|cauldron|stonecutter|grindstone|enchanting_table|anvil|brewing_stand|respawn_anchor|(soul_)?(torch|lantern|campfire)|iron_chain|lodestone|jukebox|rail|(powered|detector|activator)_rail)$/;
 const REDSTONE = /_(door|fence_gate|trapdoor|button|pressure_plate)$|^(lectern|tripwire_hook|redstone|redstone_(block|torch|lamp)|lever|repeater|comparator|observer|target|daylight_detector|note_block|tnt|(sticky_)?piston|slime_block|honey_block|dispenser|dropper|hopper|trapped_chest)$/;
-const EQUIPMENT = /_harness$|^(saddle|lead|name_tag|compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$|_(boat|raft)$/;
+const EQUIPMENT = /_harness$|(^|_)bundle$|^(spyglass|saddle|lead|name_tag|compass|clock|arrow|spectral_arrow|flint_and_steel|motor_boat|expedition_boat|submarine)$|_(boat|raft)$/;
 
 /** The page of the book it is on (vanilla: the category of its recipe). */
 export function tabOf(r: CraftingRecipe): RecipeTab {
   const id = r.result.item.split(':')[1], d = getItem(r.result.item)!;
   if (REDSTONE.test(id)) return 'redstone';
-  if (id === 'warped_fungus_on_a_stick') return 'misc';
+  if (id.endsWith('_on_a_stick')) return 'misc';
   if (d.tool || d.armor || d.maxDamage > 0 || EQUIPMENT.test(id)) return 'equipment';
   return d.block !== null && !d.food && !id.endsWith('_seeds') && !MISC_THOUGH_BLOCK.test(id) ? 'building' : 'misc';
 }
 
 const COLOURS = 'white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black';
 const WOODEN = new RegExp(`^(?:${ALL_WOODS.join('|')})_(planks|slab|stairs|fence|fence_gate|door|trapdoor|button|pressure_plate|sign|hanging_sign|shelf)$`);
-const DYED = new RegExp(`^(dye_)?(?:${COLOURS})_(wool|carpet|banner|harness|bed)$`);
+const DYED = new RegExp(`^(dye_)?(?:${COLOURS})_(wool|carpet|banner|harness|bed|bundle)$`);
 
 /** Recipes shown as one: a thing out of every wood, or in every colour, and every way to the same thing (vanilla's recipe groups). */
 function groupOf(r: CraftingRecipe): string {

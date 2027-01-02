@@ -27,7 +27,7 @@ const furnish = (w: World, all = SCREENS) => {
 const THINGS = ['oak_log', 'oak_planks', 'stick', 'cobblestone', 'iron_ingot', 'gold_ingot', 'diamond', 'stone', 'coal', 'white_wool', 'white_dye', 'white_banner', 'string', 'leather', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'iron_ore', 'beef', 'lapis_lazuli', 'blaze_powder', 'nether_wart'];
 const SINGLE = ['iron_helmet', 'diamond_chestplate', 'iron_leggings', 'golden_boots', 'diamond_sword', 'iron_pickaxe', 'shield', 'bow', 'carved_pumpkin', 'water_potion'];
 const some = <T>(r: Random, a: readonly T[]): T => a[r.nextInt(a.length)];
-const stack = (r: Random): ItemStack => (r.nextInt(7) < 5 ? S(some(r, THINGS), 1 + r.nextInt(64)) : S(some(r, SINGLE), 1, r.nextInt(2) ? { damage: 1 + r.nextInt(40) } : {}));
+const stack = (r: Random): ItemStack => (r.nextInt(8) === 0 ? S(some(r, ['bundle', 'red_bundle']), 1, r.nextInt(2) ? { bundle: [S('stick', 1 + r.nextInt(20)), S('coal', 1 + r.nextInt(40))] } : {}) : r.nextInt(7) < 5 ? S(some(r, THINGS), 1 + r.nextInt(64)) : S(some(r, SINGLE), 1, r.nextInt(2) ? { damage: 1 + r.nextInt(40) } : {}));
 
 const RECIPES = [...recipeById.keys()];
 /** Anything a player can do to their bag, at random. */
@@ -35,6 +35,7 @@ function whim(r: Random, menu: MenuSnapshot | null, mode: GameMode, screens: Pla
   const own = menu ? menu.slots.length : 0, slot = (out = false) => { const k = r.nextInt(20); return own && k < 9 ? MENU_SLOT_BASE + r.nextInt(own) : k < 17 ? r.nextInt(36) : k < 19 || !out ? 36 + r.nextInt(5) : SLOT_OUTSIDE; };
   const k = r.nextInt(100), ground = () => ({ x: r.nextInt(7) - 3, y: 63, z: r.nextInt(7) - 3 });
   if (k < 50) return { t: 'inventoryClick', slot: slot(true), button: r.nextInt(3) ? 0 : 1, shift: r.nextInt(4) === 0 };
+  if (k < 53) return { t: 'bundlePick', slot: slot(), index: r.nextInt(4) - 1 };
   if (k < 58) return { t: 'inventoryKey', slot: slot(), to: r.nextInt(5) ? r.nextInt(9) : OFFHAND_SLOT };
   if (k < 61) return { t: 'inventoryKey', slot: slot(), to: r.nextInt(2) ? 'one' : 'all' };
   if (k < 65) return { t: 'placeRecipe', id: some(r, RECIPES), most: !r.nextInt(3) };
@@ -83,6 +84,9 @@ describe('the bag of a player far from the server', () => {
       expect(f.game.inventory).toEqual(now.inv);
       expect(plain(f.game.menu)).toEqual(now.menu);
     }
+    // (What the land does by itself in the last moment, as grass does that dries out under a block, is still on its way otherwise.)
+    f.settle();
+    f.server.sim.rules.set('random_tick_speed', 0);
     f.settle();
     let n = 0;
     shown.forEach((s, i) => {

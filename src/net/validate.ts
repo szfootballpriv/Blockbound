@@ -41,6 +41,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   waypoint: { do: (v) => v === 'remove' || v === 'show' || v === 'hide' || v === 'go', id: int(-(2 ** 40), 2 ** 40) },
   pickBlock: { ...cell, whole: maybe(bool) }, pickEntity: { id: int(0, 2 ** 31) },
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
+  bundlePick: { slot: int(0, 2000), index: int(-1, 64) },
   inventoryKey: { slot: int(0, 2000), to: (v) => v === 'one' || v === 'all' || v === 40 || int(0, 8)(v) },
   menuButton: { index: int(0, 1000) },
   placeRecipe: { id: (v) => typeof v === 'string' && v.length <= 100, most: bool },

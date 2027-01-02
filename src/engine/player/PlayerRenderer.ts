@@ -404,7 +404,7 @@ export class PlayerRenderer {
     if (!id) return 'empty';
     if (this.usingHand(r) !== hand) return this.loaded(r, hand) && !r.swinging ? 'crossbowAim' : 'item';
     if (getItem(id)?.loads) return 'crossbowLoad';
-    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : getItem(id)?.use === 'spear' ? 'spear' : getItem(id)?.use === 'hurl' ? 'hurl' : 'item';
+    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : getItem(id)?.use === 'spear' ? 'spear' : getItem(id)?.use === 'hurl' ? 'hurl' : getItem(id)?.use === 'scope' ? 'scope' : getItem(id)?.use === 'toot' ? 'toot' : 'item';
   }
 
   /** Once a client tick. */
@@ -557,6 +557,15 @@ export class PlayerRenderer {
     if (kind === 'shield' && this.usingHand(r) === hand) kind = 'shieldUp';
     if (kind === 'spear' && this.usingHand(r) === hand) kind = 'spearDown';
     if (kind === 'trident' && this.usingHand(r) === hand) kind = 'tridentUp';
+    if (kind === 'horn' && this.usingHand(r) === hand) kind = 'hornUp';
+    if (kind === 'tube' && this.usingHand(r) === hand) {
+      // vanilla PlayerItemInHandLayer.renderArmWithSpyglass: it goes with the head, the thin end at one eye.
+      const h = r.pose.model.index.get('head')!, o = r.pose.model.parts[h].pivot;
+      HANDS[`tubeUp:${left}`] ??= new THREE.Matrix4().makeTranslation(((left ? -1.7 : 1.7) + o[0]) / 16, (o[1] + 3.6) / 16, (o[2] - 4 - 5.5) / 16).multiply(_m.makeRotationX(Math.PI / 2));
+      r.held[hand]!.mesh.matrix.multiplyMatrices(r.pose.world[h], HANDS[`tubeUp:${left}`]);
+      r.held[hand]!.mesh.matrixWorldNeedsUpdate = true;
+      return;
+    }
     const i = r.pose.model.index.get(arm)!;
     const at = HANDS[`${kind}:${left}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
     h.mesh.matrix.multiplyMatrices(r.pose.world[i], at);

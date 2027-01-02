@@ -2,6 +2,7 @@
 import '../server/GameServer';
 import { SLOT_OUTSIDE, type ClientMessage, type FxKind, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, Inventory, OFFHAND_SLOT, copyStack, maxStack, sameItem, type InventorySnapshot, type ItemStack } from '../inventory/Inventory';
+import { pointAt } from '../inventory/bundles';
 import { recipeById } from '../inventory/recipeBook';
 import { cartOf } from '../mobs/carts';
 import { craftOf } from '../mobs/crafts';
@@ -181,6 +182,7 @@ export class Bag {
         this.fell(h, copyStack(c, k));
         h.inv.cursor = c.count > k ? copyStack(c, c.count - k) : null;
       }); return;
+      case 'bundlePick': this.act(n, (h) => { if (h.menu) h.menu.point(m.slot, m.index); else if (!h.base) pointAt(h.inv.slots[m.slot] ?? null, m.index); }); return;
       case 'inventoryKey': this.act(n, (h) => { if (typeof m.to === 'number') h.menu?.swap(m.slot, m.to); else h.menu?.throwOut(m.slot, m.to === 'all'); }); return;
       // (What an enchanting table makes of something is the server's secret.)
       case 'menuButton': this.act(n, (h) => { if (h.menu?.kind !== 'enchanting') h.menu?.choose(m.index); }); return;
