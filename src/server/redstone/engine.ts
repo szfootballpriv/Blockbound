@@ -4,7 +4,7 @@ import { fullCube } from '../../world/rules';
 import { IS_TALL, joinMask, stairShape, wallShape } from '../../world/shapes';
 import {
   BULB, BUTTON, CARRIES, CCW, COMMAND, COMPARATOR, CONDUCTS, CRAFTER, CW, DAYLIGHT, DISPENSER, DOOR, DOWN, DX, DY, DZ, EAST, EXPLOSIVE, FACES, FLAP, HOOK, HOPPER, JOINS, JUKEBOX, KIND, LAMP, LEVER, LOOK_AGAIN, NORTH, NOTE,
-  OBSERVER, PLATE, POWER_IN, RAIL, REPEATER, ROD, SAME, SOUTH, STRING, TARGET, TICKER, TORCH, TRAPPED, UP, WEST, WIRE, isPowered, seatOf, sideSignal, signalFrom, wayOf, wireShape, type SignalReader,
+  LECTERN, OBSERVER, PLATE, POWER_IN, RAIL, REPEATER, ROD, SAME, SOUTH, STRING, TARGET, TICKER, TORCH, TRAPPED, UP, WEST, WIRE, isPowered, seatOf, sideSignal, signalFrom, wayOf, wireShape, type SignalReader,
 } from '../../world/signals';
 import type { BlockChange, World } from '../../world/World';
 import type { SignalTick } from '../../world/ticks';
@@ -97,7 +97,7 @@ export const READABLE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const id = b.id, k = KIND[id], s = RS_STATE[id];
   if (b.menu === 'furnace' || b.menu === 'chest' || b.menu === 'barrel' || b.menu === 'shulker' || B.CHEST_STATE[id] || B.IS_BARREL[id] || B.STAND_BOTTLES[id] >= 0 || B.HIVE_STATE[id] || B.COMPOST_LEVEL[id] >= 0 || B.CAULDRON_LEVEL[id] >= 0 || B.ANCHOR_CHARGE[id] >= 0
-    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor|books|cake|candle_cake|crafter|full_cauldron)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
+    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor|books|cake|candle_cake|crafter|full_cauldron|lectern)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
 }
 
 /** Buttons that an arrow can hold in, and how long each sort stays in by itself. */
@@ -561,6 +561,11 @@ export class Redstone implements SignalReader {
     };
     parts[CRAFTER] = { tell: rings, placed: rings, tick: (x, y, z, id) => this.host.craft(x, y, z, id) };
     const calm = (x: number, y: number, z: number, id: number) => { const s = stOf(id, 'rod')!; if (!s.powered) return; this.put(x, y, z, stBlock({ ...s, powered: false })); this.rodTold(x, y, z); };
+    const shut = (x: number, y: number, z: number, id: number) => { const s = stOf(id, 'lectern')!; if (!s.powered) return; this.put(x, y, z, stBlock({ ...s, powered: false }), TELL); this.around(x, y - 1, z, id); };
+    parts[LECTERN] = {
+      tick: shut, placed: (x, y, z, id) => { if (stOf(id, 'lectern')!.powered && !this.waits(x, y, z, id)) shut(x, y, z, id); },
+      gone: (x, y, z, prev) => { if (stOf(prev, 'lectern')!.powered) this.around(x, y - 1, z, prev); },
+    };
     parts[ROD] = { tick: calm, placed: (x, y, z, id) => { if (stOf(id, 'rod')!.powered && !this.waits(x, y, z, id)) calm(x, y, z, id); } };
 
     const open = (x: number, y: number, z: number, id: number) => {
@@ -807,6 +812,14 @@ export class Redstone implements SignalReader {
     const on = stBlock({ ...s, powered: true });
     if (!s.powered) { this.put(x, y, z, on); this.rodTold(x, y, z); }
     this.schedule(x, y, z, on, 8);
+  }
+  /** A page was turned on a lectern: a signal for two ticks (vanilla LecternBlock.signalPageChange). */
+  leafed(x: number, y: number, z: number): void {
+    const s = stOf(this.world.getBlock(x, y, z), 'lectern');
+    if (!s) return;
+    const on = stBlock({ ...s, powered: true });
+    if (!s.powered) { this.put(x, y, z, on, TELL); this.around(x, y - 1, z, on); }
+    this.schedule(x, y, z, on, 2);
   }
   /** What a rod is fixed to passes its signal on. */
   private rodTold(x: number, y: number, z: number): void {

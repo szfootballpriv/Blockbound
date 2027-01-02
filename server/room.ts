@@ -24,6 +24,7 @@ import type { Ask } from '../src/mcc/view';
 import { Turns, type Db, type Sql, type Value } from './db';
 import { RoomChunks } from './roomChunks';
 import { clean } from './filter';
+import { asCovers } from '../src/inventory/books';
 import type { SignSide } from '../src/world/blockData';
 import { refuse } from './util';
 import type { ChunkWorkers } from './workers';
@@ -606,6 +607,9 @@ export class Room {
       const side = (v: SignSide): SignSide => ({ ...v, lines: v.lines.map(clean) });
       return { ...msg, data: { ...msg.data, front: side(msg.data.front), back: side(msg.data.back) } };
     }
+    // (Pages they leave as they see them stay what they were: only those they write in are sent.)
+    if (msg.t === 'openBook') return { ...msg, pages: msg.pages.map((p) => (typeof p === 'string' ? clean(p) : p.map((r) => ({ ...r, s: clean(r.s) })))), ...(msg.signed ? { signed: { ...msg.signed, title: clean(msg.signed.title) } } : {}) };
+    if (msg.t === 'editBook') return { ...msg, pages: msg.pages.map(clean) };
     if (msg.t !== 'editSign') return msg;
     s.pen = { lines: msg.lines, shown: msg.lines.map(clean) };
     return { ...msg, lines: s.pen.shown };
@@ -631,7 +635,7 @@ export class Room {
     for (const o of s.out) m.push(o);
     if (s.told !== done) m.push({ t: 'ack', n: s.told = done });
     s.out = [];
-    s.wire.text(JSON.stringify({ k: this.server.tickCount, m }));
+    s.wire.text(asCovers(() => JSON.stringify({ k: this.server.tickCount, m })));
   }
 
   /** How hard the machine finds it (server/strain.ts). While nobody has arrived there is nobody to spare it for. */

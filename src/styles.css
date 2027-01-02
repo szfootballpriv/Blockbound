@@ -1152,6 +1152,25 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
 .sign-post { width: calc(8 * var(--s)); height: calc(24 * var(--s)); background-size: calc(96 * var(--s)); image-rendering: pixelated; margin-bottom: calc(4 * var(--px)); }
 .sign-edit .btn { margin-top: calc(8 * var(--px)); }
 
+/* ---------- Books: drawn twice as large as their own pixels, and scaled as a whole, so that lines end at the same words on every screen ---------- */
+.book-view { justify-content: center; padding: calc(2 * var(--px)) 0; }
+.book-room { position: relative; }
+.book { --b: 2px; position: absolute; left: 0; top: 0; width: calc(146 * var(--b)); height: calc(180 * var(--b)); transform-origin: 0 0; background-size: 100% 100%; image-rendering: pixelated; color: #1c130a; font: 16px / 18px 'Minecraftish', 'Monocraft', ui-monospace, 'DejaVu Sans Mono', monospace; text-shadow: none; text-align: left; }
+.book-count { position: absolute; top: calc(12 * var(--b)); right: calc(14 * var(--b)); font-size: 14px; color: #4a3a26; }
+.book .book-text { position: absolute; left: calc(17 * var(--b)); top: calc(25 * var(--b)); width: calc(114 * var(--b)); height: calc(126 * var(--b)); margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; color: inherit; font: inherit; font-size: 16px !important; text-shadow: none; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.book textarea.book-text { caret-color: #000; }
+.book div.book-text { overflow-y: auto; scrollbar-width: none; }
+.book-text span { text-shadow: none !important; }
+.book-text [data-page], .book-text [data-run] { cursor: pointer; }
+.book-leaf { position: absolute; bottom: calc(9 * var(--b)); width: calc(34 * var(--b)); height: calc(20 * var(--b)); padding: 0; border: 0; background: none; cursor: pointer; }
+.book-leaf i { display: block; width: calc(20 * var(--b)); height: calc(12 * var(--b)); margin: calc(4 * var(--b)) calc(7 * var(--b)); background-size: 100% 100%; image-rendering: pixelated; }
+.book-leaf:hover i, .book-leaf:focus-visible i { filter: brightness(1.22) saturate(1.3); }
+.book-leaf.back { left: calc(14 * var(--b)); } .book-leaf.back i { transform: scaleX(-1); } .book-leaf.on { right: calc(12 * var(--b)); }
+.book-title { position: absolute; inset: calc(28 * var(--b)) calc(14 * var(--b)) auto calc(17 * var(--b)); text-align: center; }
+.book-title p { margin: 0 0 6px; } .book-title .by { color: #6a5a44; } .book-title .note { margin-top: 26px; text-align: left; }
+.book .book-title input { width: 100%; height: 24px; margin: 4px 0 8px; padding: 0; border: 0; border-bottom: 2px solid #b6a27c; outline: none; background: transparent; color: #000; text-align: center; font: inherit; font-size: 16px !important; text-shadow: none; }
+.book-view .btn-row { margin-top: calc(4 * var(--px)); }
+
 /* ---------- The pointer a controller moves ---------- */
 .pad-cursor { pointer-events: none !important; position: fixed; left: 0; top: 0; z-index: 9999; width: calc(9 * var(--px, 2px)); height: calc(9 * var(--px, 2px)); margin: calc(-4.5 * var(--px, 2px)); pointer-events: none; border: calc(1 * var(--px, 2px)) solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
 .pad-cursor.hidden { display: none; }

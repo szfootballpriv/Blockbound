@@ -12,7 +12,7 @@ const NEW = ['redstone', 'redstone_block', 'redstone_torch', 'lever', 'repeater'
   'dispenser', 'dropper', 'hopper', 'trapped_chest', 'iron_door', 'iron_trapdoor', 'tripwire_hook', 'rail', 'powered_rail', 'detector_rail', 'activator_rail', 'minecart', 'chest_minecart', 'furnace_minecart', 'tnt_minecart', 'hopper_minecart'];
 const OPERATORS = ['command_block', 'chain_command_block', 'repeating_command_block', 'command_block_minecart'];
 /** What else there is for them. */
-const REST = ['barrier', 'light', 'jigsaw', 'structure_block', 'structure_void', 'test_block', 'test_instance_block'];
+const REST = ['debug_stick', 'barrier', 'light', 'jigsaw', 'structure_block', 'structure_void', 'test_block', 'test_instance_block'];
 
 describe('the things of redstone', () => {
   it('are all in the creative inventory once, with a name and a picture', () => {

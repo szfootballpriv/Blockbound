@@ -1,3 +1,4 @@
+import { staysInGrid } from '../inventory/books';
 import { copyStack, type ItemStack } from '../inventory/Inventory';
 import { getItem, type EffectId } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
@@ -123,7 +124,7 @@ export class RestUses {
     this.s.world.setBlock(x, y, z, stBlock({ ...st, crafting: true }));
     const way = wayOf(st.front.split('_')[0] as 'up'), rests: ItemStack[] = [];
     for (const s of d.items) { const rest = s && getItem(s.item)?.craftRemainder; if (rest) rests.push({ item: rest, count: 1 }); }
-    d.items.forEach((s, i) => { if (s && --s.count <= 0) d.items[i] = null; });
+    d.items.forEach((s, i) => { if (s && !staysInGrid(made, s) && --s.count <= 0) d.items[i] = null; });
     this.s.blockEntities.changed(k!);
     for (const s of [made, ...rests]) this.giveOut(x, y, z, way, s);
   }

@@ -36,7 +36,7 @@ import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BossBars } from './bossBars';
 import { isWitherSkull } from './mobs/wither';
-import { HELD_USES, begin, goOn, leftOff, turnState } from './handy';
+import { HELD_USES, begin, goOn, leftOff, openBook, signBook, turnState, writePages } from './handy';
 import { pointAt } from '../inventory/bundles';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
@@ -318,7 +318,7 @@ const TOTEM = 'blockbound:totem_of_undying';
 const PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
-const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot', 'attack', 'spectate', 'placeBlock']);
+const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot', 'attack', 'spectate', 'placeBlock', 'lectern']);
 
 /** Ticks it takes to eat or drink something up; what is neither never is. */
 const mealTicks = (item: string): number => { const d = getItem(item); return d?.food ? d.food.ticks ?? EAT_TICKS : d?.use === 'drink' ? EAT_TICKS : Infinity; };
@@ -1079,6 +1079,9 @@ export class GameServer {
       case 'setWaypoint': this.waypoints.put(p, msg); return;
       case 'waypoint': this.waypoints.handle(p, msg); return;
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
+      case 'bookPages': writePages(this, p, msg.slot, msg.at, msg.pages, msg.total); return;
+      case 'signBook': signBook(this, p, msg.slot, msg.title); return;
+      case 'lectern': this.uses.lecterns.handle(p, msg.do, msg.page); return;
       case 'peek': this.peek(p, msg.x, msg.y, msg.z); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z, msg.whole);
@@ -3782,6 +3785,7 @@ export class GameServer {
   private openBlockMenu(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const id = this.world.getBlock(x, y, z);
     const kind = getBlock(id).menu;
+    if (p.gameMode === 'spectator' && B.stOf(id, 'lectern')?.book) { this.uses.lecterns.read(p, x, y, z); return true; }
     if (!kind) return false;
     if (kind === 'command') return p.gameMode !== 'spectator' && this.commandBlocks.show(p, x, y, z);
     this.closeMenu(p, false);
@@ -4440,6 +4444,7 @@ export class GameServer {
     if (stack && item?.armor) return this.equipHeld(p);
     // (In Adventure mode nothing is built with: vanilla mayUseItemAt.)
     if (p.gameMode === 'adventure' && (item?.use === 'bucket' || item?.use === 'cart')) return false;
+    if (stack && (item?.use === 'write' || item?.use === 'read')) return openBook(p, stack, p.inventory.handSlot(hand));
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     if (stack && item?.use === 'craft') return this.launch(p, stack, yaw, pitch);
     if (stack && item?.use === 'cart') return this.setOnRails(p, stack, yaw, pitch);

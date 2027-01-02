@@ -1,5 +1,6 @@
+import { Book, MAX_PAGES, cleanPage, cleanTitle, pagesOf } from '../../inventory/books';
 import { CommandError, Reader, bare } from '../../commands/reader';
-import { readValue, richOf, type Fill, type Value } from '../../commands/rich';
+import { plain, readValue, richOf, type Fill, type Value } from '../../commands/rich';
 import { ENCHANTMENTS, cleanEnchants, type Enchants } from '../../inventory/enchantments';
 import { BURSTS, cleanRocket, cleanStar, type Burst, type FireworkStar } from '../../inventory/endItems';
 import { BOX_SIZE, cleanName, loadedTip, sanitize, type ItemStack, type Loaded } from '../../inventory/Inventory';
@@ -85,6 +86,24 @@ const PARTS: Record<string, Part> = {
       if (!one) delete s.loaded; else if (tip) s.loaded = `arrow:${tip}`; else if (one.endsWith(':arrow')) s.loaded = 'arrow'; else if (one.endsWith(':spectral_arrow')) s.loaded = 'spectral'; else if (one.endsWith(':firework_rocket')) s.loaded = 'rocket'; else throw wrong(k, v);
     },
     get: (s) => s.loaded && [stackNbt({ item: shotOf(s.loaded), count: 1 })],
+  },
+  writable_book_content: {
+    put: (s, v, k) => { s.book = Book.of(list(k, isMap(v) ? v.pages ?? [] : v).slice(0, MAX_PAGES).map((p) => cleanPage(isMap(p) ? p.raw : p))); },
+    get: (s) => (s.book && !s.book.signed ? { pages: pagesOf(s).map((p) => plain(p)) } : undefined),
+  },
+  written_book_content: {
+    put: (s, v, k) => {
+      if (!isMap(v)) throw wrong(k, v);
+      const fill = { selector: (t: string) => t, score: () => '' }, raw = (o: Value | undefined): Value => (isMap(o) && o.raw !== undefined ? o.raw : o ?? '');
+      const pages = list(k, v.pages ?? []).slice(0, MAX_PAGES).map((p) => { const r = richOf(raw(p), fill); return r.every((o) => Object.keys(o).length === 1) ? plain(r) : r; });
+      s.book = Book.of(pages, { title: cleanTitle(raw(v.title)), author: cleanTitle(v.author), copy: whole(k, v.generation ?? 0, 0, 3) });
+    },
+    get: (s) => s.book?.signed && { title: s.book.signed.title, author: s.book.signed.author, generation: s.book.signed.copy, pages: pagesOf(s).map((p) => plain(p)) },
+  },
+  bundle_contents: { put: (s, v, k) => { s.bundle = list(k, v).map((o) => { const t = stackOf(o); if (!t) throw wrong(k, v); return t; }); }, get: (s) => s.bundle?.map(stackNbt) },
+  debug_stick_state: {
+    put: (s, v, k) => { if (!isMap(v)) throw wrong(k, v); s.stick = Object.fromEntries(Object.entries(v).map(([b, p]) => [bare(b), String(p)])); },
+    get: (s) => s.stick && Object.fromEntries(Object.entries(s.stick).map(([b, p]) => [`minecraft:${b}`, p])),
   },
   'painting/variant': { put: (s, v, k) => { const p = bare(String(v)); if (!isPainting(p)) throw wrong(k, v); s.art = p; }, get: (s) => s.art && `minecraft:${s.art}` },
 };

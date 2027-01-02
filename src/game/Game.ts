@@ -108,6 +108,8 @@ export interface GameHooks {
   onSleep(sleeping: boolean): void;
   /** The server hands over the pen for a sign. */
   onEditSign(at: { x: number; y: number; z: number; block: string; lines: string[] }): void;
+  /** A book to read or to write in; a page turned on a lectern, or nothing there any more. */
+  onBook?(m: Extract<ServerMessage, { t: 'openBook' | 'editBook' | 'bookPage' | 'closeBook' }>): void;
   /** A command block to look into. */
   onCommandBlock?(c: Extract<ServerMessage, { t: 'commandBlock' }>): void;
   /** Another slot of the hotbar is in hand. */
@@ -761,6 +763,7 @@ export class Game {
       case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
       case 'gamerule': this.told[msg.name] = msg.value; break;
       case 'editSign': this.hooks.onEditSign(msg); break;
+      case 'openBook': case 'editBook': case 'bookPage': case 'closeBook': this.hooks.onBook?.(msg); break;
       case 'commandBlock': this.hooks.onCommandBlock?.(msg); break;
       case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {

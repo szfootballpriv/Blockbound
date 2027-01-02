@@ -1,7 +1,7 @@
 import type { Reader } from './reader';
 
 /** Text with colours, piece by piece. */
-export interface Run { s: string; c?: string; b?: 1; i?: 1; u?: 1; x?: 1; /** Garbled. */ k?: 1; /** Clicking it writes this into the chat, or runs it. */ fill?: string; run?: string; /** Shown when pointed at. */ tip?: string }
+export interface Run { s: string; c?: string; b?: 1; i?: 1; u?: 1; x?: 1; /** Garbled. */ k?: 1; /** Clicking it writes this into the chat, or runs it. */ fill?: string; run?: string; /** Shown when pointed at. */ tip?: string; /** Clicking it in a book opens this page (1 is the first). */ page?: number }
 export type Rich = Run[];
 
 /** The sixteen colours of text. */
@@ -92,7 +92,7 @@ function styleOf(v: { [k: string]: Value }, from: Partial<Run>): Partial<Run> {
   if (v.color !== undefined) { const c = String(v.color); if (c === 'reset') delete out.c; else if (TEXT_COLOURS[c]) out.c = TEXT_COLOURS[c]; else if (/^#[0-9a-fA-F]{6}$/.test(c)) out.c = c; else throw new Error(`Invalid color name: ${c}`); }
   for (const [k, to] of [['bold', 'b'], ['italic', 'i'], ['underlined', 'u'], ['strikethrough', 'x'], ['obfuscated', 'k']] as const) if (v[k] !== undefined) { if (v[k]) out[to] = 1; else delete out[to]; }
   const click = v.click_event ?? v.clickEvent, hover = v.hover_event ?? v.hoverEvent;
-  if (isMap(click)) { const s = String(click.command ?? click.value ?? ''); if (click.action === 'suggest_command') out.fill = s; else if (click.action === 'run_command') out.run = s.startsWith('/') ? s : `/${s}`; }
+  if (isMap(click)) { const s = String(click.command ?? click.value ?? ''); if (click.action === 'suggest_command') out.fill = s; else if (click.action === 'run_command') out.run = s.startsWith('/') ? s : `/${s}`; else if (click.action === 'change_page') { const n = Math.floor(Number(click.page ?? click.value)); if (n >= 1) out.page = n; } }
   if (isMap(hover) && hover.action === 'show_text') out.tip = plain(richOf((hover.value ?? hover.contents ?? '') as Value, { selector: (s) => s, score: () => '' }));
   return out;
 }
@@ -104,7 +104,7 @@ export function cleanRich(v: unknown, most = 4000): Rich {
     if (!r || typeof r.s !== 'string' || n >= most) continue;
     const s = r.s.slice(0, most - n);
     n += s.length;
-    out.push({ s, ...(typeof r.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.c) ? { c: r.c } : {}), ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}), ...(r.u ? { u: 1 } : {}), ...(r.x ? { x: 1 } : {}), ...(r.k ? { k: 1 } : {}), ...(typeof r.fill === 'string' ? { fill: r.fill } : {}), ...(typeof r.run === 'string' ? { run: r.run } : {}), ...(typeof r.tip === 'string' ? { tip: r.tip } : {}) });
+    out.push({ s, ...(typeof r.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.c) ? { c: r.c } : {}), ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}), ...(r.u ? { u: 1 } : {}), ...(r.x ? { x: 1 } : {}), ...(r.k ? { k: 1 } : {}), ...(Number.isInteger(r.page) ? { page: r.page } : {}), ...(typeof r.fill === 'string' ? { fill: r.fill } : {}), ...(typeof r.run === 'string' ? { run: r.run } : {}), ...(typeof r.tip === 'string' ? { tip: r.tip } : {}) });
   }
   return out;
 }

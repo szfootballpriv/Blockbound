@@ -412,7 +412,7 @@ export class InteractionController {
     }
     const use = held ? getItem(held)?.use : null;
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
-    if (use === 'equip') return useItem(false);
+    if (use === 'equip' || use === 'write' || use === 'read') return useItem(false);
     // Dangled before a strider that is ridden, it hurries it on (the server knows whether one is).
     if (use === 'lure' && this.ctx.riding?.()) return useItem(false);
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.

@@ -1,3 +1,4 @@
+import { leafReading } from '../../inventory/books';
 import { STEP, frameSignal, isFrame } from '../../mobs/props';
 import { heartSignal } from '../newcomers';
 import * as B from '../../world/blocks';
@@ -124,6 +125,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   if (st?.kind === 'full_cauldron') return st.level;
   const k = be.keptAt(x, y, z)?.data;
   if (k?.kind === 'books') return k.last + 1;
+  if (k?.kind === 'lectern') return leafReading(k);
   if (k?.kind === 'crafter') return crafterFull(k);
   if (k?.kind === 'sculk') return k.heard;
   if (k?.kind === 'pot') { openPot(k); return fullness([k.item]); }

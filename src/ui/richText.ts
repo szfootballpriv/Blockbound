@@ -10,6 +10,6 @@ function style(r: Run): string {
 }
 /** Text with colours as HTML. What can be clicked says so in `data-fill` and `data-run`. */
 export const richHtml = (t: Rich): string => t.map((r) => {
-  const s = style(r), more = `${s ? ` style="${s}"` : ''}${r.tip ? ` title="${esc(r.tip)}"` : ''}${r.fill !== undefined ? ` data-fill="${esc(r.fill)}"` : ''}${r.run !== undefined ? ` data-run="${esc(r.run)}"` : ''}${r.k ? ' class="garbled"' : ''}`, text = esc(r.s).replace(/\n/g, '<br>');
+  const s = style(r), more = `${s ? ` style="${s}"` : ''}${r.tip ? ` title="${esc(r.tip)}"` : ''}${r.fill !== undefined ? ` data-fill="${esc(r.fill)}"` : ''}${r.run !== undefined ? ` data-run="${esc(r.run)}"` : ''}${r.page !== undefined ? ` data-page="${r.page | 0}"` : ''}${r.k ? ' class="garbled"' : ''}`, text = esc(r.s).replace(/\n/g, '<br>');
   return more ? `<span${more}>${text}</span>` : text;
 }).join('');

@@ -372,7 +372,7 @@ export class BlockEntityManager {
     this.kept.delete(key(k.x, k.y, k.z));
     const d = k.data;
     if (d.kind === 'pot') openPot(d);
-    for (const s of d.kind === 'shelf' || d.kind === 'campfire' || d.kind === 'books' || d.kind === 'crafter' ? d.items : d.kind === 'jukebox' ? [d.disc] : d.kind === 'pot' ? [d.item] : []) if (s) this.spill(k.x, k.y, k.z, s);
+    for (const s of d.kind === 'shelf' || d.kind === 'campfire' || d.kind === 'books' || d.kind === 'crafter' ? d.items : d.kind === 'jukebox' ? [d.disc] : d.kind === 'lectern' ? [d.book] : d.kind === 'pot' ? [d.item] : []) if (s) this.spill(k.x, k.y, k.z, s);
   }
 
   /** The hive or nest at (x, y, z), or null. */

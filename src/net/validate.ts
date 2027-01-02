@@ -2,6 +2,8 @@ import { DIFFICULTIES, SLOT_OUTSIDE, type ClientMessage } from '../game/protocol
 import { WAYPOINT_COLOURS } from '../game/waypoints';
 import { getItem } from '../inventory/items';
 import { MAX_Y, MIN_Y } from '../world/constants';
+import { MAX_PAGES, PAGE_LETTERS } from '../inventory/books';
+import { OFFHAND_SLOT } from '../inventory/Inventory';
 
 /**
  * What came in over the network, as a message of the game: only the fields
@@ -21,6 +23,8 @@ const turn = num(-1e5, 1e5), along = num(-FAR, FAR), up = num(-4096, 4096);
 const cell = { x: int(-FAR, FAR), y: int(MIN_Y, MAX_Y - 1), z: int(-FAR, FAR) };
 const entity = { id: int(0, Number.MAX_SAFE_INTEGER) };
 const unit = num(-1, 1);
+/** Where a book is that one writes in: the hotbar, or the other hand. */
+const bookSlot: Check = (v) => int(0, 8)(v) || v === OFFHAND_SLOT;
 
 const plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** A stack in creative: known, and small. What it says of itself is cleaned when it is put down (Inventory.sanitize). */
@@ -36,6 +40,9 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   startBreak: cell, abortBreak: {}, breakBlock: cell,
   placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), across: maybe(num(0, 1)), hand },
   setCommand: { cart: maybe(int(0, 2 ** 40)), ...cell, command: (v) => typeof v === 'string' && v.length <= 32500, track: bool, mode: maybe((v) => v === 'impulse' || v === 'repeating' || v === 'chain'), conditional: maybe(bool), auto: maybe(bool), wait: maybe(int(0, 72000)) },
+  bookPages: { slot: bookSlot, at: int(0, MAX_PAGES - 1), total: int(0, MAX_PAGES), pages: (v) => Array.isArray(v) && v.length <= 16 && v.every((l) => typeof l === 'string' && l.length <= 2 * PAGE_LETTERS) },
+  signBook: { slot: bookSlot, title: (v) => typeof v === 'string' && v.length <= 200 },
+  lectern: { do: (v) => v === 'page' || v === 'take' || v === 'close', page: maybe(int(0, MAX_PAGES - 1)) },
   signText: { ...cell, lines: (v) => Array.isArray(v) && v.length === 4 && v.every((l) => typeof l === 'string' && l.length <= 200) },
   setWaypoint: { id: maybe(int(-(2 ** 40), 2 ** 40)), name: (v) => typeof v === 'string' && v.length <= 200, x: along, y: up, z: along, dimension: (v) => typeof v === 'string' && v.length <= 80, colour: int(0, WAYPOINT_COLOURS.length - 1), shared: maybe(bool) },
   waypoint: { do: (v) => v === 'remove' || v === 'show' || v === 'hide' || v === 'go', id: int(-(2 ** 40), 2 ** 40) },

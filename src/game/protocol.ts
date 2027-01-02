@@ -7,6 +7,7 @@ import type { Outfit } from '../net/wire';
 import type { Mannequin } from '../mobs/mannequin';
 import type { Rich } from '../commands/rich';
 import type { Waypoint } from './waypoints';
+import type { Page, Signed } from '../inventory/books';
 import type { MapView } from './maps';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
@@ -423,6 +424,11 @@ export type ClientMessage =
   | { t: 'placeBlock'; x: number; y: number; z: number; face: number; /** How far up the block it was clicked, 0 to 1: which half a slab or a flight of stairs goes in. */ height?: number; /** How far from the left of that face, seen from the front: which place on a shelf. */ across?: number; hand?: Hand }
   /** What was written on the sign the server asked for. */
   | { t: 'signText'; x: number; y: number; z: number; lines: string[] }
+  /** Pages written in the book in that slot, from the `at`th on, and how many it has now. */
+  | { t: 'bookPages'; slot: number; at: number; pages: string[]; total: number }
+  | { t: 'signBook'; slot: number; title: string }
+  /** At a lectern: turn to a page for everybody who reads there, take the book, or read no more. */
+  | { t: 'lectern'; do: 'page' | 'take' | 'close'; page?: number }
   /** What the command block at a place (or in the cart with this id) is to do from now on. */
   | { t: 'setCommand'; cart?: number; x: number; y: number; z: number; command: string; track: boolean; mode?: CommandMode; conditional?: boolean; auto?: boolean; wait?: number }
   /** Keep a place, or change one that is kept (`id`). */
@@ -563,6 +569,13 @@ export type ServerMessage =
   | { t: 'blockData'; x: number; y: number; z: number; data: BlockData; played?: number }
   /** Write on this sign: what is on that side of it now, and which block it is. */
   | { t: 'editSign'; x: number; y: number; z: number; front: boolean; lines: string[]; block: string }
+  /** Something to read: a signed book in the hand, or whatever lies on a lectern (`at`; `take`: they may take it). */
+  | { t: 'openBook'; pages: readonly Page[]; signed?: Signed; at?: { x: number; y: number; z: number }; page?: number; take?: boolean }
+  /** The book in this slot, to be written in. */
+  | { t: 'editBook'; slot: number; pages: string[] }
+  /** Somebody turned a page on the lectern they read at; or there is nothing to read there any more. */
+  | { t: 'bookPage'; page: number }
+  | { t: 'closeBook' }
   /** What a command block, or a cart with one, is told to do: to be looked at and changed. */
   | { t: 'commandBlock'; cart?: number; x: number; y: number; z: number; command: string; track: boolean; out?: Rich; name?: string; mode?: CommandMode; conditional?: boolean; auto?: boolean; wait?: number }
   | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }

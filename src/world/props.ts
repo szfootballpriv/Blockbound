@@ -107,6 +107,7 @@ function lookOf(id: number): BlockLook {
     case 'rod': return { name: item, props: str({ facing: st.facing, powered: st.powered }) };
     case 'crafter': return { name: 'crafter', props: str({ crafting: st.crafting, orientation: st.front, triggered: st.triggered }) };
     case 'jigsaw': return { name: 'jigsaw', props: { orientation: st.front } };
+    case 'lectern': return { name: item, props: str({ facing: st.facing, has_book: st.book, powered: st.powered }) };
     case 'books': return { name: item, props: str({ facing: st.facing, ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`slot_${i}_occupied`, !!(st.books >> i & 1)])) }) };
     case 'cocoa': return { name: 'cocoa', props: str({ age: st.age, facing: st.facing }) };
     case 'sculk_vein': return { name: 'sculk_vein', props: str({ ...Object.fromEntries(['down', 'east', 'north', 'south', 'up', 'west'].map((d) => [d, d === st.side])) }) };

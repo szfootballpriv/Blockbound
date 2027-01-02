@@ -2,7 +2,7 @@ import { sectionBottom } from '../world/constants';
 import * as THREE from 'three';
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { ENCHANTING_TABLE } from '../world/blocks';
+import { BLOCK_COUNT, ENCHANTING_TABLE, ST_STATE, stOf } from '../world/blocks';
 import type { ChunkUniforms } from './materials';
 import type { LightProbe } from './ItemEntities';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from './mobs/MobRenderer';
@@ -82,7 +82,17 @@ export class PageTurner {
   }
 }
 
+/** What has a book over it or on it: an enchanting table, a lectern that was given one. */
+const SHOWS = new Uint8Array(BLOCK_COUNT);
+SHOWS[ENCHANTING_TABLE] = 1;
+for (let id = 0; id < BLOCK_COUNT; id++) { const st = ST_STATE[id]; if (st?.kind === 'lectern' && st.book) SHOWS[id] = 2; }
+const SHOWN = [...SHOWS.keys()].filter((id) => SHOWS[id]);
+/** How far about it is turned on a lectern that faces this way (vanilla LecternRenderer: minus the turn of the side to its right). */
+const LAID = { south: -Math.PI / 2, west: -Math.PI, north: -Math.PI * 1.5, east: 0 } as const;
+
 interface Book {
+  /** It lies open on a lectern, turned like this; missing: it hovers. */
+  laid?: number;
   x: number; y: number; z: number;
   pages: PageTurner;
   rot: number; rotO: number; rotTo: number;
@@ -95,7 +105,7 @@ interface Book {
 const TURN = Math.PI * 2;
 const wrap = (r: number): number => r - TURN * Math.floor((r + Math.PI) / TURN);
 
-/** The books that hover over enchanting tables (vanilla EnchantTableRenderer): they open and turn to whoever comes near. */
+/** The books that hover over enchanting tables (vanilla EnchantTableRenderer): they open and turn to whoever comes near. And those that lie on lecterns (vanilla LecternRenderer). */
 export class EnchantBooks {
   readonly group = new THREE.Group();
   private books = new Map<string, Book>();
@@ -110,22 +120,23 @@ export class EnchantBooks {
     for (const f of this.deaf) f();
     for (const [k, b] of this.books) this.drop(k, b);
     const scan = (c: Chunk) => c.sections.forEach((s, si) => {
-      if (!s || !s.includes(ENCHANTING_TABLE)) return;
-      for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) if (c.get(x, sectionBottom(si) + y, z) === ENCHANTING_TABLE) this.add(c.cx * 16 + x, sectionBottom(si) + y, c.cz * 16 + z);
+      if (!s || !SHOWN.some((id) => s.includes(id))) return;
+      for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) { const id = c.get(x, sectionBottom(si) + y, z); if (SHOWS[id]) this.add(c.cx * 16 + x, sectionBottom(si) + y, c.cz * 16 + z, id); }
     });
     this.deaf = [world.onChunkAdded(scan), world.onChunkRemoved((c) => { for (const [k, b] of this.books) if (b.x >> 4 === c.cx && b.z >> 4 === c.cz) this.drop(k, b); }),
     world.onBlockChanged(({ x, y, z, prev, id }) => {
-      if (id === ENCHANTING_TABLE) this.add(x, y, z);
-      else if (prev === ENCHANTING_TABLE) { const k = `${x},${y},${z}`, b = this.books.get(k); if (b) this.drop(k, b); }
+      if (SHOWS[id] && SHOWS[prev] === SHOWS[id] && stOf(id, 'lectern')?.facing === stOf(prev, 'lectern')?.facing) return;
+      if (SHOWS[prev]) { const k = `${x},${y},${z}`, b = this.books.get(k); if (b) this.drop(k, b); }
+      if (SHOWS[id]) this.add(x, y, z, id);
     })];
     for (const c of world.allChunks()) scan(c);
   }
 
   get count(): number { return this.books.size; }
 
-  private add(x: number, y: number, z: number): void {
-    const k = `${x},${y},${z}`;
-    if (!this.books.has(k)) this.books.set(k, { x, y, z, pages: new PageTurner(), rot: 0, rotO: 0, rotTo: 0, time: (x * 31 + z * 17) % 200, light: [1, 0], mesh: null, bones: new Float32Array(MAX_BONES * 16) });
+  private add(x: number, y: number, z: number, id: number): void {
+    const k = `${x},${y},${z}`, desk = stOf(id, 'lectern');
+    if (!this.books.has(k)) this.books.set(k, { ...(desk ? { laid: LAID[desk.facing] } : {}), x, y, z, pages: new PageTurner(), rot: 0, rotO: 0, rotTo: 0, time: (x * 31 + z * 17) % 200, light: [1, 0], mesh: null, bones: new Float32Array(MAX_BONES * 16) });
   }
 
   private drop(k: string, b: Book): void {
@@ -138,6 +149,7 @@ export class EnchantBooks {
     for (const b of this.books.values()) {
       if (Math.abs(b.x - px) > SIGHT || Math.abs(b.z - pz) > SIGHT) continue;
       b.time++;
+      if (b.laid !== undefined) { if (b.time % 10 === 0) b.light = this.light(b.x + 0.5, b.y + 1, b.z + 0.5); continue; }
       b.rotO = b.rot;
       const who = near(b.x + 0.5, b.y + 0.5, b.z + 0.5);
       if (who) {
@@ -158,11 +170,18 @@ export class EnchantBooks {
       if (!seen) { if (b.mesh) b.mesh.visible = false; continue; }
       const mesh = b.mesh ??= this.mesh(b);
       mesh.visible = true;
-      b.pages.pose(this.pose!, b.time + a, a);
-      poseMatrices(this.pose!, b.bones);
       const m = mesh.matrix;
-      m.makeRotationFromEuler(_e.set(0, -(b.rotO + wrap(b.rot - b.rotO) * a), 80 * Math.PI / 180, 'YXZ'));
-      m.setPosition(b.x + 0.5, b.y + 0.85 + Math.sin((b.time + a) * 0.1) * 0.01, b.z + 0.5);
+      if (b.laid !== undefined) {
+        poseBook(this.pose!, 0, 0.1, 0.9, 1.2);
+        m.makeRotationFromEuler(_e.set(0, b.laid, 67.5 * Math.PI / 180, 'YXZ'));
+        // (An eighth of a block down along the slope.)
+        m.setPosition(b.x + 0.5 - 0.125 * m.elements[4], b.y + 1.0625 - 0.125 * m.elements[5], b.z + 0.5 - 0.125 * m.elements[6]);
+      } else {
+        b.pages.pose(this.pose!, b.time + a, a);
+        m.makeRotationFromEuler(_e.set(0, -(b.rotO + wrap(b.rot - b.rotO) * a), 80 * Math.PI / 180, 'YXZ'));
+        m.setPosition(b.x + 0.5, b.y + 0.85 + Math.sin((b.time + a) * 0.1) * 0.01, b.z + 0.5);
+      }
+      poseMatrices(this.pose!, b.bones);
       mesh.matrixWorldNeedsUpdate = true;
       ((mesh.material as THREE.ShaderMaterial).uniforms.uLight.value as THREE.Vector2).set(b.light[0], b.light[1]);
     }

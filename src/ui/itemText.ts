@@ -5,6 +5,7 @@ import { EFFECTS, clock, effectName } from '../mobs/effects';
 import { TRIM_MATERIALS, TRIM_PATTERNS, trimTemplate } from '../inventory/trims';
 import { BANNER_PATTERNS, bannerPattern } from '../inventory/bannerPatterns';
 import { discOf } from '../inventory/discs';
+import { COPIES } from '../inventory/books';
 import { MAP_KINDS } from '../game/maps';
 import { loadedTip, type ItemStack } from '../inventory/Inventory';
 import { FIREWORK_INK, type Burst, type FireworkStar } from '../inventory/endItems';
@@ -28,7 +29,7 @@ export function nameClass(s: ItemStack): string {
 /** Does it shimmer (vanilla ItemStack.hasFoil)? */
 export const glints = (s: ItemStack | null | undefined): boolean => !!s && (isEnchanted(s) || !!s.lodestone || !!getItem(s.item)?.glint);
 
-export const nameOf = (s: ItemStack): string => s.name ?? (s.lodestone ? 'Lodestone Compass' : undefined) ?? (s.map?.kind ? MAP_KINDS[s.map.kind].name : undefined) ?? getItem(s.item)?.displayName ?? s.item;
+export const nameOf = (s: ItemStack): string => s.name ?? (s.lodestone ? 'Lodestone Compass' : undefined) ?? (s.map?.kind ? MAP_KINDS[s.map.kind].name : undefined) ?? (s.book?.signed?.title || undefined) ?? getItem(s.item)?.displayName ?? s.item;
 
 const colourName = (c: string): string => c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 export const nameHtml = (s: ItemStack): string => `<span class="${nameClass(s)}">${esc(nameOf(s))}</span>`;
@@ -93,6 +94,8 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   const disc = discOf(s.item), sheet = BANNER_PATTERNS.find((b) => b.item === s.item);
   // vanilla PaintingVariant tooltip: what it is called, by whom, and how large; one that is not chosen yet says so.
   if (s.item === 'blockbound:painting') { const p = s.art && PAINTINGS[s.art]; lines.push(...(p ? [`<span class="painted">${esc(p[2])}</span>`, '<span class="lore">BLOCKBOUND</span>', `<span class="lore white">${p[0]}x${p[1]}</span>`] : ['<span class="lore">Random variant</span>'])); }
+  // vanilla WrittenBookContent.addToTooltip.
+  if (s.book?.signed) lines.push(...(s.book.signed.author ? [`<span class="lore">by ${esc(s.book.signed.author)}</span>`] : []), `<span class="lore">${COPIES[s.book.signed.copy]}</span>`);
   if (s.map) lines.push(`<span class="lore">${s.map.turn === 'grow' ? 'Bigger' : s.map.turn === 'lock' ? 'Locked' : `#${s.map.id}`}</span>`);
   if (s.contents) {
     // vanilla ItemContainerContents.addToTooltip: the first five things, and how many more.

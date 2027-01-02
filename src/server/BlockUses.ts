@@ -1,3 +1,4 @@
+import { Lecterns } from './lecterns';
 import { potionItem } from '../inventory/potions';
 import * as B from '../world/blocks';
 import { AIR, getBlock } from '../world/blocks';
@@ -33,9 +34,10 @@ export class BlockUses {
   readonly more: StructureUses;
   /** What cakes, bookshelves one can take from, crafters, beacons, cauldrons and lightning rods do. */
   readonly rest: RestUses;
+  readonly lecterns: Lecterns;
   readonly trials: Trials;
   readonly sculk: Sculk;
-  constructor(private s: GameServer) { this.more = new StructureUses(s); this.rest = new RestUses(s); this.trials = new Trials(s); this.sculk = new Sculk(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
+  constructor(private s: GameServer) { this.more = new StructureUses(s); this.rest = new RestUses(s); this.lecterns = new Lecterns(s); this.trials = new Trials(s); this.sculk = new Sculk(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand, height = 0.5): boolean | null {
@@ -44,6 +46,7 @@ export class BlockUses {
     if (id === B.DRAGON_EGG) { this.s.eggLeaps(x, y, z); return true; }
     const st = B.ST_STATE[id];
     if (st?.kind === 'cake' || st?.kind === 'candle_cake' || st?.kind === 'books') return this.rest.use(p, x, y, z, st, across ?? acrossOf(face, 0.5, 0.5), height);
+    if (st?.kind === 'lectern') { this.lecterns.use(p, x, y, z, st); return true; }
     if (st) return this.more.use(p, x, y, z, face);
     if (B.SIGN_STATE[id]) return this.sign(p, x, y, z, held);
     const kept = this.s.blockEntities.keptAt(x, y, z);
@@ -209,7 +212,7 @@ export class BlockUses {
 
   private near(p: ServerPlayer, x: number, y: number, z: number): boolean { return Math.hypot(p.x - x - 0.5, p.y + 1.5 - y - 0.5, p.z - z - 0.5) <= WRITING_RANGE; }
   /** Someone is gone or has other things to do. */
-  stop(player: string): void { for (const [k, w] of this.writing) if (w.player === player) this.writing.delete(k); }
+  stop(player: string): void { this.lecterns.leave(player); for (const [k, w] of this.writing) if (w.player === player) this.writing.delete(k); }
 
   // --- Campfires -----------------------------------------------------------------
 
@@ -254,6 +257,7 @@ export class BlockUses {
   tick(): void {
     this.more.tick();
     this.trials.settle();
+    this.lecterns.tick();
     if (this.s.tickCount % 20 === 7) { this.compasses(); this.more.oldPortals(); }
     for (const w of this.writing.values()) {
       const p = this.s.players.get(w.player);

@@ -1,3 +1,4 @@
+import { LEVELS } from '../commands/names';
 import type { SavedCrew } from '../buddies/Crew';
 import { USUAL_NAMES, tidyName } from '../buddies/names';
 import { exploredBy } from '../world/gen/structures/index';
@@ -66,7 +67,7 @@ import { Wardrobe } from '../skin/wardrobe';
 import { SkinMenus } from '../ui/SkinMenus';
 import { playerModel } from '../engine/player/playerModel';
 import { skinOfModel } from '../engine/player/skinModel';
-import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
+import type { Difficulty, GameMode, MenuSnapshot, ServerMessage } from './protocol';
 import { mortal } from './protocol';
 import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
@@ -75,6 +76,7 @@ import { LIMITS, type ArenaView } from '../net/wire';
 import { Sight } from '../engine/Sight';
 import { attackBarIcon } from '../ui/hudIcons';
 import { SignEditor } from '../ui/SignEditor';
+import { BookScreen } from '../ui/BookScreen';
 import { WaypointMarks, WaypointMenu } from '../ui/Waypoints';
 import { CommandEditor, type CommandCellView } from '../ui/CommandEditor';
 import { Chat } from '../ui/Chat';
@@ -123,6 +125,7 @@ export class App {
   readonly chat: Chat;
   readonly titles: Titles;
   readonly signEditor: SignEditor;
+  readonly bookScreen: BookScreen;
   readonly commandEditor: CommandEditor;
   private marks: WaypointMarks;
   private waypointMenu: WaypointMenu;
@@ -320,6 +323,16 @@ export class App {
       click: () => this.ui.click(),
     });
     this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
+    this.bookScreen = new BookScreen(uiRoot, {
+      write: (slot, at, pages, total) => this.game?.send({ t: 'bookPages', slot, at, pages, total }),
+      sign: (slot, title) => this.game?.send({ t: 'signBook', slot, title }),
+      lectern: (what, page) => this.game?.send({ t: 'lectern', do: what, ...(page === undefined ? {} : { page }) }),
+      // (What anybody may do is done; anything else is only written there, for its reader to see first what it is.)
+      run: (text) => { if (LEVELS[text.slice(1).split(' ', 1)[0]] === 0) this.game?.send({ t: 'command', text }); else this.openChat(undefined, text); },
+      turned: () => this.ui.play('item.book.page_turn', 0.6),
+      closed: () => this.backToPlay(),
+      me: () => this.game?.playerName ?? 'Player',
+    });
     this.commandEditor = new CommandEditor(uiRoot, { done: (m) => { if (m) this.game?.send(m); this.backToPlay(); }, advise: (id, text) => this.game?.send({ t: 'suggest', id, text }), near: () => !this.game?.link });
     this.titles = new Titles(uiRoot);
     this.chat = new Chat(uiRoot, this.online, {
@@ -898,6 +911,7 @@ export class App {
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
         onEditSign: (at) => this.onEditSign(at),
+        onBook: (m) => this.onBook(m),
         onCommandBlock: (c) => this.onCommandBlock(c),
         onTravel: (to) => this.onTravel(to),
         onBosses: (bars) => this.hud.setBosses(bars),
@@ -1112,7 +1126,7 @@ export class App {
     if (!g) return;
     if (!menu) {
       // Closed by the server (block broken, walked away).
-      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open && !this.commandEditor.open) { this.ui.closed(); this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open && !this.bookScreen.open && !this.commandEditor.open) { this.ui.closed(); this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
       return;
     }
     if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
@@ -1124,6 +1138,7 @@ export class App {
     if (!g) return;
     this.chat.close();
     this.signEditor.hide();
+    this.bookScreen.hide();
     this.commandEditor.hide();
     if (g.state === 'inventory') this.inventoryScreen.close();
     if (g.state === 'paused') this.menus.hide();
@@ -1178,6 +1193,17 @@ export class App {
     if (!g) return;
     g.send({ t: 'signText', x: at.x, y: at.y, z: at.z, lines });
     this.backToPlay();
+  }
+  private onBook(m: Extract<ServerMessage, { t: 'openBook' | 'editBook' | 'bookPage' | 'closeBook' }>): void {
+    const g = this.game, b = this.bookScreen;
+    if (!g) return;
+    if (m.t === 'bookPage') { if (b.desk) b.turnTo(m.page); return; }
+    if (m.t === 'closeBook') { if (b.desk) { b.hide(); this.backToPlay(); } return; }
+    if (g.state !== 'playing') { if (m.t === 'openBook' && m.at) g.send({ t: 'lectern', do: 'close' }); return; }
+    g.setState('inventory');
+    this.kbm.unlock();
+    this.touch.reset();
+    if (m.t === 'editBook') b.write(m.slot, m.pages); else b.read(m.pages, m.at && { page: m.page ?? 0, take: !!m.take });
   }
   /** Something to write on is put away. */
   private backToPlay(): void {
@@ -1263,6 +1289,7 @@ export class App {
     this.sleepScreen.hide();
     this.sleepScreen.setDarkness(0);
     this.signEditor.hide();
+    this.bookScreen.hide();
     this.commandEditor.hide();
     this.hud.setVisible(false);
     this.touch.setVisible(false);
@@ -1350,6 +1377,8 @@ export class App {
     } else if (this.signEditor.open) {
       if (this.input.consume('pause')) this.signEditor.finish();
       else if (g && Math.hypot(g.physics.x - this.signEditor.where!.x - 0.5, g.physics.z - this.signEditor.where!.z - 0.5) > 8) this.signEditor.finish();
+    } else if (this.bookScreen.open) {
+      if (this.input.consume('pause')) this.bookScreen.finish();
     } else if (this.commandEditor.open) {
       const at = this.commandEditor.where!;
       if (this.input.consume('pause') || Math.hypot(g.physics.x - at.x - 0.5, g.physics.z - at.z - 0.5) > 8) this.commandEditor.finish(false);
@@ -1369,7 +1398,7 @@ export class App {
       if (next || back) void this.mcc.ask({ do: 'next', back });
     }
     this.spectators.frame();
-    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.commandEditor.open;
+    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.bookScreen.open && !this.commandEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
     if (this.snap) this.screenshot();

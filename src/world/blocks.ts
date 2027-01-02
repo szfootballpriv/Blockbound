@@ -24,7 +24,8 @@ import { registerCopper } from './copperBlocks';
 import { MODEL_QUADS, PART_BOXES, SHORT_QUADS as SHORT, registerRedstone } from './redstoneBlocks';
 import { sharer } from './sharing';
 import { putShape } from './netherBlocks';
-import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
+import { COPPER_BEFORE, COPPER_NEXT, ST_STATE, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
+import { TURNS, quadsOf, type Part } from './models';
 import { registerEnd } from './endBlocks';
 import { registerCaves } from './caveBlocks';
 import { registerHeads } from './headBlocks';
@@ -1280,8 +1281,8 @@ for (let bits = 1; bits < 8; bits++) {
 }
 BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 
-/** Lecterns, where librarians work: a slanted top over a post, its low edge towards whoever put it down. */
-{
+/** Lecterns, where librarians work: a slanted top over a post, its low edge towards whoever put it down. Its item is drawn from these boxes. */
+const lecterns = (suffix: string): Record<string, number> => {
   const ids: Record<string, number> = {};
   for (const facing of FACINGS) {
     // Boxes as for one that faces south (its low edge in front), turned about the middle.
@@ -1290,14 +1291,16 @@ BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
       return { box: [a, y0, b, c, y1, d], tiles: ['lectern_wood', 'lectern_wood', top, 'lectern_wood', 'lectern_wood', 'lectern_wood'] };
     };
     ids[facing] = boxed({
-      name: named('lectern', facing, 'south'), displayName: 'Lectern', hardness: 2.5, tool: 'axe', facing, igniteOdds: 30, burnOdds: 20,
-      drops: 'blockbound:lectern', item: 'blockbound:lectern', creative: facing === 'south', textures: { all: 'lectern_wood', top: 'lectern_top' }, selectionBox: [0, 0, 0, 1, 1, 1], collisionBox: [0, 0, 0, 1, 14 / 16, 1],
+      name: suffix ? `blockbound:lectern_${facing}${suffix}` : named('lectern', facing, 'south'), displayName: 'Lectern', hardness: 2.5, tool: 'axe', facing, igniteOdds: 30, burnOdds: 20,
+      drops: 'blockbound:lectern', item: 'blockbound:lectern', creative: facing === 'south' && !suffix, textures: { all: 'lectern_wood', top: 'lectern_top' }, selectionBox: [0, 0, 0, 1, 1, 1], collisionBox: [0, 0, 0, 1, 14 / 16, 1],
     }, [
       turned(0, 0, 0, 16, 2, 16), turned(4, 2, 4, 12, 13, 12), turned(0, 12, 11, 16, 14, 16, 'lectern_top'), turned(0, 13, 6, 16, 16, 11, 'lectern_top'), turned(0, 15, 1, 16, 18, 6, 'lectern_top'),
     ]);
   }
   turning(ids);
-}
+  return ids;
+};
+const LECTERNS = lecterns('');
 export const LECTERN = blockIdByName('blockbound:lectern');
 
 // --- Stage 8: the Nether -------------------------------------------------------------
@@ -1441,6 +1444,19 @@ export const { CAKES, COPPER_TORCH, COPPER_WALL_TORCHES, LANTERN_HANGS, ENDER_CH
 for (const id of [LAVA_CAULDRON, ...SNOW_CAULDRONS]) IS_CAULDRON[id] = 1;
 export { ORIENTATIONS, STRUCTURE_MODES, TEST_MODES, POTTED_LATER, candleName, type Orientation } from './restBlocks';
 
+// Lecterns with a book on them, and the moment a page of it is turned. In the world all of them have a top that really slants (vanilla lectern.json, drawn for north).
+{
+  const wood = 'lectern_wood', top = { t: 'lectern_top', uv: [0, 3, 16, 16] as [number, number, number, number], turn: 2 };
+  const look: Part[] = [
+    { a: [0, 0, 0], b: [16, 2, 16], f: { n: wood, s: wood, e: wood, w: wood, u: wood, d: wood } },
+    { a: [4, 2, 4], b: [12, 15, 12], f: { n: wood, s: wood, e: wood, w: wood } },
+    { a: [0.0125, 12, 3], b: [15.9875, 16, 16], f: { n: wood, s: wood, e: wood, w: wood, d: wood, u: top }, rot: { at: [8, 8, 8], axis: 'x', by: -22.5 } },
+  ];
+  for (const [ids, book, powered] of [[LECTERNS, false, false], [lecterns('_book'), true, false], [lecterns('_book_on'), true, true]] as const) {
+    for (const facing of FACINGS) { putSt({ kind: 'lectern', facing, book, powered }, ids[facing]); MODEL_QUADS[ids[facing]] = quadsOf(look, TURNS[facing]); }
+  }
+}
+
 // What looks alike is kept once.
 {
   const alike = sharer();
@@ -1493,7 +1509,8 @@ for (const b of BLOCKS) {
   IS_SOLID[b.id] = b.solid && b.collisionBox ? 1 : 0;
   IS_OPAQUE[b.id] = b.opaque ? 1 : 0;
   IS_AO[b.id] = b.ao ? 1 : 0;
-  RENDER_TYPE[b.id] = RENDER_TYPES.indexOf(b.renderType);
+  // (Lecterns are drawn from their slanting parts; only their items from boxes.)
+  RENDER_TYPE[b.id] = RENDER_TYPES.indexOf(ST_STATE[b.id]?.kind === 'lectern' ? 'model' : b.renderType);
   LIGHT_OPACITY[b.id] = b.lightOpacity;
   LIGHT_EMISSION[b.id] = b.lightEmission;
   FLUID_KIND[b.id] = b.fluid ? (b.fluid.kind === 'water' ? 1 : 2) : 0;

@@ -50,6 +50,8 @@ export type RestState =
   | { kind: 'ender_chest'; facing: Horizontal }
   /** `books`: a bit for each of its six places, from the upper left. */
   | { kind: 'books'; facing: Horizontal; books: number }
+  /** `powered`: a page was just turned. */
+  | { kind: 'lectern'; facing: Horizontal; book: boolean; powered: boolean }
   | { kind: 'cocoa'; age: number; facing: Horizontal }
   /** `distance`: how far it is from one that stands on something; 7 falls. */
   | { kind: 'scaffolding'; distance: number; bottom: boolean }

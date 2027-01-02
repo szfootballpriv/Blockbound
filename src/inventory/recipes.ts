@@ -1,3 +1,4 @@
+import { copyResult } from './books';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { BOAT_WOODS, boatType } from '../mobs/crafts';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
@@ -596,7 +597,7 @@ export function mixDyes(has: number | undefined, dyes: readonly number[]): numbe
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
   const maps = mapResult(grid);
   if (maps) return maps;
-  const bang = fireworkResult(grid);
+  const bang = fireworkResult(grid) ?? copyResult(grid);
   if (bang) return bang;
   const dipped = dippedResult(grid) ?? dyedResult(grid);
   if (dipped) return dipped;

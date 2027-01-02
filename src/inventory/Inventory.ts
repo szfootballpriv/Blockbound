@@ -8,6 +8,7 @@ import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
 import type { SavedMob } from '../server/mobs/Mob';
 import { bundleClick, cleanBundle, pointAt } from './bundles';
 import { cleanRocket, cleanStar, type FireworkStar, type Rocket } from './endItems';
+import { cleanBook, type Book } from './books';
 
 export interface ItemStack {
   item: string;
@@ -53,6 +54,8 @@ export interface ItemStack {
   art?: PaintingId;
   /** Which state a debug stick turns, by block. Never changed in place. */
   stick?: Record<string, string>;
+  /** What a book says; missing = nothing yet. Never changed in place. */
+  book?: Book;
 }
 /** Places that were saved: what cannot be read is empty. */
 export const loadStacks = (n: number, v: unknown): (ItemStack | null)[] => Array.from({ length: n }, (_, i) => { const s = (Array.isArray(v) ? v[i] : null) as ItemStack | null; return s && getItem(s.item) && s.count > 0 ? sanitize(s) : null; });
@@ -79,7 +82,7 @@ export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.repl
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
   return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded
-    && (a.prior ?? 0) === (b.prior ?? 0) && a.dye === b.dye && sameEnchants(a.ench, b.ench) && a.hive === b.hive && a.art === b.art && sameParts(a, b);
+    && (a.prior ?? 0) === (b.prior ?? 0) && a.dye === b.dye && sameEnchants(a.ench, b.ench) && a.hive === b.hive && a.art === b.art && a.book?.id === b.book?.id && sameParts(a, b);
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
@@ -95,6 +98,7 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.dye !== undefined) c.dye = s.dye;
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
+  if (s.book) c.book = s.book;
   if (s.contents) c.contents = s.contents;
   if (s.bundle) c.bundle = s.bundle;
   if (s.chosen !== undefined) c.chosen = s.chosen;
@@ -160,9 +164,10 @@ export function sanitize(s: ItemStack): ItemStack {
   const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
   const bundle = def.use === 'pouch' ? cleanBundle(s.bundle, sanitize) : undefined;
   const flies = s.item === 'blockbound:firework_rocket' || /rocket/i.test(loaded ?? '') ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
+  const book = s.book || s.item === 'blockbound:written_book' ? cleanBook(s.item, s.book) : undefined;
   const stick = def.use === 'debug' && s.stick && typeof s.stick === 'object' ? Object.fromEntries(Object.entries(s.stick).filter(([k, v]) => /^\w{1,60}$/.test(k) && typeof v === 'string' && /^\w{1,40}$/.test(v)).slice(0, 2000)) : undefined;
   const dye = dyeable(s.item) && Number.isInteger(s.dye) && s.dye! >= 0 && s.dye! <= 0xffffff ? s.dye : undefined;
-  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(stick && Object.keys(stick).length ? { stick } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(bundle ? { bundle } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  return { item: s.item, count, ...(s.item === 'blockbound:painting' && isPainting(s.art) ? { art: s.art } : {}), ...(stick && Object.keys(stick).length ? { stick } : {}), ...(book ? { book } : {}), ...(dye !== undefined ? { dye } : {}), ...(contents?.some((c) => c) ? { contents } : {}), ...(bundle ? { bundle } : {}), ...(def.block && typeof s.entity?.type === 'string' && JSON.stringify(s.entity).length < 30_000 ? { entity: s.entity } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

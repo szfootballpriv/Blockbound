@@ -59,6 +59,7 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
     // (Fire lights its candle.)
     case 'candle_cake': return st.lit || (held !== 'blockbound:flint_and_steel' && held !== 'blockbound:fire_charge');
     case 'books': return st.facing === SIDE[face];
+    case 'lectern': return true;
     case 'statue': return held?.endsWith('_axe') ? st.age === 0 && !st.waxed : held !== 'blockbound:honeycomb';
   }
   return false;

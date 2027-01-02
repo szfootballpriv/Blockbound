@@ -33,6 +33,8 @@ export type BlockData =
   | { kind: 'crafter'; items: (ItemStack | null)[]; off: number; busy: number }
   /** A beacon: how many steps of its pyramid count (0: it is dark), and the powers it was given ('' for none). */
   | { kind: 'beacon'; levels: number; primary: string; secondary: string }
+  /** A lectern (kept from clients: the block shows whether there is a book on it): the book, and the page it is open at. */
+  | { kind: 'lectern'; book: ItemStack | null; page: number }
   /** A lightning rod: nothing, but lightning finds them by it (kept from clients). */
   | { kind: 'rod' };
 /** A block's data as clients may have it: without what only the server knows. */
@@ -40,14 +42,17 @@ export function dataToShow(d: BlockData): BlockData {
   if (d.kind === 'trial') return { kind: 'trial', mob: d.mob, players: [], spawned: 0, next: 0, until: 0, table: '' };
   if (d.kind === 'vault') return { kind: 'vault', show: d.show, given: [], out: [], until: 0 };
   if (d.kind === 'beacon') return { kind: 'beacon', levels: d.levels, primary: '', secondary: '' };
-  return structuredClone(d);
+  const out = structuredClone(d);
+  // (What a book says never changes, and only the book itself knows how little of it clients are told.)
+  if (out.kind === 'shelf' && d.kind === 'shelf') out.items.forEach((s, i) => { if (s?.book) s.book = d.items[i]!.book; });
+  return out;
 }
 /** What only the server may know. */
-export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true, sculk: true, books: true, crafter: true, rod: true };
+export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true, sculk: true, books: true, crafter: true, rod: true, lectern: true };
 export type DataKind = BlockData['kind'];
 
 const KEEPS: Partial<Record<string, DataKind>> = {
-  statue: 'statue', sensor: 'sculk', calibrated: 'sculk', shrieker: 'sculk', catalyst: 'sculk', trial_spawner: 'trial', vault: 'vault', decorated_pot: 'pot', suspicious: 'buried', books: 'books', crafter: 'crafter', rod: 'rod',
+  statue: 'statue', sensor: 'sculk', calibrated: 'sculk', shrieker: 'sculk', catalyst: 'sculk', trial_spawner: 'trial', vault: 'vault', decorated_pot: 'pot', suspicious: 'buried', books: 'books', crafter: 'crafter', rod: 'rod', lectern: 'lectern',
 };
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
@@ -71,6 +76,7 @@ export function freshData(kind: DataKind): BlockData {
     case 'books': return { kind, items: new Array<null>(6).fill(null), last: -1 };
     case 'crafter': return { kind, items: new Array<null>(9).fill(null), off: 0, busy: 0 };
     case 'rod': return { kind };
+    case 'lectern': return { kind, book: null, page: 0 };
     case 'beacon': return { kind, levels: 0, primary: '', secondary: '' };
   }
 }
@@ -108,6 +114,7 @@ export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => Item
     case 'sculk': return { kind, until: whole(d.until), heard: Math.min(15, whole(d.heard)), level: Math.min(4, whole(d.level)) };
     case 'vault': return { kind, show: null, given: ids(d.given), out: (Array.isArray(d.out) ? d.out.slice(0, 32).map(stack) : []).filter((s): s is ItemStack => !!s), until: whole(d.until) };
     case 'rod': return { kind };
+    case 'lectern': return { kind, book: stack(d.book), page: Math.min(99, whole(d.page)) };
     case 'books': return { kind, items: items(6), last: Number.isInteger(d.last) && (d.last as number) >= 0 && (d.last as number) < 6 ? d.last as number : -1 };
     case 'crafter': return { kind, items: items(9), off: whole(d.off) & 511, busy: Math.min(6, whole(d.busy)) };
     case 'beacon': return { kind, levels: Math.min(4, whole(d.levels)), ...beaconPowers(Math.min(4, whole(d.levels)), d.primary, d.secondary) };

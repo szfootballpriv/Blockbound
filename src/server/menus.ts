@@ -1,3 +1,4 @@
+import { staysInGrid } from '../inventory/books';
 import { enchantLevel } from '../inventory/enchantments';
 import { bundleClick, pointAt } from '../inventory/bundles';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, fitsInBox, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
@@ -391,7 +392,7 @@ export class CraftingMenu extends Menu {
   protected onTakeResult(_i: number, taken: ItemStack): void {
     for (let k = 1; k < this.slots.length; k++) {
       const s = this.slots[k];
-      if (!s) continue;
+      if (!s || staysInGrid(taken, s)) continue;
       s.count--;
       if (s.count <= 0) this.slots[k] = null;
       // A container ingredient leaves its container (vanilla craftRemainder): in the slot if it emptied, else in the inventory.

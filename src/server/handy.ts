@@ -1,6 +1,8 @@
 import { HORNS } from '../inventory/handItems';
 import { blockLook, blocksCalled, propertiesOf } from '../world/props';
-import type { ItemStack } from '../inventory/Inventory';
+import { OFFHAND_SLOT, type ItemStack } from '../inventory/Inventory';
+import { MAX_PAGES, WRITABLE, cleanTitle, pagesOf, rewrite, sign } from '../inventory/books';
+import { plain } from '../commands/rich';
 import { getItem } from '../inventory/items';
 import { takeOut } from '../inventory/bundles';
 import type { SoundName } from '../audio/names';
@@ -79,3 +81,32 @@ export function goOn(s: GameServer, p: ServerPlayer, b: ItemStack, ticks: number
   return ticks < POUR;
 }
 export function leftOff(s: GameServer, p: ServerPlayer, item: string): void { if (getItem(item)?.use === 'scope') near(s, p, 'item.spyglass.stop_using'); }
+
+// --- Books ------------------------------------------------------------------------------------------------
+
+/** A signed book is read, one to write in is written in (vanilla WrittenBookItem, WritableBookItem). */
+export function openBook(p: ServerPlayer, st: ItemStack, slot: number): boolean {
+  const pages = pagesOf(st);
+  if (st.item === WRITABLE) p.send({ t: 'editBook', slot, pages: pages.map(plain) });
+  else p.send({ t: 'openBook', pages, signed: st.book?.signed });
+  return true;
+}
+/** The book somebody writes in: in their hotbar or their other hand (vanilla ServerGamePacketListenerImpl.handleEditBook). */
+function penned(s: GameServer, p: ServerPlayer, slot: number): ItemStack | null {
+  const st = (slot >= 0 && slot < 9) || slot === OFFHAND_SLOT ? p.inventory.at(slot) : null;
+  if (st?.item === WRITABLE && !p.stats.dead) return st;
+  s.reject(p, 'bookPages', 'no book to write in');
+  return null;
+}
+export function writePages(s: GameServer, p: ServerPlayer, slot: number, at: number, pages: readonly string[], total: number): void {
+  const st = penned(s, p, slot);
+  if (!st || at < 0 || total < 0 || total > MAX_PAGES) return;
+  p.inventory.put(slot, rewrite(st, at, pages, total));
+  s.markInv(p);
+}
+export function signBook(s: GameServer, p: ServerPlayer, slot: number, title: string): void {
+  const st = penned(s, p, slot), name = cleanTitle(title);
+  if (!st || !name) return;
+  p.inventory.put(slot, sign(st, name, p.name));
+  s.markInv(p);
+}
