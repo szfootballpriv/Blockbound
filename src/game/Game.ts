@@ -437,6 +437,7 @@ export class Game {
     };
     this.ambient = new AmbientFx(this.world, this.particles);
     this.fireworks = new Fireworks(this.particles, (what, x, y, z, volume) => this.ear.play(`entity.firework_rocket.${what}${Math.hypot(x - this.physics.x, y - this.physics.y, z - this.physics.z) > 16 ? '_far' as const : ''}` as const, { x, y, z, volume, pitch: 0.95 + Math.random() * 0.1 }));
+    this.ambient.seeks = () => (this.mode === 'creative' ? this.inventory.slots[this.inventory.selected]?.item ?? null : null);
     this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
     this.ambient.sound = (kind, x, y, z) => this.ear.ambientBlock(kind, x, y, z);
     this.hand = new HeldItem(renderer.uniforms);

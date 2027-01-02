@@ -251,7 +251,16 @@ function works(make: Make): void {
 /** For builders of maps: marks that say what each is, on plain plates. */
 function builders(make: Make): void {
   const r = new Random(0xb11d);
-  make('light_item', (t) => art(t, r, ['', '.......yy.......', '..y....yy....y..', '...y........y...', '.....wwwwww.....', '....wWWWWWWw....', '....wWWWWWWw....', '.yy.wWWWWWWw.yy.', '....wWWWWWWw....', '....wwWWWWww....', '.....wwwwww.....', '...y..gggg..y...', '..y...gddg...y..', '......gggg......', '.......dd.......'], { y: [255, 214, 92], w: [255, 226, 130], W: [255, 250, 214], g: [150, 152, 158], d: [98, 100, 108] }));
+  const BULB = ['', '.......yy.......', '..y....yy....y..', '...y........y...', '.....wwwwww.....', '....wWWWWWWw....', '....wWWWWWWw....', '.yy.wWWWWWWw.yy.', '....wWWWWWWw....', '....wwWWWWww....', '.....wwwwww.....', '...y..gggg..y...', '..y...gddg...y..', '......gggg......', '.......dd.......'];
+  make('light_item', (t) => art(t, r, BULB, { y: [255, 214, 92], w: [255, 226, 130], W: [255, 250, 214], g: [150, 152, 158], d: [98, 100, 108] }));
+  // (As it is seen in the world: as bright as it shines, and how bright in figures.)
+  const GLYPHS = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
+  for (let level = 0; level < 16; level++) make(`light_${level}`, (t) => {
+    const k = 0.25 + 0.75 * level / 15;
+    art(t, r, BULB, { y: level > 7 ? [255, 214, 92] : [90, 82, 60], w: scale([255, 226, 130], k), W: scale([255, 250, 214], k), g: [150, 152, 158], d: [98, 100, 108] });
+    const text = String(level), x0 = 8 - Math.ceil((text.length * 4 - 1) / 2);
+    [...text].forEach((c, n) => { const rows = GLYPHS[+c]; for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (rows[y] >> (2 - x) & 1) t.set(x0 + n * 4 + x, 4 + y, level > 9 ? [70, 46, 10] : [255, 255, 255]); });
+  });
   make('barrier_item', (t) => { clear(t); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const d = Math.hypot(x - 7.5, y - 7.5), on = d < 7.4 && d > 4.9 || d <= 4.9 && Math.abs(x - y) < 1.6; if (on) t.set(x, y, d > 6.7 || Math.abs(x - y) === 1 && d <= 4.9 ? [154, 18, 18] : [224, 38, 34]); } });
   make('structure_void_item', (t) => { clear(t); for (let y = 2; y < 14; y++) for (let x = 2; x < 14; x++) { const e = Math.min(x - 2, y - 2, 13 - x, 13 - y); if (e === 0 && (x + y) % 3) t.set(x, y, [70, 196, 190]); else if (Math.abs(x - 7.5) < 2 && Math.abs(y - 7.5) < 2) t.set(x, y, x + y < 15 ? [150, 240, 232] : [52, 150, 150]); } });
   const plate = (base: RGB, edge: RGB) => (x: number, y: number): RGB => { const e = Math.min(x, y, 15 - x, 15 - y); return scale(e === 0 ? edge : e === 1 ? scale(base, x === 1 || y === 1 ? 1.2 : 0.8) : base, grain(r, 0.03)); };

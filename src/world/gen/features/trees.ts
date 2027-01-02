@@ -44,6 +44,8 @@ export interface TreeWriter {
   mass?(x: number, y: number, z: number, id: number, soilOnly?: boolean): void;
   /** A mangrove's root: in mud a muddy one, in water a wet one. */
   root?(x: number, y: number, z: number): void;
+  /** Cocoa on the trunk of a jungle tree, where there is air. */
+  cocoa?(x: number, y: number, z: number, id: number): void;
 }
 
 /** Maximum horizontal distance from the root that any tree shape can reach. */
@@ -65,6 +67,15 @@ export function growTree(t: TreeSpec, w: TreeWriter): void {
   const r = new Rng(t.salt);
   shape(t, w, r);
   if (t.litter) litter(t, w, r);
+  if (t.kind === 'jungle' && w.cocoa) cocoa(t, w);
+}
+/** vanilla CocoaDecorator: one jungle tree in five bears cocoa, on the lowest three blocks of its trunk. */
+function cocoa(t: TreeSpec, w: TreeWriter): void {
+  const r = new Rng(t.salt ^ 0xc0c0a);
+  if (r.next() >= 0.2) return;
+  for (let y = t.y; y <= t.y + 2; y++) for (const [dx, dz, facing] of [[0, 1, 'north'], [1, 0, 'west'], [0, -1, 'south'], [-1, 0, 'east']] as const) {
+    if (r.next() <= 0.25) w.cocoa!(t.x + dx, y, t.z + dz, B.stBlock({ kind: 'cocoa', age: Math.floor(r.next() * 3), facing }));
+  }
 }
 function shape(t: TreeSpec, w: TreeWriter, r: Rng): void {
   switch (t.kind) {

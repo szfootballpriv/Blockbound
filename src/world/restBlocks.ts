@@ -313,5 +313,5 @@ export const REST_TILES: readonly string[] = [
   'crafter_bottom', ...['', '_triggered', '_crafting'].flatMap((e) => [`crafter_top${e}`, `crafter_side${e}`]), 'crafter_north', 'crafter_north_crafting', 'crafter_south', 'crafter_south_triggered',
   'chiseled_bookshelf_side', 'chiseled_bookshelf_top', ...Array.from({ length: 64 }, (_, i) => `chiseled_bookshelf_${i}`),
   'cocoa_stage0', 'cocoa_stage1', 'cocoa_stage2', 'cocoa_beans', 'scaffolding_side', 'scaffolding_top', 'scaffolding_bottom', 'scaffolding_item',
-  'light_item', 'barrier_item', 'structure_void_item', 'jigsaw_top', 'jigsaw_bottom', 'jigsaw_side', 'jigsaw_lock', ...STRUCTURE_MODES.map((m) => `structure_block_${m}`), ...TEST_MODES.map((m) => `test_block_${m}`), 'test_instance_block',
+  'light_item', ...Array.from({ length: 16 }, (_, i) => `light_${i}`), 'barrier_item', 'structure_void_item', 'jigsaw_top', 'jigsaw_bottom', 'jigsaw_side', 'jigsaw_lock', ...STRUCTURE_MODES.map((m) => `structure_block_${m}`), ...TEST_MODES.map((m) => `test_block_${m}`), 'test_instance_block',
 ];

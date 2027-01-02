@@ -41,6 +41,8 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const more = (id: number): number | null => {
     const a = B.ST_STATE[def.id], b = B.ST_STATE[id];
     if (a?.kind === 'petals' && b?.kind === 'petals' && a.of === b.of && b.amount < 4) return B.stBlock({ ...b, amount: b.amount + 1 });
+    // vanilla LightBlock.useWithoutItem: with light in hand it is a step brighter each time, and after the brightest dark.
+    if (a?.kind === 'light' && b?.kind === 'light') return B.stBlock({ ...b, level: (b.level + 1) % 16 });
     if (a?.kind === 'pickle' && b?.kind === 'pickle' && b.count < 4) return B.stBlock({ ...b, count: b.count + 1 });
     return null;
   };

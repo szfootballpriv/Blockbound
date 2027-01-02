@@ -37,7 +37,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, SPARK = 15, GUST = 40;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, SPARK = 15, MARK = 16, GUST = 40;
 let GUST_BASE = -1, SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, COPPER_FLAME = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -225,6 +225,13 @@ export class Particles {
       this.vy[i] = this.vy[i] * 0.1 + right.y * vs + up.y * vu + 0.05;
       this.vz[i] = this.vz[i] * 0.1 + right.z * vs + up.z * vu;
     }
+  }
+
+  /** What cannot be seen shows itself to whoever holds some (vanilla BlockMarker). */
+  mark(x: number, y: number, z: number, tile: string): void {
+    const i = this.sprite(MARK, x, y, z, 0, 0, 0, tileIndex(tile), 1, 0.5, 80, 0, 1, true);
+    this.vx[i] = this.vy[i] = this.vz[i] = 0;
+    this.box[i] = 0;
   }
 
   /** A whole-tile sprite particle with its own physics. */
@@ -731,7 +738,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SPARK ? this.shining(i, t) : kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH || kind === BUBBLE ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SPARK ? this.shining(i, t) : kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH || kind === BUBBLE || kind === MARK ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

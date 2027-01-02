@@ -1,4 +1,4 @@
-import { AIR, BLOCKS, MOVING, RS_STATE, rsBlock, type RsOf } from '../../world/blocks';
+import { AIR, BLOCKS, MOVING, RS_STATE, rsBlock, stOf, type RsOf } from '../../world/blocks';
 import { BREAKS, REACTION, STAYS, heading, headOf, holdTogether, openBase, shoveOf, sticks, type Box, type Moving } from '../../world/moving';
 import { DOWN, DX, DY, DZ, FACES, HEAD, KIND, MOVING as ON_ITS_WAY, PISTON, UP, signalFrom } from '../../world/signals';
 import { shoveBody, type Shoved } from '../../player/shove';
@@ -124,12 +124,13 @@ export class Pistons {
   /** Can this block be moved `way` (vanilla PistonBaseBlock.isPushable)? `breaks`: or broken. `look`: which way the piston looks. */
   private movable(id: number, c: Cell, way: number, breaks: boolean, look: number): boolean {
     const w = this.world;
-    void look; // (Only glazed terracotta would mind; there is none.)
     if (c.y < w.minY || c.y >= w.maxY || !w.within(c.x, c.z)) return false;
     if (!w.isLoadedAt(c.x, c.z)) { this.unknown = true; return false; }
     if (id === AIR) return true;
     if ((way === DOWN && c.y === w.minY) || (way === UP && c.y === w.maxY - 1)) return false;
     if (KIND[id] === PISTON) return !piston(id).extended;
+    // vanilla PUSH_ONLY: glazed terracotta is pushed, never pulled along.
+    if (stOf(id, 'glazed')) return way === look;
     return REACTION[id] === STAYS ? false : REACTION[id] === BREAKS ? breaks : true;
   }
 

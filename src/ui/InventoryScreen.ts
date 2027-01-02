@@ -331,7 +331,7 @@ export class InventoryScreen {
             <div class="inv-slot trash" data-trash title="Destroy Item"></div>
           </div>
         ` : `${top}${playerGrids}`}
-        <div class="inv-hint" data-hint>${creative ? LIST_HINT : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
+        <div class="inv-hint" data-hint${this.menu?.kind === 'beacon' ? ' hidden' : ''}>${creative ? LIST_HINT : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>${creative ? '</div>' : ''}`;
     const size = this.gridSize;

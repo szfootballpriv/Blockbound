@@ -959,6 +959,7 @@ export class OverworldGenerator implements ChunkGenerator {
       leaf: (x, y, z, id) => chunk.setWorld(x, y, z, id, canLeaf),
       vine: (x, y, z, id) => { chunk.setWorld(x, y, z, id, isAirOnly); if (this.land && B.BLOCKS[id].survive === 'vine') vines.push({ x, y, z, id }); },
       ground: (x, y, z) => chunk.setWorld(x, y, z, B.DIRT, (p) => p === B.GRASS_BLOCK || p === B.PODZOL || p === B.MYCELIUM),
+      ...(this.version >= 7 && { cocoa: (x: number, y: number, z: number, id: number) => chunk.setWorld(x, y, z, id, (p) => p === B.AIR || PLANTLIKE[p] === 1) }),
       ...(this.land && {
         floor: (x: number, z: number) => this.surfaceAt(x, z),
         mass: (x: number, y: number, z: number, id: number, soilOnly?: boolean) => chunk.setWorld(x, y, z, id, (p) => (soilOnly ? p === B.GRASS_BLOCK || p === B.DIRT || p === B.COARSE_DIRT : PLANTLIKE[p] === 1 || TREE_SOIL[p] === 1 || p === B.SNOW_BLOCK || p === B.ICE || (id === B.PACKED_ICE && p === B.POWDER_SNOW))),

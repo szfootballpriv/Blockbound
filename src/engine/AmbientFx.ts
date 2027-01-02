@@ -63,6 +63,10 @@ export class AmbientFx {
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
 
+  /** What a creative player holds: barriers and light show where they are (vanilla ClientLevel.getMarkerParticleTarget). */
+  seeks: (() => string | null) | null = null;
+  private sought = '';
+
   private deaf: (() => void) | null = null;
   constructor(private world: World, private particles: Particles) { this.watch(world); }
 
@@ -127,7 +131,8 @@ export class AmbientFx {
 
   tick(px: number, py: number, pz: number): void {
     const bx = Math.floor(px), by = Math.floor(py), bz = Math.floor(pz);
-    const r = (n: number) => Math.floor(Math.random() * n);
+    const r = (n: number) => Math.floor(Math.random() * n), held = this.seeks?.() ?? '';
+    this.sought = held === 'blockbound:barrier' || held === 'blockbound:light' ? held : '';
     for (let i = 0; i < 667; i++) {
       this.at(bx + r(16) - r(16), by + r(16) - r(16), bz + r(16) - r(16));
       this.at(bx + r(32) - r(32), by + r(32) - r(32), bz + r(32) - r(32));
@@ -141,6 +146,7 @@ export class AmbientFx {
       const air = this.airAt(x, z);
       if (air && rnd() <= air.chance && p.liveCount < MOST_IN_AIR) p.mote(air.particle, x + rnd(), y + rnd(), z + rnd());
     }
+    if (this.sought && BLOCKS[id].item === this.sought) { p.mark(x + 0.5, y + 0.5, z + 0.5, this.sought === 'blockbound:light' ? `light_${stOf(id, 'light')!.level}` : 'barrier_item'); return; }
     if (k === 0) return;
     if (k >= 20) {
       if (k === 20) { if (rnd() < 0.2) { const g = () => (rnd() - 0.5) * 0.012; p.rod(x + 0.5 + (rnd() - 0.5) * 0.5, y + 0.5 + (rnd() - 0.5) * 0.5, z + 0.5 + (rnd() - 0.5) * 0.5, g(), g(), g()); } }
