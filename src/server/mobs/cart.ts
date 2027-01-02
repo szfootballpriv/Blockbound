@@ -6,6 +6,7 @@ import { AIR, FACING_STEP, type Horizontal } from '../../world/blocks';
 import { ENDS, climbs, onTrack, railCell, railOf } from '../../world/rails';
 import { CONDUCTS } from '../../world/signals';
 import type { World } from '../../world/World';
+import { MobSpawner, type SavedSpawner } from '../mobSpawner';
 import type { Mob, SavedMob } from './Mob';
 
 /** What a minecart is besides a body in the world. */
@@ -31,18 +32,20 @@ export interface CartState {
   out: number;
   /** What it is told to do, and how that went. */
   cell: CommandCell | null;
+  /** What comes out of one with a spawner. */
+  cage: MobSpawner | null;
 }
 export const newCart = (type: CartType): CartState => ({
   hull: 0, hold: CARTS[type].hold ? { items: Array.from({ length: CARTS[type].hold }, () => null), version: 0, removed: false } : null,
-  gone: false, onRails: false, fuel: 0, px: 0, pz: 0, fuse: -1, open: true, ran: -100, out: 0, cell: type === 'command_block_minecart' ? new CommandCell(0, 0, 0) : null,
+  gone: false, onRails: false, fuel: 0, px: 0, pz: 0, fuse: -1, open: true, ran: -100, out: 0, cell: type === 'command_block_minecart' ? new CommandCell(0, 0, 0) : null, cage: type === 'spawner_minecart' ? new MobSpawner(0, 0, 0) : null,
 });
 
-export type SavedCart = { hull?: number; hold?: (ItemStack | null)[]; fuel?: number; push?: [number, number]; fuse?: number; shut?: true; cell?: Partial<SavedCommandCell> };
+export type SavedCart = { hull?: number; hold?: (ItemStack | null)[]; fuel?: number; push?: [number, number]; fuse?: number; shut?: true; cell?: Partial<SavedCommandCell>; cage?: Partial<SavedSpawner> };
 export function saveCart(c: CartState): SavedCart {
   return {
     ...(c.hull > 0 ? { hull: Math.round(c.hull) } : {}), ...(c.hold?.items.some(Boolean) ? { hold: c.hold.items.map((s) => (s ? { ...s } : null)) } : {}),
     ...(c.fuel > 0 ? { fuel: c.fuel, push: [c.px, c.pz] } : {}), ...(c.fuse >= 0 ? { fuse: c.fuse } : {}), ...(c.open ? {} : { shut: true }),
-    ...(c.cell ? { cell: c.cell.save() } : {}),
+    ...(c.cell ? { cell: c.cell.save() } : {}), ...(c.cage ? { cage: c.cage.save() } : {}),
   };
 }
 export function loadCart(type: CartType, s: SavedMob['cart'], stack: (v: unknown) => ItemStack | null): CartState {
@@ -55,6 +58,7 @@ export function loadCart(type: CartType, s: SavedMob['cart'], stack: (v: unknown
   if (type === 'tnt_minecart') c.fuse = Math.floor(num(s.fuse, 80, -1));
   c.open = s.shut !== true;
   if (c.cell && s.cell && typeof s.cell === 'object') { c.cell = CommandCell.load({ command: '', ...s.cell, type: 'command', x: 0, y: 0, z: 0 }); c.out = c.cell.wins; }
+  if (c.cage && s.cage && typeof s.cage === 'object') c.cage = MobSpawner.load({ ...s.cage, x: 0, y: 0, z: 0 });
   return c;
 }
 
@@ -79,6 +83,8 @@ export interface CartEnv {
   eject(m: Mob): void;
   /** A signal reaches one with a command block. */
   command(m: Mob): void;
+  /** A spawner goes along with it. */
+  cage(c: MobSpawner): void;
   /** One with a hopper looks for something to take in. */
   gather(m: Mob): void;
 }
@@ -216,6 +222,7 @@ export function tickCart(m: Mob, env: CartEnv, fill: number): number {
     else if (hit && Math.max(v2, was) >= 0.01) blowUp(m, env, Math.max(v2, was));
     else if (fell >= 3) blowUp(m, env, (fell / 10) ** 2);
   } else if (m.type === 'hopper_minecart' && c.open) env.gather(m);
+  else if (c.cage) { c.cage.x = Math.floor(m.x); c.cage.y = Math.floor(m.y); c.cage.z = Math.floor(m.z); env.cage(c.cage); }
   return fell;
 }
 

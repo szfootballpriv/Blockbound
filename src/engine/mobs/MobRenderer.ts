@@ -93,7 +93,7 @@ const SHADOW_RADIUS: Record<MobType, number> = {
   ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
   ...(Object.fromEntries(PROP_TYPES.map((t) => [t, 0])) as Record<PropType, number>),
   ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, 0.8])) as Record<BoatType, number>),
-  motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
+  motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7, spawner_minecart: 0.7,
   lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4, snow_leopard: 0.65, elephant_seal: 1.25,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   camel_husk: 0.7, zombie_horse: 0.7, illusioner: 0.5, giant: 3,
@@ -415,7 +415,7 @@ const MODELS: Record<MobType, ModelDef> = {
   ...(Object.fromEntries(PROP_TYPES.map((t) => [t, armorStandModel(false, true)])) as Record<PropType, ModelDef>),
   ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, CRAFT_MODELS[t].model])) as Record<BoatType, ModelDef>),
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
-  minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL,
+  minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL, spawner_minecart: CART_MODEL,
   lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO, snow_leopard: SNOW_LEOPARD, elephant_seal: sealModel('cow'),
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
@@ -1435,6 +1435,8 @@ export class MobRenderer {
       if (r.cart) {
         if (r.fuse > 0) r.fuse--;
         if (r.extra?.lit !== undefined) { const at = this.lay(r, 1); if (r.type === 'tnt_minecart') this.onMote?.('smoke', at.x, at.y + 0.9, at.z); else if (Math.random() < 0.25) this.onMote?.('smoke', at.x, at.y + 0.95, at.z); }
+        // (One with a spawner burns like the block: vanilla MinecartSpawner.tick.)
+        if (r.type === 'spawner_minecart' && (r.x - this.eye.x) ** 2 + (r.y - this.eye.y) ** 2 + (r.z - this.eye.z) ** 2 < 256) for (const mote of ['wisp', 'flame'] as const) this.onMote?.(mote, Math.floor(r.x) + Math.random(), Math.floor(r.y) + Math.random(), Math.floor(r.z) + Math.random());
         if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 0.6, r.z);
         continue;
       }

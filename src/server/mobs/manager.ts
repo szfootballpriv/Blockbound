@@ -32,6 +32,7 @@ import { bubbled, craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } fr
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { blowUp, cartDrops, couple, lightCart, loadCart, newCart, nudge, tickCart, type CartEnv } from './cart';
 import type { CartType } from '../../mobs/carts';
+import type { MobSpawner } from '../mobSpawner';
 import { CREEPER_POWER, FUSE, creeperFell, newCreeper, tickCreeper } from './creeper';
 import { snowBody, tickSnowGolem } from './snowFolk';
 import { newRavager, raids, reels, tickRavager } from './ravager';
@@ -237,6 +238,8 @@ export interface MobHost {
   gather(m: Mob): void;
   /** A cart with a command block runs its command. */
   runCart(m: Mob): void;
+  /** A tick of a spawner that rides in a cart. */
+  cage?(c: MobSpawner): void;
   /** A puff of smoke the size of a mob. */
   puff(m: Mob): void;
   playerEffect(id: string, effect: EffectId, ticks: number, amplifier?: number): void;
@@ -2072,6 +2075,7 @@ export class MobManager implements MobEnv {
     eject: (m) => { self.host.unseat(m); for (const r of [...m.passengers]) r.dismount(); },
     command: (m) => self.host.runCart(m),
     gather: (m) => self.host.gather(m),
+    cage: (c) => self.host.cage?.(c),
   }))(this);
   /** Its TNT goes off: rails near it stay as they are. */
   private blowCart(m: Mob, power: number): void {

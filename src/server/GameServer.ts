@@ -93,7 +93,7 @@ import { validFloor } from './mobs/spawner';
 import { CURRENT } from '../world/bubbles';
 import { isPortal, portalAxis } from '../world/portalShape';
 import type { MobPlayer } from './mobs/goals';
-import type { CartType } from '../mobs/carts';
+import { cartItem, type CartType } from '../mobs/carts';
 import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
@@ -594,6 +594,7 @@ export class GameServer {
       blast: (x, y, z, power) => this.explode({ x, y, z, power, spares: true, railsHold: true, cause: 'explosion' }),
       gather: (m) => { const h = m.hold!, me = box([h], () => { h.version++; }); if (!this.hoppers.pull(me, m.x, m.y, m.z, false)) this.hoppers.sweep(me, m); },
       runCart: (m) => this.commandBlocks.cart(m),
+      cage: (c) => { c.tick(this.blockEntities.spawnerWorld!); },
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks, amplifier = 0) => { this.players.get(id)?.stats.addEffect(effect, ticks, amplifier); },
       frost: (m) => frostWalk(this, m, 1),
@@ -1077,7 +1078,7 @@ export class GameServer {
         const m = this.mobs.mobs.get(msg.id), q = m?.prop;
         // (A frame gives what is in it, a picture itself, a cushion its colour.)
         if (m && q && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 10 && (q.item || q.colour)) { p.inventory.pick(q.item && isFrame(m.type) ? q.item.item : `blockbound:${q.colour}_cushion`, p.gameMode === 'creative'); this.markInv(p); return; }
-        const item = m && (getItem(`blockbound:${m.type}_spawn_egg`) ? `blockbound:${m.type}_spawn_egg` : `blockbound:${m.type}`);
+        const item = m && (getItem(`blockbound:${m.type}_spawn_egg`) ? `blockbound:${m.type}_spawn_egg` : m.cart ? cartItem(m.type) : `blockbound:${m.type}`);
         if (m && item && getItem(item) && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 10) { p.inventory.pick(item, p.gameMode === 'creative'); this.markInv(p); }
         return;
       }

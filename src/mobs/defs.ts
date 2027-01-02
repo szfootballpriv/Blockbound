@@ -737,7 +737,7 @@ export const MOBS: Record<MobType, MobDef> = {
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
   ...(Object.fromEntries(BOAT_TYPES.map((t) => { const b = boatOf(t)!, w = b.wood.split('_').map((s) => s[0].toUpperCase() + s.slice(1)).join(' '); return [t, craft(t, `${w} ${b.raft ? 'Raft' : 'Boat'}${b.chest ? ' with Chest' : ''}`)]; })) as Record<BoatType, MobDef>),
   minecart: cart('minecart', 'Minecart'), chest_minecart: cart('chest_minecart', 'Minecart with Chest'), furnace_minecart: cart('furnace_minecart', 'Minecart with Furnace'),
-  tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'),
+  tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'), spawner_minecart: cart('spawner_minecart', 'Minecart with Monster Spawner'),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = MOBS.frostbite.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = MOBS.parched.family = 'skeleton';

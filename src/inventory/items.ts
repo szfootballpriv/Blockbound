@@ -543,7 +543,7 @@ ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 for (const kind of [...WOOD_KINDS, ...NETHER_WOODS, 'bamboo']) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
 // The three watercraft of Stage 8.6.
-for (const t of CART_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
+for (const t of CART_TYPES) if (t !== 'spawner_minecart') add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
 for (const t of [...CRAFT_TYPES, ...BOAT_TYPES]) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
 for (const [t, n] of [['painting', 64], ['item_frame', 64], ['glow_item_frame', 64], ['armor_stand', 16]] as const) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: n, use: 'hang', hangs: t, icon: t });
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_cushion`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Cushion`, maxStack: 16, use: 'hang', hangs: 'cushion', icon: `${c}_cushion` });

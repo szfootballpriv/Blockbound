@@ -1,3 +1,6 @@
+import { isFrame } from '../../../mobs/props';
+import type { StandSlot } from '../../../mobs/propUse';
+import { showIn } from '../../mobs/props';
 import { CommandError } from '../../../commands/reader';
 import { lay, plain, say, type Rich } from '../../../commands/rich';
 import type { DamageCause, GameMode } from '../../../game/protocol';
@@ -130,8 +133,8 @@ const SLOTS: Record<string, number> = { 'weapon.offhand': OFFHAND_SLOT, 'armor.h
 for (let i = 0; i < 9; i++) SLOTS[`hotbar.${i}`] = i;
 for (let i = 0; i < 27; i++) SLOTS[`inventory.${i}`] = 9 + i;
 for (let i = 0; i < 54; i++) SLOTS[`container.${i}`] = i;
-const slotNames = ['weapon', 'weapon.mainhand', ...Object.keys(SLOTS)], slot = A.one(slotNames, (s) => `Unknown slot '${s}'`);
-const MOB_SLOTS: Record<string, 'mainhand' | 'head' | 'chest' | 'legs' | 'feet'> = { weapon: 'mainhand', 'weapon.mainhand': 'mainhand', 'armor.head': 'head', 'armor.chest': 'chest', 'armor.legs': 'legs', 'armor.feet': 'feet' };
+const slotNames = ['weapon', 'weapon.mainhand', 'contents', ...Object.keys(SLOTS)], slot = A.one(slotNames, (s) => `Unknown slot '${s}'`);
+const MOB_SLOTS: Record<string, StandSlot> = { weapon: 'mainhand', 'weapon.offhand': 'offhand', 'weapon.mainhand': 'mainhand', 'armor.head': 'head', 'armor.chest': 'chest', 'armor.legs': 'legs', 'armor.feet': 'feet' };
 function replaceItem(c: C): number {
   const at = c.get<string>('slot'), { stack } = c.get<A.ItemIs>('item'), count = c.has('count') ? c.get<number>('count') : 1, put = () => copyStack(stack, Math.min(count, maxStack(stack.item)));
   if (c.has('pos')) {
@@ -151,7 +154,9 @@ function replaceItem(c: C): number {
       if (i > OFFHAND_SLOT || (/^container/.test(at) && i > 35)) continue;
       if (i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT) p.inventory.armor[i - ARMOR_SLOT_BASE] = put(); else p.inventory.put(i, put());
       b.server.markInv(p); n++;
-    } else if (m?.hold && /^container\./.test(at) && SLOTS[at] < m.hold.items.length) { m.hold.items[SLOTS[at]] = put(); m.hold.version++; n++; } else if (m && !m.lifeless && MOB_SLOTS[at]) { m.setEquip(MOB_SLOTS[at], put()); n++; }
+    } else if (m?.hold && /^container\./.test(at) && SLOTS[at] < m.hold.items.length) { m.hold.items[SLOTS[at]] = put(); m.hold.version++; n++; }
+    else if (m?.prop && (at === 'contents' || at === 'container.0') && (isFrame(m.type) || m.type === 'item_display')) { showIn(b.server.mobs, m, put()); n++; }
+    else if (m && (!m.lifeless || m.type === 'armor_stand') && MOB_SLOTS[at]) { const s = MOB_SLOTS[at]; if (s === 'offhand') m.setOffhand(put()); else m.setEquip(s, put()); n++; }
   }
   if (!n) fail(`No target has slot ${at}`);
   ok(c, lay`Replaced a slot on ${whom(targets, 'entities')} with ${nameOf(stack)}`);

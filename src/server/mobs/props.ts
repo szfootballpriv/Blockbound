@@ -292,6 +292,13 @@ const nums = <T extends number[]>(v: unknown, d: T, min = -1e4, max = 1e4): T =>
 const stack = (v: unknown): ItemStack | null => { const s = v as ItemStack | null; return s && typeof s === 'object' && typeof s.item === 'string' && getItem(s.item) && s.count > 0 ? sanitize(s) : null; };
 const touch = (v: unknown): Touch | undefined => { const t = v as Touch | undefined; return t && typeof t.player === 'string' && Number.isFinite(t.time) ? { player: t.player, time: t.time } : undefined; };
 
+/** Another thing in a frame or in the air, from a command. */
+export function showIn(mobs: MobManager, m: Mob, st: ItemStack | null): void {
+  m.prop!.item = st;
+  m.extraVersion++;
+  if (isFrame(m.type)) readsAnew(mobs, m);
+}
+
 /** What was kept of one, made safe; null when it cannot be one. */
 export function loadProp(t: PropType, v: unknown): Prop | null {
   const s = (v && typeof v === 'object' ? v : {}) as Partial<Prop>, p = newProp(t);

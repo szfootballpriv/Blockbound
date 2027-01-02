@@ -1,3 +1,4 @@
+import { SPAWNER_KEYS, putSpawner } from './spawnerData';
 import { CommandError, bare } from '../../commands/reader';
 import type { Value } from '../../commands/rich';
 import { cleanName } from '../../inventory/Inventory';
@@ -74,13 +75,14 @@ const MOB_DATA: Record<string, Put> = {
   Fuel: (s, v, k) => { s.cart = { ...s.cart, fuel: num(k, v, 0, 32000), push: s.cart?.push ?? [0, 0] }; },
   fuse: (s, v, k) => { s.cart = { ...s.cart, fuse: num(k, v, -1, 32000) }; },
   Command: (s, v) => { s.cart = { ...s.cart, cell: { ...s.cart?.cell, command: String(v) } }; },
+  ...Object.fromEntries(SPAWNER_KEYS.map((k) => [k, (s: SavedMob, v: Value) => { const cage = { ...s.cart?.cage }; putSpawner(cage, k, v); s.cart = { ...s.cart, cage }; }])),
   TrackOutput: (s, v) => { const { mute: _, ...cell } = s.cart?.cell ?? {}; s.cart = { ...s.cart, cell: v ? cell : { ...cell, mute: 1 } }; },
 };
 const HOLDS: Partial<Record<MobType, number>> = { chest_minecart: 27, hopper_minecart: 5 };
 /** What only some have. */
 const ONLY: Record<string, (t: MobType) => boolean> = {
   Color: (t) => t === 'sheep', Sheared: (t) => t === 'sheep' || t === 'bogged', Size: (t) => t === 'slime' || t === 'magma_cube' || t === 'phantom', CollarColor: (t) => t === 'wolf' || t === 'cat', Fuel: (t) => t === 'furnace_minecart',
-  fuse: (t) => t === 'tnt_minecart', Command: (t) => t === 'command_block_minecart', TrackOutput: (t) => t === 'command_block_minecart',
+  fuse: (t) => t === 'tnt_minecart', Command: (t) => t === 'command_block_minecart', TrackOutput: (t) => t === 'command_block_minecart', ...Object.fromEntries(SPAWNER_KEYS.map((k) => [k, (t: MobType) => t === 'spawner_minecart'])),
 };
 function wear(s: SavedMob, slot: string, v: Value): void {
   const at = SLOTS[slot], st = stackOf(v);

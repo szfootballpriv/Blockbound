@@ -1,10 +1,12 @@
+import { putSpawner } from '../spawnerData';
+import type { SavedSpawner } from '../../mobSpawner';
 import { bare } from '../../../commands/reader';
 import { lay, say, type Value } from '../../../commands/rich';
 import { SOURCES } from '../../../audio/categories';
 import type { SoundName } from '../../../audio/names';
 import { DIFFICULTIES, type Difficulty } from '../../../game/protocol';
 import { GAME_RULES, RULE_NAMES, type RuleName } from '../../../game/gamerules';
-import { MOBS, type MobType } from '../../../mobs/defs';
+import type { MobType } from '../../../mobs/defs';
 import { BIOMES } from '../../../world/biomes';
 import { AIR, BLOCKS, SPAWNER } from '../../../world/blocks';
 import { cleanLine } from '../../../world/blockData';
@@ -82,11 +84,7 @@ export function fillIn(s: GameServer, { x, y, z }: A.Cell, nbt: Nbt): void {
       if (t.has_glowing_text) side.glow = true;
     } else if (k === 'is_waxed' && kept?.data.kind === 'sign') { if (v) kept.data.waxed = true; } else if (k === 'RecordItem' && kept?.data.kind === 'jukebox') kept.data.disc = stackOf(v);
     else if (k === 'patterns' && kept?.data.kind === 'banner' && Array.isArray(v)) kept.data.patterns = v.map((p) => { const q = p as { [k: string]: Value }; return [bare(String(q.pattern)), String(q.color)] as [string, string]; });
-    else if (k === 'SpawnData' && id === SPAWNER) {
-      const mob = bare(String((((v as { entity?: Value })?.entity ?? {}) as { id?: Value }).id ?? '')), sp = e.spawners.get(`${x},${y},${z}`);
-      if (!sp || !Object.hasOwn(MOBS, mob)) return bad();
-      sp.set(mob as MobType);
-    } else if (k === 'Delay' && id === SPAWNER && typeof v === 'number') { const sp = e.spawners.get(`${x},${y},${z}`); if (sp) sp.delay = Math.max(0, v); } else bad();
+    else if (id === SPAWNER) { const sp = e.spawners.get(`${x},${y},${z}`), s: Partial<SavedSpawner> = sp?.save() ?? {}; if (!sp || !putSpawner(s, k, v)) return bad(); sp.take(s); } else bad();
   }
   if (kept) e.changed(kept);
   if (cmd) s.commandBlocks.woken(x, y, z);

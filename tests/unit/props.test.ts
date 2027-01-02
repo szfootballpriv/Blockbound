@@ -10,6 +10,8 @@ import { TILE_INDEX } from '../../src/engine/tiles';
 import { rig } from './circuits';
 import { plain } from '../../src/commands/rich';
 import { propNbt, takeApart } from '../../src/server/commands/propData';
+import { spawnerNbt } from '../../src/server/commands/spawnerData';
+import { cartItem } from '../../src/mobs/carts';
 import type { Mob } from '../../src/server/mobs/Mob';
 import type { ItemStack } from '../../src/inventory/Inventory';
 
@@ -198,12 +200,12 @@ describe('the items', () => {
   });
 });
 
+const op = () => {
+  const r = rig(2), me = r.player(0.5, 64, 0.5, 'creative', 'Steve');
+  me.p.rank = 4;
+  return { r, run: (text: string) => { me.got.length = 0; r.server.commands.typed(r.server, me.p, text); return me.got.flatMap((m) => (m.t === 'line' ? [plain(m.text)] : [])); }, last: () => [...r.server.mobs.mobs.values()].at(-1)! };
+};
 describe('commands', () => {
-  const op = () => {
-    const r = rig(2), me = r.player(0.5, 64, 0.5, 'creative', 'Steve');
-    me.p.rank = 4;
-    return { r, run: (text: string) => { me.got.length = 0; r.server.commands.typed(r.server, me.p, text); return me.got.flatMap((m) => (m.t === 'line' ? [plain(m.text)] : [])); }, last: () => [...r.server.mobs.mobs.values()].at(-1)! };
-  };
   it('an armor stand as Java writes it', () => {
     const { run, last } = op();
     expect(run('/summon armor_stand 2 64 2 {Small:1b,ShowArms:1b,NoBasePlate:1b,Rotation:[90f,0f],Pose:{Head:[10f,20f,30f],RightArm:[-90f,0f,0f]},DisabledSlots:16,NoGravity:1b,equipment:{head:{id:"minecraft:diamond_helmet"},offhand:{id:"minecraft:shield"}},CustomName:"Bob"}')[0]).toContain('Summoned');
@@ -255,6 +257,57 @@ describe('commands', () => {
     expect([under.type, top.type]).toEqual(['block_display', 'item_display']);
     const back = r.server.mobs.load(structuredClone(under.save()))!;
     expect(back.passengers[0].type).toBe('item_display');
+  });
+});
+
+describe('a spawner in a cart and in the world', () => {
+  it('a cart brings what it was told to, leaves a plain minecart behind, and is kept', () => {
+    const { r, run, last } = op(), zombies = () => [...r.server.mobs.mobs.values()].filter((m) => m.type === 'zombie');
+    run('/time set midnight');
+    run('/summon spawner_minecart 5 64 5 {SpawnData:{entity:{id:"minecraft:zombie"}},Delay:5,SpawnCount:3,MaxNearbyEntities:3,MinSpawnDelay:200,MaxSpawnDelay:300}');
+    const m = last();
+    expect(m.type).toBe('spawner_minecart');
+    expect(m.cart!.cage!.save()).toMatchObject({ mob: 'zombie', delay: 5, set: { count: 3, most: 3, min: 200, max: 300 } });
+    for (let i = 0; i < 80 && !zombies().length; i++) r.run(5);
+    const n = zombies().length;
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(3);
+    expect(m.cart!.cage!.delay).toBeGreaterThan(150);
+    for (const z of zombies()) expect(Math.hypot(z.x - 5, z.z - 5)).toBeLessThan(8);
+    const back = r.server.mobs.load(structuredClone(m.save()))!;
+    expect(back.cart!.cage!.save()).toMatchObject({ mob: 'zombie', set: { count: 3, most: 3, min: 200, max: 300 } });
+    expect(cartItem('spawner_minecart')).toBe('blockbound:minecart');
+    expect(getItem('blockbound:spawner_minecart')).toBeUndefined();
+  });
+  it('one in the world takes every setting of Java, and gives them back', () => {
+    const { r, run } = op();
+    expect(run('/setblock 3 64 3 spawner{SpawnData:{entity:{id:"minecraft:cow"}},SpawnPotentials:[{weight:3,data:{entity:{id:"minecraft:pig"}}},{weight:1,data:{entity:{id:"minecraft:cow"}}}],Delay:7,SpawnCount:2,SpawnRange:6,MaxNearbyEntities:9,RequiredPlayerRange:20,MinSpawnDelay:10,MaxSpawnDelay:20}')[0]).toContain('Changed the block');
+    const sp = r.server.blockEntities.spawners.get('3,64,3')!;
+    expect(spawnerNbt(sp.save())).toEqual({
+      SpawnData: { entity: { id: 'minecraft:cow' } }, SpawnPotentials: [{ weight: 3, data: { entity: { id: 'minecraft:pig' } } }, { weight: 1, data: { entity: { id: 'minecraft:cow' } } }],
+      Delay: 7, SpawnCount: 2, SpawnRange: 6, MaxNearbyEntities: 9, RequiredPlayerRange: 20, MinSpawnDelay: 10, MaxSpawnDelay: 20,
+    });
+    for (let i = 0; i < 60; i++) r.run(5);
+    const kinds = new Set([...r.server.mobs.mobs.values()].map((m) => m.type));
+    expect([...kinds].every((k) => k === 'pig' || k === 'cow')).toBe(true);
+    expect(kinds.size).toBe(2);
+    expect(run('/setblock 3 64 3 spawner{SpawnData:{entity:{id:"minecraft:unicorn"}}}').join()).toContain("Can't find element 'unicorn'");
+  });
+});
+
+describe('/item on what is not alive', () => {
+  it('dresses an armor stand, and puts things into frames and displays', () => {
+    const { r, run, last } = op();
+    run('/summon armor_stand 2 64 2 {ShowArms:1b}');
+    const stand = last();
+    for (const [slot, item] of [['armor.head', 'iron_helmet'], ['weapon.offhand', 'shield'], ['weapon.mainhand', 'bow']]) expect(run(`/item replace entity @e[type=armor_stand] ${slot} with ${item}`)[0]).toContain('Replaced a slot');
+    expect([stand.equipment.head!.item, stand.offhand!.item, stand.equipment.mainhand!.item]).toEqual(['blockbound:iron_helmet', 'blockbound:shield', 'blockbound:bow']);
+    for (let y = 64; y < 68; y++) r.world.setBlock(0, y, 5, B.STONE);
+    run('/summon item_frame 0 65 6 {Facing:3b}');
+    const frame = last();
+    run('/item replace entity @e[type=item_frame] contents with diamond');
+    expect(frame.prop!.item!.item).toBe('blockbound:diamond');
+    expect(run('/item replace entity @e[type=item_frame] hotbar.3 with diamond')[0]).toContain('No target has slot');
   });
 });
 
