@@ -1,9 +1,12 @@
+import { writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { mcc } from './mccRig';
 import { GAMES } from '../../src/mcc/games';
 import { CRATE_EVERY, CRATE_FALL, GRACE, HEART_EVERY, LAST_STAND, SG_POINTS, type SurvivalGames } from '../../src/mcc/games/survivalGames';
 import { SG_LOOT, pull } from '../../src/mcc/loot';
-import { Ground, flood, type Spot } from '../../src/mcc/bots/ground';
+import { Ground, findWay, flood, type Spot } from '../../src/mcc/bots/ground';
+import { Legs } from '../../src/mcc/bots/legs';
+import type { BotClient } from '../../src/bot/BotClient';
 import { soon } from '../../src/mcc/games/index';
 import { canSeeBox } from '../../src/server/pvp';
 import { AIR, AIRDROP_CRATE, BLOCKS, ENCHANTING_TABLE, IS_OPAQUE } from '../../src/world/blocks';
@@ -232,6 +235,38 @@ describe('Survival Games', () => {
     const ends = a.view.match!.results!;
     expect(ends.length).toBe(8);
     expect(ends[0].score).toBeGreaterThan(ends[7].score);
+  });
+});
+
+describe('how bots run', () => {
+  it('keeps its speed over hills: a good deal quicker than stopping on every step, at hardly less than full speed on open land', { timeout: 60_000 }, () => {
+    const g = mcc({ bots: 32 }), a = g.join('a');
+    a.ask({ do: 'play', choice: g.choice({ game: 'survival_games', mode: 'squads', map: 'harvest', rounds: 1, level: 'hard' } as never) });
+    const m = g.match() as SurvivalGames;
+    g.run(600, () => m.phase === 'play');
+    const all = (g.hub.botsOf(m) as BotClient[]).slice(0, 24), ground = (all[0] as unknown as { brain: { ground: Ground } }).brain.ground, spot = (x: number, z: number) => { for (let y = 120; y > 50; y--) { const s = ground.under(m.ox + x + 0.5, y, m.oz + z + 0.5); if (s?.kind === 'floor') return s; } return null; };
+    // Every one of them straight through the land by itself, half of them as they used to run.
+    const took = [[0, 0], [0, 0]];
+    all.forEach((b, i) => {
+      const legs = new Legs(ground), turn = (i >> 1) * 0.55, far = 62, from = spot(Math.round(Math.cos(turn) * far), Math.round(Math.sin(turn) * far)), to = spot(Math.round(-Math.cos(turn) * 22), Math.round(-Math.sin(turn) * 22)), side = i % 2;
+      legs.flows = side ? 1 : null;
+      if (from && to) g.server.teleport(b.player, from.x + 0.5, from.h, from.z + 0.5);
+      let there = !from || !to || !findWay(ground, from, { x: to.x + 0.5, y: to.h, z: to.z + 0.5 }, { drop: 3, most: 9000 }, 1).whole, was: { x: number; z: number } | null = null;
+      b.passes = true;
+      (b as unknown as { brain: { play(me: BotClient): void } }).brain = { play: (me) => {
+        me.input.releaseAll();
+        const p = me.physics;
+        if (there) return;
+        if (was) { const d = Math.hypot(p.x - was.x, p.z - was.z); if (d < 1) { took[side][0] += d; took[side][1]++; } }
+        was = { x: p.x, z: p.z };
+        if (legs.go(me, { x: to!.x + 0.5, y: to!.h, z: to!.z + 0.5 }, { drop: 3, most: 3000 }, 1) === 'there') there = true;
+      } };
+    });
+    g.run(20 * 14, () => m.phase !== 'play');
+    const [before, now] = took.map(([d, n]) => 20 * d / n);
+    if (process.env.OUT) writeFileSync(process.env.OUT, JSON.stringify([before, now, took]));
+    expect(now).toBeGreaterThan(before * 1.15);
+    expect(now).toBeGreaterThan(5.3);
   });
 });
 

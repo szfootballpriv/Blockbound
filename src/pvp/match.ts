@@ -1,6 +1,6 @@
 import type { GameServer, ServerPlayer } from '../server/GameServer';
 import type { WorldRules } from '../server/pvp';
-import { FLOOR, RADIUS, STARTS, inside, startOf } from './arena';
+import { FLOOR, RADIUS, STARTS, inside, placeIn } from './arena';
 import { giveKit, type KitLayout, type MatchSetup } from './kit';
 
 /**
@@ -43,6 +43,8 @@ export class Match implements WorldRules {
   /** Blocks changed since the round began, and what they were. */
   protected changed = new Map<string, { x: number; y: number; z: number; was: number }>();
   private fallen: string[] = [];
+  /** Which place in the row of a side the first round begins with. */
+  private readonly shift = Math.floor(Math.random() * 6);
   private timer = 0;
   /** Damage each player has dealt this match, for the result screen. */
   tally: Record<string, { hits: number; damage: number }> = {};
@@ -135,7 +137,7 @@ export class Match implements WorldRules {
     this.state.round++;
     // Swap ends every round.
     this.sides.forEach((side, k) => side.forEach((id, i) => {
-      const p = this.server.players.get(id), at = startOf((k + this.state.round + 1) % 2, i);
+      const p = this.server.players.get(id), at = placeIn((k + this.state.round + 1) % 2, i, side.length, this.state.round + this.shift);
       if (!p) return;
       // (Whoever fell early has been watching.)
       if (p.gameMode === 'spectator') this.server.setGameMode(p, 'survival');

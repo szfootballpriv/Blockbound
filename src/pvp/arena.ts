@@ -26,6 +26,8 @@ const BUILD = FLOOR + 10;
 export const STARTS = [{ x: 0.5, y: FLOOR, z: 12.5, yaw: 0 }, { x: 0.5, y: FLOOR, z: -11.5, yaw: Math.PI }] as const;
 /** Where the `i`th of a side starts: the first in the middle, the others three blocks to either side. */
 export const startOf = (side: number, i = 0): { x: number; y: number; z: number; yaw: number } => ({ ...STARTS[side], x: STARTS[side].x + [0, -3, 3][i % 3] });
+/** The same for a round of a match, a side of `of`: from left to right by turns, a step on every round, so that nobody always begins in the same place. */
+export const placeIn = (side: number, i: number, of: number, round: number): ReturnType<typeof startOf> => ({ ...STARTS[side], x: STARTS[side].x + ((i + round) % of - (of - 1) / 2) * 3 });
 
 const dist = (x: number, z: number) => Math.hypot(x, z);
 

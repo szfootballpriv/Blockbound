@@ -69,7 +69,7 @@ export class Senses {
   /** Times the rival was really in view, for tests. */
   looks = 0;
 
-  constructor(private world: World, private reaction: number, private foresight: number, private rand: () => number) {}
+  constructor(private world: World, private reaction: number, public foresight: number, private rand: () => number) {}
 
   reset(): void {
     this.seen = [];

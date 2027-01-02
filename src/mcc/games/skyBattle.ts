@@ -36,7 +36,7 @@ export class SkyBattle extends LastUp {
   /** Which isle a side starts on. */
   isleOf(t: TeamId): number { return this.order().indexOf(t) * (8 / this.mode.teams); }
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
-    const at = this.marks('start').filter((m) => m.of === this.isleOf(s.team)), m = at[this.inIt.filter((o) => o.team === s.team).indexOf(s) % at.length];
+    const at = this.marks('start').filter((m) => m.of === this.isleOf(s.team)), m = this.inRow(at, this.inIt.filter((o) => o.team === s.team), s);
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
   protected equip(s: Seat, inv: Inventory): void {

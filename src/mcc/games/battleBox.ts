@@ -9,6 +9,7 @@ import type { How, MatchViewM } from '../view';
 import { BoxBrain } from '../bots/boxBrain';
 import { FALLS } from '../bots/deepNav';
 import type { Ground } from '../bots/ground';
+import type { Mark } from '../maps/Canvas';
 import { BOX_LOW, BOX_TOP } from '../maps/boxArena';
 
 const woolIds = new Map<TeamId, number>(), colourOf = new Map<number, TeamId>();
@@ -61,9 +62,11 @@ export class BattleBox extends MccMatch {
   sidesOf(): TeamId[] { return TEAM_IDS.slice(0, 2); }
 
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
-    const at = this.marks(this.phase === 'play' ? 'line' : 'start').filter((m) => m.of === this.end(s.team)), i = this.inIt.filter((o) => o.team === s.team).indexOf(s), m = at[i % at.length];
+    const m = this.spotOf(s, this.phase === 'play' ? 'line' : 'start');
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
+  /** Whose place is which in their room, and behind the glass: another one each round. */
+  spotOf(s: Seat, row: 'line' | 'start'): Mark { return this.inRow(this.marks(row).filter((m) => m.of === this.end(s.team)), this.inIt.filter((o) => o.team === s.team), s); }
   protected equip(s: Seat, inv: Inventory): void {
     dress(inv, s.team);
     const k = this.kits.get(s);

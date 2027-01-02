@@ -5,6 +5,7 @@ import type { Seat } from '../match';
 import type { Step } from './ground';
 import { waits } from './hands';
 import { Legs, type WayOptions } from './legs';
+import { LEARNS } from '../../bot/study';
 import { FEET } from './skill';
 
 /** How good a bot is at a course: on how many side ways it goes in a whole run (0.35: one in three goes on one), how hard a finish it dares, how long it looks before it goes on, how often a jump goes wrong, and how often it jumps along. */
@@ -23,7 +24,11 @@ export class CourseBrain implements Player {
   private sides: boolean[];
   private end: number;
   private readonly w: (typeof WITS)[BotLevel];
-  constructor(private match: ParkourWarrior, private seat: Seat, level: BotLevel) {
+  /** Where it has fallen so far, and how often: nobody makes the same mistake for ever. */
+  private readonly sorry = new Map<string, number>();
+  private falls = 0;
+  private mood = -1;
+  constructor(private match: ParkourWarrior, private seat: Seat, private level: BotLevel) {
     const w = this.w = WITS[level];
     this.legs = new Legs(match.ground, Math.max(w.slips, FEET[level].slips * 0.5)); this.legs.bounds = w.bounds; this.legs.holds = (a, b) => this.holdOn(a, b);
     // Most of the course is the main way: a side way or two, if any, and not the same for everybody.
@@ -32,13 +37,33 @@ export class CourseBrain implements Player {
     const r = Math.random(); this.end = r < w.end[0] ? 0 : r < w.end[0] + w.end[1] ? 1 : 2;
   }
   renewed(): void { this.legs.reset(); this.wait = -1; }
+  private get slips(): number { return Math.max(this.w.slips, FEET[this.level].slips * 0.5); }
+  /**
+   * At every rest: how do the real players get on? One that is well behind
+   * them dares more, a side way or a harder finish; one that is well ahead
+   * goes the sure way.
+   */
+  private look(at: number): void {
+    const m = this.match, people = m.inIt.filter((s) => !s.bot && s !== this.seat && s.team !== this.seat.team);
+    if (at === this.mood || at < 3 || !people.length) return;
+    this.mood = at;
+    const k = LEARNS[this.level], best = Math.max(...people.map((s) => s.score)), stage = Math.floor(at / 3);
+    if (Math.random() > k) return;
+    if (best > this.seat.score + 2) { if (stage < 5 && !this.sides.slice(stage).some(Boolean) && Math.random() < 0.5 && this.level !== 'easy') this.sides[stage] = true; if (this.end < 2 && Math.random() < 0.3 * k) this.end++; }
+    else if (best < this.seat.score - 6 && this.end > 0 && Math.random() < 0.3) this.end--;
+  }
 
   play(me: BotClient): void {
     const m = this.match, p = me.physics;
     me.input.releaseAll();
     if (m.phase !== 'play' || !this.seat.up) { this.was = ''; this.since = me.ticks; return; }
     if (this.legs.ground !== m.ground) { (this.legs as { ground: unknown }).ground = m.ground; this.legs.reset(); }
-    const r = m.runOf(this.seat), at = m.places, key = `${r.at}/${r.side?.stage ?? ''}/${r.side?.got ?? ''}/${r.end ?? ''}`;
+    const r = m.runOf(this.seat), at = m.places, where = `${m.map}/${r.at}/${r.side ? `${r.side.stage}.${r.side.got}` : r.end ?? ''}`;
+    if (r.falls > this.falls) this.sorry.set(where, (this.sorry.get(where) ?? 0) + 1);
+    this.falls = r.falls;
+    this.legs.slips = this.slips * 0.72 ** Math.min(5, this.sorry.get(where) ?? 0);
+    this.look(r.at);
+    const key = `${r.at}/${r.side?.stage ?? ''}/${r.side?.got ?? ''}/${r.end ?? ''}`;
     if (key !== this.was) { this.was = key; this.since = me.ticks; this.wait = -1; }
     // A moment to look at what comes next.
     if (this.wait < 0) this.wait = me.ticks + Math.floor(this.w.look * (0.3 + Math.random()));

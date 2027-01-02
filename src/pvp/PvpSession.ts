@@ -1,5 +1,6 @@
 import { BotClient } from '../bot/BotClient';
 import { Brain } from '../bot/Brain';
+import { Study } from '../bot/study';
 import { SKILLS } from '../bot/skill';
 import type { Game } from '../game/Game';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
@@ -50,6 +51,8 @@ export class PvpSession {
   readonly mates: BotClient[];
   readonly foes: BotClient[];
   readonly brains: Brain[] = [];
+  /** What each side has found out about the other in this match: the bots against you, and those beside you. */
+  readonly studies = [new Study(), new Study()] as const;
   /** Talking with one's own side, where there is one. */
   readonly talk: MateTalk | null;
   /** Something a mate says. */
@@ -63,7 +66,7 @@ export class PvpSession {
     const server = game.server, you = game.playerId, [yours, theirs] = teamSizes(setup.teams);
     const make = (id: string, name: string, side: number, i: number): BotClient => {
       const brain = drill ? null : new Brain({ world: server.world }, SKILLS[setup.level]), bot = new BotClient(server, id, name, brain ?? new ShieldDummy(drill!, server.world), startOf(side, i), side === 1);
-      if (brain) this.brains.push(brain);
+      if (brain) { this.brains.push(brain); brain.share(this.studies[side]); }
       bot.bars = (p) => this.left(p);
       return bot;
     };
@@ -96,8 +99,11 @@ export class PvpSession {
   }
 
   private turn = 0;
+  private round = 1;
   private tick(): void {
     this.match.tick();
+    // One more round they have met: from now on they know a little more.
+    if (this.match.state.round > this.round) { this.round = this.match.state.round; for (const s of this.studies) s.round(); }
     this.talk?.tick();
     // Whoever acts first within a tick has a slight edge: take turns.
     const all = this.bots, n = all.length;

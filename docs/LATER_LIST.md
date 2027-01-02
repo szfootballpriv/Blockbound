@@ -37,18 +37,21 @@ Written down from the user's messages. **Order the user set: first the stage (al
 - [x] 14. Bear stronger, gorilla weaker
 - [x] 15. Polar bear stronger than the other bears: as strong as a rhino
 - [x] 16. Elephant seal (new)
+- [ ] 23. Animals live in their real biomes (user, 2 Jan: "Also add to the list animals should be in their real biomes.")
 
 ## World and menus
 
 - [x] 17. The yellow grass of the savanna as a block of its own, and the same for every other kind of grass
 - [x] 18. A place to look at your own inventory in creative mode
 - [x] 19. Trial chambers much closer to Java: bigger, far more vaults and the rest; chance of an ominous bottle a bit higher
+- [ ] 24. The background of the menu: something cool, the cool parts of the game (user, 2 Jan: "change the background to something cool like the cool parts of the game idk something good whatever it may be")
 
 ## Bots, in every mode
 
-- [ ] 20. Bots learn how you and your team play during a match (after a couple of rounds; Battle Box has nine) and start fresh in a new game
-- [ ] 21. Bots try new tactics during the rounds and in new games
-- [ ] 22. The player does not always start on the left: left, middle left, middle right or right, by turns
+- [x] 20. Bots learn how you and your team play during a match (after a couple of rounds; Battle Box has nine) and start fresh in a new game
+- [x] 21. Bots try new tactics during the rounds and in new games
+- [x] 22. The player does not always start on the left: left, middle left, middle right or right, by turns
+- [x] 25. Bots in Survival Games run at full speed (user, 2 Jan: "In survival games bots don't run at full speed")
 
 ## The user's words
 

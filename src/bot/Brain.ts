@@ -2,14 +2,15 @@ import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import { PLAYER_DEAD, type PlayerEvent } from '../game/protocol';
 import { CROSSBOW_SPEED, SPEAR_REACH, attackStrengthDelay, getItem, type EffectId } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
-import { BUFF_POTIONS, HEAL_POTION } from '../pvp/kit';
+import { BUFF_POTIONS, HEAL_POTION, type BotLevel } from '../pvp/kit';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
 import { AIR, COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_OPAQUE, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
 import type { BotClient, Player, Rival } from './BotClient';
 import { bodyFooting, clearRun, footing, Navigator } from './nav';
 import { Senses, type Belief } from './senses';
-import type { Skill } from './skill';
+import { SKILLS, type Skill } from './skill';
+import { LEARNS, Study, TACTICS, Ways, against, suits, withTactic, type Tactic } from './study';
 
 /** What the bot is busy with (one thing at a time, as with hands). */
 export type Doing = 'wait' | 'search' | 'post' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue' | 'potion' | 'restock' | 'pearl';
@@ -158,11 +159,63 @@ export class Brain implements Player {
   private bag: { next: number; put: number; clicks: number[] } | null = null;
   private noBagUntil = 0;
 
-  constructor(private me0: { world: BotClient['server']['world'] }, readonly skill: Skill, private rand: () => number = Math.random) {
+  /** What it can do at its best, by its level; and what it does of it just now (see `study`). */
+  skill: Skill;
+  constructor(private me0: { world: BotClient['server']['world'] }, readonly base: Skill, private rand: () => number = Math.random) {
+    this.skill = base;
+    const level = (Object.keys(SKILLS) as BotLevel[]).find((l) => SKILLS[l] === base);
+    this.learns = LEARNS[level ?? 'hard'];
+    this.ways = new Ways(TACTICS, rand);
     this.senses = this.eyes();
     this.nav = new Navigator(me0.world);
-    this.patience = skill.patience;
+    this.patience = base.patience;
   }
+
+  // --- Getting to know the other one, and trying things (see study.ts) ------------------------------
+
+  /** What it has found out in this match; those of a side share theirs (`share`). */
+  study = new Study();
+  /** Somebody else says when a round is over. */
+  private shared = false;
+  share(s: Study): void { this.study = s; this.shared = true; }
+  /** Plays every round the same, for measuring. */
+  fixed = false;
+  readonly learns: number;
+  readonly ways: Ways<Tactic>;
+  private began = -1;
+  private mine = 20;
+  private theirs = 20;
+  private got = 0;
+  private gave = 0;
+  private since = 0;
+
+  /** The round is over for it: how did that go? */
+  private judge(): void {
+    if (this.began < 0) return;
+    this.began = -1;
+    this.ways.result(this.mine <= 0 ? -1 : this.theirs <= 0 ? 1 : (this.mine - this.theirs) / 12);
+    if (!this.shared) this.study.round();
+  }
+  /** How to go about it: by what is in the bag, by what the other one does, and by what has worked. */
+  private decide(me: BotClient): void {
+    this.got = this.gave = 0;
+    this.since = me.ticks;
+    if (this.fixed) return;
+    const rival = this.rivalId(me), y = rival ? this.study.style(rival) : null, k = rival ? this.study.sure(rival) * this.learns : 0;
+    const bow = this.unloaded(me) >= 0 || this.loaded(me) >= 0 || (this.has(me, id('bow')) && this.arrowsLeft(me)), bag = Object.values(TRICK_ITEM).some((i) => this.has(me, i)), high = this.slot(me, (i) => getItem(i)?.tool?.kind === 'mace' || getItem(i)?.tool?.kind === 'spear') >= 0;
+    this.ways.pick((t) => (t === 'afar' ? bow : t === 'tricks' ? bag : t === 'above' ? high : true) ? (y ? suits(t, y, k) : 1) * (t === 'even' ? 1.3 : 1) : 0, this.learns);
+    this.adapt(me);
+  }
+  private knows = '';
+  /** The habits of the moment: those of its level, turned a little by what it is trying and by whom it has before it. */
+  private adapt(me: BotClient): void {
+    const rival = this.knows = this.rivalId(me);
+    if (this.fixed) return;
+    const sure = rival ? this.study.sure(rival) : 0, s = withTactic(this.base, this.ways.now, this.learns, sure);
+    this.skill = rival ? against(s, this.study.style(rival), sure * this.learns) : s;
+    for (const m of this.minds.values()) m.foresight = this.skill.foresight;
+  }
+  private rivalId(me: BotClient): string { return (me.fighting !== null && me.rivals.get(me.fighting)?.playerId) || me.foes()[0]?.playerId || ''; }
 
   /** Where it knows or thinks the others are. */
   known(me: BotClient): { r: Rival; b: Belief }[] {
@@ -178,9 +231,10 @@ export class Brain implements Player {
   noticed(id: number, event: PlayerEvent): void { this.pending.push({ id, event }); }
   private pending: { id: number; event: PlayerEvent }[] = [];
   private hurtNow = 0;
-  hurt(amount: number): void { this.hurtNow += amount; }
+  hurt(amount: number): void { this.hurtNow += amount; this.got++; this.mine -= amount; }
 
   renewed(): void {
+    this.judge();
     for (const m of this.minds.values()) m.reset();
     this.senses.reset();
     this.nextPick = 0;
@@ -240,6 +294,11 @@ export class Brain implements Player {
     while (this.hurtTimes.length && this.hurtTimes[0] < now - 60) this.hurtTimes.shift();
     this.look(me);
     const b = this.senses.belief(now);
+    if (this.began < 0) { this.began = now; this.decide(me); } else if (this.rivalId(me) !== this.knows) this.adapt(me);
+    // It gets the worst of it: something else.
+    else if (this.got - this.gave >= 5 && now - this.since > 240 && this.chance(0.02 + 0.06 * this.learns)) { this.ways.result(-0.6); this.decide(me); }
+    this.mine = me.stats.health + (me.stats.absorption ?? 0); this.theirs = me.rivalHealth ?? 20;
+    if (b?.inView && me.fighting !== null) this.study.watch(this.knows, b, Math.hypot(b.x - me.physics.x, b.z - me.physics.z), b.x - me.physics.x, b.z - me.physics.z, now, now - this.began);
     input.forward = input.strafe = 0;
     input.jump = input.sneak = input.attack = false;
     input.sprint = false;
@@ -280,7 +339,12 @@ export class Brain implements Player {
     // (Where there are many others it gives its mind to those who are not far off.)
     const now = me.ticks, all = me.foes(), q = me.physics, foes = all.length > 6 ? all.filter((r) => r.id === me.fighting || Math.hypot(r.x - q.x, r.z - q.z) < 52) : all;
     for (const r of foes) if (!this.minds.has(r.id)) this.minds.set(r.id, this.minds.size ? this.eyes() : this.senses);
-    for (const { id, event } of this.pending) if (me.isFoe(id)) this.minds.get(id)?.noticed(now, event);
+    for (const { id, event } of this.pending) if (me.isFoe(id)) {
+      this.minds.get(id)?.noticed(now, event);
+      const r = me.rivals.get(id);
+      if (event === 'swing' && r && Math.hypot(r.x - q.x, r.z - q.z) < 6) this.study.swung(r.playerId, r.look.main, now);
+      if (event === 'hurt' && id === me.fighting) this.gave++;
+    }
     this.pending = [];
     // (Making something of each look also counts how long shields and bows have been up.)
     for (const r of foes) { const m = this.minds.get(r.id)!; m.look(me, r, foes.length > 3 && r.id !== me.fighting && Math.hypot(r.x - q.x, r.z - q.z) > 8 ? 4 : 1); if (foes.length > 1) m.belief(now); }
@@ -416,11 +480,15 @@ export class Brain implements Player {
   private turn(me: BotClient, yaw: number, pitch: number, steady = false): void {
     const s = this.skill, k = steady ? 0.3 : 1;
     const dy = wrap(yaw + this.drift.yaw * k - me.yaw), dp = pitch + this.drift.pitch * k - me.pitch;
-    const cap = s.turn * DEG, dist = Math.hypot(dy, dp);
+    // (Two thoughts in one tick still have only one wrist.)
+    if (this.wrist.at !== me.ticks) this.wrist = { at: me.ticks, went: 0 };
+    const cap = Math.max(0, s.turn * DEG - this.wrist.went), dist = Math.hypot(dy, dp);
     const step = Math.min(cap, dist * s.settle + Math.min(dist, 0.4 * DEG)), f = dist > 1e-6 ? step / dist : 0;
+    this.wrist.went += step;
     me.yaw = wrap(me.yaw + dy * f);
     me.pitch = Math.max(-1.56, Math.min(1.56, me.pitch + dp * f));
   }
+  private wrist = { at: -1, went: 0 };
 
   private lookAt(me: BotClient, x: number, y: number, z: number, steady = false): void {
     const dx = x - me.physics.x, dz = z - me.physics.z;

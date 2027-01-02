@@ -14,12 +14,13 @@ import type { Seat, Standing } from '../match';
 import type { ServerPlayer } from '../../server/GameServer';
 import { aimInto, slotWith } from './hands';
 import { armorOf, bare, bladeOf, spare } from './spare';
+import { RAID, RaidNotes, type Raid } from './raidNotes';
 import { Legs, flood, type Far, type Ground, type Spot, type WayOptions } from './legs';
 
 /** How good a bot is at this: how often it thinks, how quickly it goes through a chest, how far it looks for a fight, and how sure of itself it bridges. */
-export const WITS: Record<BotLevel, { think: number; grab: number; keen: number; quick: boolean; sees: number }> = {
-  easy: { think: 22, grab: 11, keen: 6, quick: false, sees: 22 }, normal: { think: 15, grab: 7, keen: 8, quick: false, sees: 30 },
-  hard: { think: 11, grab: 5, keen: 10, quick: true, sees: 40 }, expert: { think: 8, grab: 3, keen: 12, quick: true, sees: 48 },
+export const WITS: Record<BotLevel, { think: number; grab: number; keen: number; quick: boolean; sees: number; /** How often it runs in jumps, where there is room for it. */ runs: number }> = {
+  easy: { think: 22, grab: 11, keen: 6, quick: false, sees: 22, runs: 0.5 }, normal: { think: 15, grab: 7, keen: 8, quick: false, sees: 30, runs: 0.85 },
+  hard: { think: 11, grab: 5, keen: 10, quick: true, sees: 40, runs: 1 }, expert: { think: 8, grab: 3, keen: 12, quick: true, sees: 48, runs: 1 },
 };
 
 /** What one likes to have at hand, in this order: after the blade, the blocks and the bow. */
@@ -43,6 +44,11 @@ export class RaiderBrain implements Player {
   protected duel = -1;
   protected open: { chest: LootChest; next: number; since: number } | null = null;
   protected round = 0;
+  /** What its side has learned in this match, and how it goes about this round. */
+  readonly notes: RaidNotes;
+  raid: Raid = 'gear';
+  private lasted = 0;
+  private took = 0;
   /** For the tests: chests searched, bridges begun. */
   opened = 0; bridges = 0;
 
@@ -50,17 +56,24 @@ export class RaiderBrain implements Player {
     this.fighter = new Brain({ world: match.server.world }, SKILLS[level]);
     this.ground = match.land;
     this.legs = new Legs(this.ground, 0);
-    this.legs.quick = WITS[level].quick;
+    this.legs.quick = WITS[level].quick; this.legs.flows = WITS[level].runs;
+    this.notes = RaidNotes.of(match, seat.team);
+    this.fighter.share(this.notes.study);
   }
   noticed(id: number, e: PlayerEvent): void { this.fighter.noticed?.(id, e); }
-  hurt(n: number): void { this.fighter.hurt?.(n); this.hurtAt = this.now; }
+  hurt(n: number): void { this.fighter.hurt?.(n); this.hurtAt = this.now; if (this.last && this.last.d < 7) this.notes.struck(); }
   protected hurtAt = -999; protected now = 0;
   renewed(): void { this.fighter.renewed?.(); this.legs.reset(); this.job = null; this.span = null; this.open = null; this.duel = -1; this.thought = -99; }
 
   play(me: BotClient): void {
     const m = this.match, w = WITS[this.level], p = me.physics;
     this.now = me.ticks;
-    if (this.round !== m.round) { this.round = m.round; this.seen.clear(); this.renewed(); }
+    if (this.round !== m.round) {
+      if (this.round) { this.notes.ways.result(Math.min(1, this.lasted / Math.max(1, m.lastPlayed) * 1.5 - 1 + (this.seat.kills - this.took) * 0.25), this.raid); this.notes.settle(this.round); }
+      this.round = m.round; this.seen.clear(); this.renewed();
+      this.raid = this.notes.choose(); this.took = this.seat.kills; this.lasted = 0;
+    }
+    if (m.phase === 'play' && this.seat.up) this.lasted = m.played;
     if (m.phase === 'count') { me.input.releaseAll(); return; }
     const told = m.orderOf(this.seat);
     if (told !== this.order) { this.order = told; this.giving = null; this.healing = -1; if (this.open) { me.closeBag(); this.open = null; } this.legs.reset(); this.job = null; this.span = null; this.thought = -99; }
@@ -70,9 +83,8 @@ export class RaiderBrain implements Player {
     if (this.holdsBack(me, foe)) { this.duel = -1; me.fighting = null; } else if (this.fights(me, foe)) return;
     if (me.fighting !== null && this.duel < me.ticks) me.fighting = null;
     me.input.releaseAll();
-    if (this.hand(me)) return;
-    if (this.sort(me, foe)) return;
-    if (this.eat(me, foe)) return;
+    if (this.legs.leapOn(me)) return;
+    if (this.hand(me) || this.sort(me, foe) || this.eat(me, foe)) { this.legs.cling(me); return; }
     const here = p.onGround || p.inWater ? this.ground.under(p.x, p.y, p.z) : null;
     if (here && me.ticks - this.thought >= (this.job ? w.think * 3 : w.think) && m.mayThink()) { this.thought = me.ticks; this.think(me, here); }
     const j = this.job;
@@ -132,14 +144,14 @@ export class RaiderBrain implements Player {
   protected lookAgain = 0;
 
   protected fights(me: BotClient, foe: { r: Rival; d: number; sees: boolean } | null): boolean {
-    const w = WITS[this.level], p = me.physics, now = me.ticks;
+    const keen = WITS[this.level].keen + RAID[this.raid].keen, p = me.physics, now = me.ticks;
     if (!foe) { return this.duel > now && now - this.hurtAt < 30 ? (this.fight(me), true) : false; }
     const flat = Math.hypot(foe.r.x - p.x, foe.r.z - p.z), level = Math.abs(foe.r.y - p.y) < 3.2, struck = now - this.hurtAt < 40;
     // Out of the border one goes on; everything else waits.
     if (this.match.outside(p.x, p.z, this.match.halfAt(40)) > 0 && flat > 4) return false;
-    if (this.duel > now) { if (flat < 26) { if (flat < w.keen && level) this.duel = Math.max(this.duel, now + 30); if (this.trick(me, foe, flat)) return true; this.fight(me); return true; } this.duel = -1; return false; }
+    if (this.duel > now) { if (flat < 26) { if (flat < keen && level) this.duel = Math.max(this.duel, now + 30); if (this.trick(me, foe, flat)) return true; this.fight(me); return true; } this.duel = -1; return false; }
     // On a bridge of its own it goes on unless somebody is right there.
-    const close = foe.sees && flat < (this.legs.building ? 4 : w.keen) && level && (flat < 4.5 || this.canGet(me, foe.r));
+    const close = foe.sees && flat < (this.legs.building ? 4 : keen) && level && (flat < 4.5 || this.canGet(me, foe.r));
     if (close) { this.duel = now + 50; this.stop(me); this.fight(me); return true; }
     // From farther off with a bow, now and then.
     if (foe.sees && flat < 24 && now % 20 === 0 && this.shots(me) && Math.random() < (struck ? 0.5 : 0.12)) { this.duel = now + 70; this.stop(me); this.fight(me); return true; }
@@ -150,6 +162,7 @@ export class RaiderBrain implements Player {
     const p = me.physics, i = me.input;
     // (On to a ladder that leads down it does go over the edge, and down to ground that is right there.)
     const n = this.legs.ahead;
+    if (this.legs.sure) { this.held = 0; return; }
     if (n?.how === 'climb' || (n?.how === 'drop' && Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z) < 1.3)) { this.held = 0; return; }
     if (!p.onGround || i.sneak || i.jump || (!i.forward && !i.strafe) || !this.edge(me)) { if (p.onGround) this.held = 0; return; }
     if (this.lands(me, i.forward, i.strafe, false)) { this.held = 0; return; }
@@ -448,20 +461,25 @@ export class RaiderBrain implements Player {
     // (By the ways it will take: none of them outside the border.)
     const avoid = this.ways().avoid, mine = flood(this.ground, here, 60, 3, avoid ? (s) => !avoid(s) : undefined), others = m.inIt.filter((s) => s !== this.seat && s.team === this.seat.team).map((s) => m.goingFor.get(s));
     // What can be walked to, the best of what is near first.
+    const way = RAID[this.raid];
     let best: { c: LootChest; at: Spot } | null = null, least = Infinity;
     const fresh = m.chests.filter((c) => !this.seen.has(keyOf(c)) && !others.includes(keyOf(c)) && m.outside(c.x + 0.5, c.z + 0.5, later - 1) === 0 && m.above(c.y, m.lidAt(500)) === 0);
     for (const c of fresh) {
       const at = this.beside(mine, c);
-      if (at && at.far - c.tier * 4 < least) { least = at.far - c.tier * 4; best = { c, at: at.spot }; }
+      if (at && at.far - c.tier * way.tier < least) { least = at.far - c.tier * way.tier; best = { c, at: at.spot }; }
     }
+    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= way.blade && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= way.worn, sure = this.notes.sure, foes = this.order?.do === 'loot' ? [] : me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5 * way.far && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4))
+      // (The nearest; but whoever has been putting everybody out rather not, unless there is nobody else.)
+      .map((f) => ({ ...f, w: f.d + this.notes.threat(m.seat(f.r.playerId)) * 10 * sure })).sort((a, b) => a.w - b.w);
+    const hunt = () => { for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = mine.of(s); if (k < Infinity && (armed || k < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return true; } } return false; };
+    if (this.raid === 'rush' && armed && hunt()) return;
     if (best) { this.take({ kind: 'chest', chest: best.c, at: best.at }, me); return; }
     // Somebody within reach, once it has something to fight with.
-    const armed = Math.max(0, ...me.inventory.slots.map(bladeOf)) >= 9 && (me.inventory.armor ?? []).filter((o) => armorOf(o) > 3).length >= 2, foes = this.order?.do === 'loot' ? [] : me.foes().map((r) => ({ r, d: Math.hypot(r.x - p.x, r.z - p.z) })).filter((f) => f.d < WITS[this.level].sees * 1.5 && m.outside(f.r.x, f.r.z, soon) === 0 && (me.ticks > this.shun.till || Math.hypot(f.r.x - this.shun.x, f.r.z - this.shun.z) > 4)).sort((a, b) => a.d - b.d);
-    for (const f of foes) { const s = this.ground.under(f.r.x, f.r.y, f.r.z), k = mine.of(s); if (k < Infinity && (armed || k < 14 || !fresh.length)) { this.take({ kind: 'go', at: { x: s!.x + 0.5, y: s!.h, z: s!.z + 0.5 }, why: 'hunt' }, me); return; } }
+    if (hunt()) return;
     if (this.o.bridges) {
       const goals: { v: number; at: { x: number; y: number; z: number }; job: () => NonNullable<RaiderBrain['job']> | null }[] = [];
-      for (const c of fresh) goals.push({ v: Math.hypot(c.x - p.x, c.z - p.z) - c.tier * 3 + Math.random() * 5, at: c, job: () => { const at = this.beside(null, c); return at ? { kind: 'chest', chest: c, at: at.spot } : null; } });
-      if (armed || !fresh.length) for (const f of foes.slice(0, 3)) goals.push({ v: f.d + 2, at: f.r, job: () => ({ kind: 'go', at: { x: f.r.x, y: f.r.y, z: f.r.z }, why: 'hunt' }) });
+      for (const c of fresh) goals.push({ v: Math.hypot(c.x - p.x, c.z - p.z) - c.tier * way.tier * 0.75 + Math.random() * 5, at: c, job: () => { const at = this.beside(null, c); return at ? { kind: 'chest', chest: c, at: at.spot } : null; } });
+      if (armed || !fresh.length) for (const f of foes.slice(0, 3)) goals.push({ v: f.w + (this.raid === 'rush' ? -8 : 2), at: f.r, job: () => ({ kind: 'go', at: { x: f.r.x, y: f.r.y, z: f.r.z }, why: 'hunt' }) });
       goals.sort((a, b) => a.v - b.v);
       for (const g of goals.slice(0, 4)) { const j = g.job(); if (!j) continue; const to = j.kind === 'chest' ? j.at : this.ground.under(j.at.x, j.at.y, j.at.z); if (to && this.plan(mine, to)) { this.take(j, me); return; } }
     }

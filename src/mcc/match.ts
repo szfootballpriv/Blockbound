@@ -121,6 +121,8 @@ export abstract class MccMatch {
   protected results: ResultRow[] | undefined;
   /** So many ticks this round has been played. */
   played = 0;
+  /** And so many the one before. */
+  lastPlayed = 0;
   /** It is over and swept: its place can be used again. */
   gone = false;
   private maps: string[] = [];
@@ -232,6 +234,16 @@ export abstract class MccMatch {
     this.grounds = null;
   }
   marks(name: string): Mark[] { return (this.canvas.marks[name] ?? []).map((m) => ({ ...m, x: m.x + this.ox, z: m.z + this.oz })); }
+  /**
+   * The place of one of a group in a row of them: left, middle left, middle
+   * right, right by turns, a step on every round, and in each match from
+   * another one on. So nobody always begins on the same side.
+   */
+  protected inRow(row: readonly Mark[], who: readonly Seat[], s: Seat): Mark {
+    const yaw = row[0]?.yaw ?? 0, along = (m: Mark) => m.x * Math.cos(yaw) - m.z * Math.sin(yaw), l = [...row].sort((a, b) => along(a) - along(b));
+    return l[(Math.max(0, who.indexOf(s)) + this.shift + this.round) % l.length];
+  }
+  private readonly shift = Math.floor(Math.random() * 12);
   /** Is a place in one of the map's zones of this name? */
   inZone(name: string, x: number, y: number, z: number): boolean { return this.zoneAt(name, x, y, z) >= 0; }
   zoneAt(name: string, x: number, y: number, z: number): number {
@@ -442,6 +454,7 @@ export abstract class MccMatch {
     this.round++;
     this.phase = 'count';
     this.timer = this.countTicks;
+    this.lastPlayed = this.played;
     this.played = 0;
     this.ring = undefined;
     for (const s of this.inIt) { s.up = true; s.down = null; s.by = null; s.rise = 0; }

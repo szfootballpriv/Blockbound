@@ -1,7 +1,7 @@
 import type { BotClient } from '../../bot/BotClient';
 import { tickPhysics, type MoveInput, type PhysicsState } from '../../player/physics';
 import { AIR, SLIPPERINESS } from '../../world/blocks';
-import { Search, codeOf, wayKey, type Ground, type Spot, type Step, type WayOptions } from './ground';
+import { Search, codeOf, nasty, wayKey, type Ground, type Spot, type Step, type WayOptions } from './ground';
 
 export { Ground, codeOf, findWay, flood, wayKey, Far, type Spot, type WayOptions } from './ground';
 
@@ -47,13 +47,18 @@ export class Legs {
   quick = false;
   /** How often it goes along in jumps where there is room for them, as people in a hurry do: 0 to 1. */
   bounds = 0;
+  /** Keeps its run over steps and small drops, rather than coming down on each of them, for land with hills in it: how much of that in jumps, 0 to 1. */
+  flows: number | null = null;
+  /** Such a run it is in the middle of: to which step of which way, in jumps or on its feet, and until when at most. */
+  private flow: { path: Step[]; to: number; hops: boolean; since: number; /** Where it will be, tick by tick (x, z). */ trace: number[] } | null = null;
+  private dull = 0; private settle = 0;
   /** Counted for the tests. */
   bounced = 0; jumps = 0; plans = 0; placed = 0;
 
   /** `slips`: how often a jump goes wrong as it does for people, 0 to 1. */
-  constructor(readonly ground: Ground, private slips = 0, private rand: () => number = Math.random) {}
+  constructor(readonly ground: Ground, public slips = 0, private rand: () => number = Math.random) {}
 
-  reset(): void { this.path = []; this.search = null; this.flight = null; this.run = null; this.tries = 0; this.planned = -100; this.banned.clear(); this.tried.clear(); this.pause = 0; }
+  reset(): void { this.path = []; this.search = null; this.flight = null; this.run = null; this.flow = null; this.tries = 0; this.planned = -100; this.banned.clear(); this.tried.clear(); this.pause = 0; }
   /** Where its way leads next, for whoever wants to know. */
   get next(): Spot | undefined { return this.path[this.at]; }
   get reachable(): boolean { return this.whole; }
@@ -65,13 +70,17 @@ export class Legs {
   /** As near as one gets, where there is no way all the way. */
   get nearest(): boolean { return !this.whole && this.path.length > 0 && this.at >= this.path.length - 1; }
 
+  /** In a run it has tried out to its end. */
+  get sure(): boolean { return this.flow !== null; }
+  /** In the air in such a run: to where that comes down, before anything else. */
+  leapOn(me: BotClient): boolean { const p = me.physics; return this.flow !== null && !p.onGround && !p.inWater && !p.climbing && this.stream(me); }
   /** In the air, thrown by something else than its own legs: towards where that comes down. */
   fly(me: BotClient, to: { x: number; y: number; z: number }): void { this.flight = null; this.path = []; this.air(me, to); }
   /** Press what it takes to get to a place. `near`: how close is close enough. */
   go(me: BotClient, to: { x: number; y: number; z: number }, o: WayOptions, near = 0.75): Going {
     const r = this.move(me, to, o, near), how = this.path[this.at]?.how;
     // Whatever it does: not over an edge with the speed that is left, unless down is where it wants to go.
-    if (this.bounds && r !== 'there' && how !== 'drop' && how !== 'climb' && !me.input.jump) this.cling(me);
+    if ((this.bounds || me.ticks < this.settle) && r !== 'there' && !this.flow && how !== 'drop' && how !== 'climb' && !me.input.jump) this.cling(me);
     return r;
   }
   private move(me: BotClient, to: { x: number; y: number; z: number }, o: WayOptions, near: number): Going {
@@ -81,7 +90,9 @@ export class Legs {
     if (now - this.asked > 3) this.wasAt = { x: p.x, y: p.y, z: p.z, tick: now };
     this.asked = now;
     if (now - this.banAt > 300 && this.banned.size) { this.banned.clear(); this.tried.clear(); this.banAt = now; }
-    if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing || (this.ground.swims && p.inWater))) { this.flight = null; return 'there'; }
+    if (Math.hypot(p.x - to.x, p.z - to.z) <= near && Math.abs(p.y - to.y) < 1.1 && (p.onGround || p.climbing || (this.ground.swims && p.inWater))) { this.flight = this.flow = null; return 'there'; }
+    if (this.flow && (p.climbing || p.inWater)) this.flow = null;
+    if (this.flow && !p.onGround && this.stream(me)) return 'going';
     if (!p.onGround && !p.climbing && !(this.ground.swims && p.inWater)) {
       const t = this.flight ?? this.nextInAir(p), rung = this.path[this.at];
       if (!this.flight && rung?.kind === 'ladder') this.climb(me, rung);
@@ -102,6 +113,7 @@ export class Legs {
     if (this.ground.swims && p.inWater) { this.flight = null; this.run = null; }
     if (this.dare === now - 1 && p.onGround && this.path[this.at]?.how === 'jump') { this.leap(me, this.path[this.at - 1], this.path[this.at]); return 'going'; }
     const here = this.ground.under(p.x, p.y, p.z);
+    if (!here && this.flow && this.stream(me)) return 'going';
     if (!here) { // on the very rim of something: towards the middle of whatever is next
       const n = this.path[this.at] ?? { x: Math.floor(p.x), z: Math.floor(p.z) };
       this.steer(me, n.x + 0.5, n.z + 0.5, false);
@@ -116,6 +128,8 @@ export class Legs {
     }
     const moved = Math.hypot(to.x - this.goal.x, to.z - this.goal.z) + Math.abs(to.y - this.goal.y);
     let k = this.find(here);
+    // (In full run it cuts corners: that is not off the way.)
+    if (this.flow && k < 0) k = this.at - 1;
     // In the middle of a run-up: that is part of the way, wherever it leads back to.
     if (this.run && this.path[this.run.at] && moved <= 1.5) k = this.run.at - 1;
     // Past the place to jump from without having jumped, as there is ground beyond it too: back for a run at it, or that is no jump for it.
@@ -123,10 +137,10 @@ export class Legs {
     // All but there: the last step is none of the way any more.
     if (this.path.length === 1 && this.whole && k === 0 && moved <= 1.5) { this.steer(me, to.x, to.z, false); if (this.ground.swims && p.inWater && to.y > p.y + 0.02) i.jump = true; return 'going'; }
     if (!this.path.length || k < 0 || moved > 1.5 || (k >= this.path.length - 1 && now - this.planned > 8)) {
-      if (now - this.planned < 4 && this.planned >= 0) { i.forward = 0; return 'going'; }
+      if (now - this.planned < 4 && this.planned >= 0) { if (!this.flow || !this.stream(me)) { i.forward = 0; if (this.flows !== null) this.cling(me); } return 'going'; }
       const left = this.ground.left(me.server.tickCount), s = this.search;
       if (!s || codeOf(s.from) !== codeOf(here) || Math.hypot(to.x - s.to.x, to.z - s.to.z) + Math.abs(to.y - s.to.y) > 1.5) this.search = new Search(this.ground, here, { ...to }, { ...o, banned: this.banned }, near);
-      if (left <= 0 || !this.search!.run(left)) { i.forward = 0; return 'going'; }
+      if (left <= 0 || !this.search!.run(left)) { if (!this.flow || !this.stream(me)) { i.forward = 0; if (this.flows !== null) this.cling(me); } return 'going'; }
       const r = this.search!.found();
       this.search = null;
       this.path = r.steps; this.whole = r.whole; this.goal = { ...to }; this.planned = now; this.plans++; this.run = null;
@@ -141,6 +155,7 @@ export class Legs {
     if (key !== this.tryFor) { this.tryFor = key; this.tries = this.tried.get(key) ?? 0; this.run = null; }
     // In the water: towards it, and up, until there is ground that high.
     if (this.ground.swims && p.inWater && n.how !== 'climb') { this.steer(me, n.x + 0.5, n.z + 0.5, false); i.jump = n.kind === 'water' || n.h > p.y + 0.02 || this.path.slice(this.at, this.at + 3).some((s) => s.kind === 'water'); return 'going'; }
+    if (this.flows !== null && !this.run && this.stream(me)) return 'going';
     switch (n.how) {
       case 'swim': this.steer(me, n.x + 0.5, n.z + 0.5, false); break;
       case 'jump': this.leap(me, this.path[this.at - 1], n); break;
@@ -218,7 +233,7 @@ export class Legs {
     while (k + 1 < this.path.length && this.path[k + 1].how === 'walk' && k < this.at + 11 && this.solid(p, this.path[k + 1])) k++;
     const n = this.path[k], after = this.path[k + 1];
     // Slow down before what needs care.
-    const d = Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z), careful = (!after || ((after.how === 'drop' || after.how === 'climb') && !this.bounds) || after.how === 'bridge') && d < 1.6;
+    const d = Math.hypot(n.x + 0.5 - p.x, n.z + 0.5 - p.z), careful = (!after || ((after.how === 'drop' || after.how === 'climb') && !this.bounds) || after.how === 'bridge') && d < (this.flows !== null && !after ? 0.7 : 1.6);
     // Room enough for a jump on the run, and facing that way already: that is faster than running.
     if (this.bounds && d > 3.4 && p.onGround && me.ticks >= this.nextBound && Math.hypot(p.vx, p.vz) > 0.11 && (p.vx * (n.x + 0.5 - p.x) + p.vz * (n.z + 0.5 - p.z)) / d > 0.1 && this.ground.free(p.x, p.y + 0.01, p.z, 3.05)) {
       if (this.rand() < this.bounds) {
@@ -240,6 +255,83 @@ export class Legs {
       if (!this.ground.free(x, h + 0.01, z)) return false;
     }
     return Math.abs(h - to.h) < 0.6;
+  }
+
+  // --- In full run ------------------------------------------------------------------------------
+
+  /** On in full run, as far along the way as that goes well. False: here it takes more care than that. */
+  private stream(me: BotClient): boolean {
+    const p = me.physics, i = me.input;
+    let f = this.flow;
+    // Pushed aside, or off to somewhere else: what was tried out does not hold any more. (In the air towards it all the same, if it may.)
+    const k = f ? (me.ticks - f.since) * 2 - 2 : 0;
+    if (f && (me.ticks <= f.since || (k < f.trace.length ? Math.hypot(f.trace[k] - p.x, f.trace[k + 1] - p.z) > 0.12 : me.ticks > f.since + f.trace.length / 2 + 4) || (f.path !== this.path && p.onGround && this.stops(me)))) { f = null; this.dull = 0; }
+    if (f && this.by(p, f.path[f.to])) { if (f.path === this.path) this.at = Math.max(this.at, f.to); if (!p.onGround) { const t = f.path[f.to]; this.flight = { x: t.x + 0.5, y: t.h, z: t.z + 0.5 }; } f = null; }
+    if (!f) f = this.plot(me);
+    if (this.flow && !f) this.settle = me.ticks + 10;
+    this.flow = f;
+    if (!f) return false;
+    this.flight = null;
+    const t = f.path[f.to];
+    i.jump = p.onGround && (f.hops || p.horizontalCollision);
+    this.turn(me, Math.atan2(-(t.x + 0.5 - p.x), -(t.z + 0.5 - p.z)));
+    me.pitch += (-0.12 - me.pitch) * 0.2;
+    i.forward = 1; i.sprint = true;
+    if (i.jump) this.bounced++;
+    return true;
+  }
+  /** Would it come to a stand on the ground, if it let go of the keys now? */
+  private stops(me: BotClient): boolean {
+    const s: PhysicsState = { ...me.physics };
+    for (let n = 0; n < 8; n++) tickPhysics(s, this.input(me, me.yaw, 0, false, false), this.ground.world);
+    return s.onGround && s.y > me.physics.y - 1.1;
+  }
+  /** At a step of the way, or over it. */
+  private by(p: PhysicsState, t: Spot): boolean { return Math.hypot(t.x + 0.5 - p.x, t.z + 0.5 - p.z) < 0.75 && p.y > t.h - 0.3 && p.y < t.h + 1.4; }
+  /** How far along the way one can go in one run, tried out with the game's own physics: the farthest place first. */
+  private plot(me: BotClient): Legs['flow'] {
+    const p = me.physics, way = this.path, easy = (k: number) => { const s = way[k], b = way[k - 1]; return !!s && s.kind === 'floor' && (s.how === 'walk' || s.how === 'hop' || (s.how === 'drop' && !!b && b.h - s.h < 3.01)); };
+    if (me.ticks < this.dull || !easy(this.at)) return null;
+    let last = this.at;
+    while (last < this.at + 10 && easy(last + 1)) last++;
+    // (Not at full speed to where the ground ends and it has to build.)
+    if (way[last + 1]?.how === 'bridge') last -= 2;
+    if (last < this.at) return null;
+    const hops = this.rand() < (this.flows ?? 0);
+    for (const k of new Set([last, Math.ceil((this.at + last * 2) / 3), Math.ceil((this.at * 2 + last) / 3), this.at])) {
+      const d = Math.hypot(way[k].x + 0.5 - p.x, way[k].z + 0.5 - p.z);
+      if (d < 1.3) break;
+      for (const h of hops ? [true, false] : [false, true]) { const trace = this.rolls(me, k, h), n = trace.length / 2; if (n && d / n > 0.17) return { path: way, to: k, hops: h, since: me.ticks, trace }; }
+    }
+    this.dull = me.ticks + 5;
+    return null;
+  }
+  /** Where it is tick by tick when it runs straight to a step of the way: nothing if that does not work out, hurts, or cannot be stopped there. */
+  private rolls(me: BotClient, k: number, hops: boolean): number[] {
+    const trace: number[] = [];
+    const s: PhysicsState = { ...me.physics }, t = this.path[k], w = this.ground.world, c = { x: t.x + 0.5, y: t.h, z: t.z + 0.5 };
+    let yaw = me.yaw, low = t.h, top = s.y, struck = 0, hit = s.horizontalCollision;
+    for (let i = Math.max(0, this.at - 1); i < k; i++) low = Math.min(low, this.path[i].h);
+    const ok = (): boolean => {
+      if (s.y < low - 0.6 || s.inWater || s.inLava || s.climbing) return false;
+      if (s.onGround) { if (top - s.y > 3.01) return false; top = s.y; } else top = Math.max(top, s.y);
+      const x = Math.floor(s.x), y = Math.floor(s.y + 0.01), z = Math.floor(s.z);
+      return !nasty(w.getBlockOr(x, y, z, AIR)) && !(s.onGround && nasty(w.getBlockOr(x, y - 1, z, AIR))) && s.stuck === undefined || (s.stuck ?? -1) < 0;
+    };
+    const most = Math.min(44, Math.ceil(Math.hypot(c.x - s.x, c.z - s.z) / 0.17) + 2);
+    for (let n = 1; n <= most; n++) {
+      let d = (Math.atan2(-(c.x - s.x), -(c.z - s.z)) - yaw + Math.PI) % (Math.PI * 2); if (d < 0) d += Math.PI * 2; d -= Math.PI;
+      yaw += Math.max(-0.7, Math.min(0.7, d));
+      tickPhysics(s, this.input(me, yaw, 1, true, s.onGround && (hops || hit)), w);
+      hit = s.horizontalCollision; trace.push(s.x, s.z);
+      if (!ok() || (hit && ++struck > 4)) return [];
+      if (!this.by(s, t)) continue;
+      // And there, or a little farther, one could stop.
+      for (let m = 0; m < 26 && !s.onGround; m++) { const a = this.airKeys(s, c); tickPhysics(s, this.input(me, a.yaw, a.forward, a.sprint, false), w); if (!ok()) return []; }
+      for (let m = 0; m < 8; m++) { tickPhysics(s, this.input(me, yaw, 0, false, false), w); if (!ok()) return []; }
+      return s.onGround ? trace : [];
+    }
+    return [];
   }
 
   /** What to press in the air to come down on a place: forward while it would fall short, back when it would go past. */
@@ -363,7 +455,7 @@ export class Legs {
   /** When it ran off an edge to jump in the very next tick. */
   private dare = -1;
   /** Not over the edge with whatever speed is left: hold on to it. */
-  private cling(me: BotClient): void {
+  cling(me: BotClient): void {
     const p = me.physics, s: PhysicsState = { ...p };
     if (!p.onGround || this.dare === me.ticks) return;
     tickPhysics(s, this.input(me, me.yaw, me.input.forward, me.input.sprint, false), this.ground.world);

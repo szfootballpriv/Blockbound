@@ -5,7 +5,9 @@ import type { ParkourTag } from '../games/parkourTag';
 import type { Seat } from '../match';
 import { slotWith } from './hands';
 import { Legs, flood, type Far, type Ground, type Spot, type WayOptions } from './legs';
+import { LEARNS } from '../../bot/study';
 import { FEET } from './skill';
+import { TagNotes, type Hunt, type Run } from './tagNotes';
 
 /** How good a bot is at this: ticks behind what goes on, how often it thinks again, how far it reaches out, how well it chooses, how far off (in steps of the hunter) it takes to its heels, how often it goes along in jumps, and how far ahead of a runner it aims. */
 const WITS: Record<BotLevel, { late: number; think: number; reach: number; blunder: number; clicks: number; wary: number; bounds: number; lead: number }> = {
@@ -35,7 +37,20 @@ export class TagBrain implements Player {
   private click = 0;
   private readonly o: WayOptions;
 
+  /** What its side has learned in this match, and what it tries this round. */
+  readonly notes: TagNotes;
+  hunts: Hunt = 'after';
+  runs: Run = 'laps';
+  private inRound = 0;
+  private hunted = false;
+  /** How long in this round it was up itself, and those it was after. */
+  private lasted = 0;
+  private readonly lasting = new Map<string, number>();
+  private fell = false;
+  private at = { x: 0, z: 0, arena: 0 };
+
   constructor(private match: ParkourTag, private seat: Seat, private level: BotLevel) {
+    this.notes = TagNotes.of(match, seat.team);
     this.ground = match.arena;
     this.legs = new Legs(this.ground, FEET[level].slips); this.legs.bounds = WITS[level].bounds;
     this.o = { drop: 12, most: 2500 };
@@ -46,9 +61,43 @@ export class TagBrain implements Player {
     const m = this.match, now = `${m.round}${m.phase}${m.choosing}`;
     me.input.releaseAll();
     if (now !== this.wasIn) { this.wasIn = now; this.goal = null; this.thought = -99; this.legs.reset(); }
+    if (this.inRound !== m.round) this.judge();
     if (m.choosing) { this.wait(me); return; }
+    if (m.phase === 'play') this.keep(me);
     this.watch(me);
     if (m.isHunter(this.seat)) { if (m.phase === 'count') this.den(me); else this.hunt(me); } else this.flee(me);
+  }
+
+  // --- From round to round ------------------------------------------------------------------
+
+  /** A new round: how did the last one go, and with what? */
+  private judge(): void {
+    const all = this.match.roundTicks, n = this.notes;
+    // (Whoever was still up when it ended, got through.)
+    if (!this.hunted && !this.fell && this.lasted) this.lasted = all;
+    if (this.inRound && this.lasted) {
+      if (this.hunted) {
+        const l = [...this.lasting].map(([id, t]) => [id, Math.min(1, t / all)] as const);
+        n.settle(this.inRound, new Map(l));
+        if (l.length) n.hunts.result(1 - 1.6 * l.reduce((a, [, t]) => a + t, 0) / l.length, this.hunts);
+      } else {
+        n.runs.result(2 * Math.min(1, this.lasted / all) - 1, this.runs);
+        // Caught: not there again.
+        if (this.fell) n.lost(this.at.x, this.at.z, this.at.arena);
+      }
+    }
+    this.inRound = this.match.round; this.lasted = 0; this.fell = false; this.lasting.clear();
+  }
+  private keep(me: BotClient): void {
+    const m = this.match, n = this.notes, wits = LEARNS[this.level];
+    if (!this.lasted) {
+      // It has begun: what to try this time.
+      this.hunted = m.isHunter(this.seat);
+      if (this.hunted) this.hunts = n.hunts.pick((h) => (h === 'after' ? 1 : h === 'before' ? 1.1 : 0.7), wits); else this.runs = n.runs.pick((r) => (r === 'laps' ? 1.5 : 1), wits);
+    }
+    if (this.seat.up) { this.lasted = Math.max(1, m.played); this.at = { x: me.physics.x, z: me.physics.z, arena: m.arenaOf(this.seat) }; } else this.fell = true;
+    if (this.hunted) for (const r of m.runners(m.other(this.seat.team))) if (r.up || !this.lasting.has(r.id)) this.lasting.set(r.id, Math.max(1, m.played));
+    if (me.ticks % 10 === 0) for (const [id, k] of this.known) if (me.ticks - k.tick < 12) { const s = m.seat(id); if (s && this.hunted) n.sawRunner(s, k.x, k.z, m.arenaOf(this.seat)); else if (s) n.sawHunter(k.x, k.z, m.arenaOf(this.seat)); }
   }
 
   // --- What it knows ------------------------------------------------------------------------
@@ -98,19 +147,22 @@ export class TagBrain implements Player {
     if (me.ticks - this.thought >= w.think && here) {
       this.thought = me.ticks;
       const far = this.far = flood(this.ground, here, 110, 12), was = this.target;
+      const sure = this.notes.sure, ease = (id: string) => { const s = sure > 0 ? this.match.seat(id) : undefined; return s ? this.notes.easy(s) : 0.5; };
       let best = Infinity; this.target = null;
       for (const [id, k] of this.known) {
-        const d = far.of(this.spotOf(k)), c = (d < Infinity ? d : 60 + Math.hypot(k.x - p.x, k.z - p.z)) + (me.ticks - k.tick) * 0.25 + Math.random() * w.blunder - (id === was ? 4 : 0) - (id === this.match.orderOf(this.seat)?.foe?.id ? 200 : 0);
+        const d = far.of(this.spotOf(k)), c = (d < Infinity ? d : 60 + Math.hypot(k.x - p.x, k.z - p.z)) + (me.ticks - k.tick) * 0.25 + Math.random() * w.blunder - (id === was ? 4 : 0) - (id === this.match.orderOf(this.seat)?.foe?.id ? 200 : 0) - (ease(id) - 0.5) * 16 * sure;
         if (c < best) { best = c; this.target = id; }
       }
       const k = this.target ? this.known.get(this.target) : undefined;
       if (k && me.ticks - k.tick > 60 && Math.hypot(k.x - p.x, k.z - p.z) < 3) { this.known.delete(this.target!); this.target = null; }
       if (!this.target && (!this.goal || Math.hypot(this.goal.x + 0.5 - p.x, this.goal.z + 0.5 - p.z) < 2 || me.ticks % 100 < w.think)) {
         // Nobody to be seen: where it has not been yet, and rather high up, from where one sees more.
+        // (And, once it knows them, where they like to be.)
         let most = -Infinity; this.goal = null;
+        const left = this.match.against(this.seat), arena = this.match.arenaOf(this.seat), up = this.hunts === 'high' ? 0.9 : 0.5;
         for (const s of far.spots) {
           const d = far.of(s); if (s.kind !== 'floor' || d < 8 || d > 45) continue;
-          const v = (s.h - this.ground.low) * 0.5 + Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 50 + this.ground.room(s) * 3 - d * 0.08 + Math.random() * 5;
+          const v = (s.h - this.ground.low) * up + (sure > 0 ? this.notes.likely(left, s.x + 0.5, s.z + 0.5, arena) * 9 * sure : 0) + Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 50 + this.ground.room(s) * 3 - d * 0.08 + Math.random() * 5;
           if (v > most) { most = v; this.goal = s; }
         }
       }
@@ -124,7 +176,7 @@ export class TagBrain implements Player {
       // Still some way off: to the first place on their way where one is before them.
       if (s && run > 1 && d > 4 && d < 90) {
         const vx = (end.x - at.x) / run, vz = (end.z - at.z) / run, was = me.ticks - k.tick;
-        if (Math.hypot(vx, vz) > 0.1) for (let t = 6; t <= 50 * w.lead; t += 4) {
+        if (Math.hypot(vx, vz) > 0.1) for (let t = 6; t <= 50 * Math.min(1.2, w.lead * { after: 0.8, before: 1.25, high: 1 }[this.hunts]); t += 4) {
           const ahead = this.spotOf({ x: at.x + vx * t, y: at.y + 1.1, z: at.z + vz * t });
           if (!ahead) continue;
           const mine = this.far!.of(ahead); if (mine === Infinity) continue;
@@ -218,6 +270,7 @@ export class TagBrain implements Player {
   private lap(me: BotClient, here: Spot, theirs: Far | null, age: number): Spot | null {
     const m = this.match, w = WITS[this.level], p = me.physics, mates = this.mates(), [den] = m.marks('den').filter((o) => o.of === m.arenaOf(this.seat));
     const v = Math.hypot(p.vx, p.vz) || 1, sure = Math.max(0.3, 1 - age / 160), mine = flood(this.ground, here, 30, 12);
+    const known = this.notes.sure, arena = m.arenaOf(this.seat);
     const told = m.orderOf(this.seat), apart = told?.do === 'split' ? this.bodyOf(told.with) : undefined;
     let best: Spot | null = null, most = -Infinity;
     for (const s of mine.spots) {
@@ -229,6 +282,9 @@ export class TagBrain implements Player {
       c += Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 70;
       c += (dx * p.vx + dz * p.vz) / d / v * 1.6 - this.cornered(s) * 6 - this.outer(s) + Math.min(far, 22) * 0.12 + Math.min(s.h - this.ground.low, 16) * 0.16;
       for (const o of mates) c -= Math.max(0, 11 - Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5)) * 0.4;
+      const room = Math.min(s.h - this.ground.low, 16);
+      c += this.runs === 'roofs' ? room * 0.2 : this.runs === 'low' ? -room * 0.32 : this.runs === 'far' ? Math.min(h, 60) * 0.1 * sure : this.runs === 'ways' ? this.ground.room(s) * 4 : Math.min(400, me.ticks - (this.been.get(TagBrain.part(s)) ?? -999)) / 160;
+      if (known > 0) c -= this.notes.peril(s.x + 0.5, s.z + 0.5, arena) * 5 * known;
       if (apart) c -= Math.max(0, 26 - Math.hypot(apart.x - s.x - 0.5, apart.z - s.z - 0.5)) * 0.7;
       c += Math.random() * (3 + w.blunder * 0.5);
       if (c > most) { most = c; best = s; }

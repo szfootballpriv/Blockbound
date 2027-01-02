@@ -18,7 +18,8 @@ export interface Step extends Spot { how: How }
 const HALF = 0.3;
 /** How high the feet are above the bottom of the block in which one floats. */
 const AFLOAT = 0.4375;
-const nasty = (id: number) => id === CACTUS || id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || FLUID_KIND[id] === FLUID_LAVA;
+/** Nobody wants to touch it, let alone stand on it. */
+export const nasty = (id: number): boolean => id === CACTUS || id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || FLUID_KIND[id] === FLUID_LAVA;
 /** What a block is to a body, by its number: 1 nothing, 2 a whole cube, 3 something else. */
 const SORT = new Uint8Array(65536);
 function sortOf(id: number): number {
@@ -175,7 +176,7 @@ export class Ground {
           if (!this.free(cx + dx, y, cz, 1.8) || !this.free(cx, y, cz + dz, 1.8)) continue;
         }
         if (!diag && !own && Math.abs(dh) > 0.6 && Math.abs(dh) < 1.05 && this.steps(dh > 0 ? t : s, dh > 0 ? dx : -dx, dh > 0 ? dz : -dz)) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h), cz + dz * 0.5, 1.8, 0.28)) { reach(t, 'walk', 1.2); continue; } }
-        if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d); }
+        if (Math.abs(dh) <= 0.6) { floor = true; if (this.free(cx + dx * 0.5, Math.max(h, t.h) + 0.01, cz + dz * 0.5, 1.8, 0.28)) reach(t, 'walk', d * this.wade(t)); }
         else if (dh > 0) { floor = true; if (this.free(cx, h, cz, 1.8 + dh)) reach(t, 'hop', d + 1.2); }
         // (Where there is a ladder nobody falls past it: one climbs down.)
         else if (!diag && this.free(t.x + 0.5, t.h, t.z + 0.5, h - t.h + 1.8) && !this.spots(t.x, t.z).some((q) => q.kind === 'ladder' && q.h > t.h - 0.5 && q.h < h + 0.5)) reach(t, 'drop', d + 0.6 + Math.min(4, -dh * 0.12) + Math.max(0, Math.ceil(-dh - 3)) * this.harm);
@@ -184,6 +185,8 @@ export class Ground {
     }
     return { edges, open };
   }
+  /** Through shallow water it takes nearly three times as long: round it is often quicker. */
+  private wade(t: Spot): number { return this.swims && FLUID_KIND[this.block(t.x, Math.floor(t.h + 0.1), t.z)] === FLUID_WATER ? 2.8 : 1; }
   /** And the jumps as well. */
   private all(s: Spot): Ways {
     const { edges: steps, open } = this.steady(s), edges = steps.slice(), h = s.h, cx = s.x + 0.5, cz = s.z + 0.5, reach = (to: Spot, how: How, cost: number) => { edges.push({ to, how, cost }); };

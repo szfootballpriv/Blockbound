@@ -34,6 +34,7 @@ export class BoxBrain implements Player {
     this.fighter.nav = new DeepNav(match.arena);
     this.team = BoxTeam.of(match, seat.team);
     this.fighter.haunt = () => this.team.haunt();
+    this.fighter.share(this.team.study);
     this.as = { seat, me: null as never, fighter: this.fighter, listens: true };
   }
   noticed(id: number, e: PlayerEvent): void { this.fighter.noticed?.(id, e); }
@@ -52,7 +53,7 @@ export class BoxBrain implements Player {
 
   play(me: BotClient): void {
     const m = this.match, t = this.team;
-    if (m.phase === 'count') { t.survey(); this.wait(me); return; }
+    if (m.phase === 'count') { t.survey(); t.members.set(this.seat, this.as); t.prepare(); this.wait(me); return; }
     if (m.played <= 2) { this.as.listens = Math.random() < this.wits.listens; this.alone = (4 + Math.random() * 16) * 20; this.back = this.flanked = false; this.backSince = -999; this.flankSince = -1; this.nextKit = 0; }
     this.as.me = me;
     t.tick(this.as);
@@ -77,6 +78,7 @@ export class BoxBrain implements Player {
     const orders: Orders = { post: null, leash: 5.5, focus: listens ? t.focus : null, back: this.back };
     if (this.back || call === 'poke' || call === 'gather' || call === 'hold') { orders.post = t.post(this.seat); orders.leash = call === 'hold' ? 4.8 : 5.5; }
     if (o && t.foes && this.obey(me, o, orders, near)) return;
+    if (t.goers.has(this.seat) && (call === 'poke' || call === 'push') && !this.back && listens && !this.flanked && t.foes > 1 && this.round(me, near)) return;
     // The flanker goes round while the others go in.
     if (call === 'push' && this.seat.kit === 'flanker' && listens && !this.flanked && t.foes > 1 && this.round(me, near)) return;
     this.fighter.orders = orders;
@@ -170,7 +172,7 @@ export class BoxBrain implements Player {
       // Real players choose first.
       if (m.timer > this.pickAt || (!m.served(s.team) && m.timer > 90)) { this.look(me, p.x, p.z - Math.cos(me.yaw)); return; }
       const free = m.free(s.team);
-      if (!this.want || !free.includes(this.want)) this.want = free[Math.floor(Math.random() * free.length)] ?? null;
+      if (!this.want || !free.includes(this.want)) this.want = this.team.likes(free);
       const at = m.stands().find((o) => o.team === s.team && o.kit === this.want);
       if (!at) return;
       const z = at.z + (at.yaw ? -2 : 2);
@@ -179,7 +181,7 @@ export class BoxBrain implements Player {
       if (me.ticks % 6 === 0) m.chooseKit(s, at.kit);
       return;
     }
-    const mates = m.inIt.filter((o) => o.team === s.team), spot = m.marks('line').filter((o) => o.of === m.end(s.team))[mates.indexOf(s) % 4], c = m.square[4];
+    const spot = m.spotOf(s, 'line'), c = m.square[4];
     if (Math.hypot(spot.x - p.x, spot.z - p.z) > 0.6) { this.walk(me, spot.x, spot.z); return; }
     const drink = slotWith(me, 'swiftness_potion');
     if (drink >= 0 && m.timer < 75) { me.selectSlot(drink); me.pitch = 0.6; i.use = true; if (this.sip++ % 4 === 0) i.press('use'); return; }

@@ -3,6 +3,7 @@ import type { BotLevel } from '../../pvp/kit';
 import { GO_X, GO_Z, placeAt, rowsAt, sideAt, type Glider } from '../../world/gliding';
 import type { HoleWall } from '../games/holeWall';
 import type { Seat } from '../match';
+import { LEARNS, Ways } from '../../bot/study';
 import { CELLS, EDGE, FLOOR, HALF, SPAN, passAt, type Seen } from '../walls';
 
 /**
@@ -29,8 +30,26 @@ export class WallBrain implements Player {
   /** Where it likes to be when nothing comes: everybody somewhere else. */
   private home = { x: 0, z: 0, until: 0 };
   private jumped = -99;
-  constructor(private match: HoleWall, private seat: Seat, level: BotLevel) { this.w = WITS[level]; }
+  /** Where it means to be when nothing comes, one way or another each round. */
+  private readonly ways = new Ways(['about', 'middle', 'rim', 'by others'] as const);
+  spot: 'about' | 'middle' | 'rim' | 'by others' = 'about';
+  private round = 0;
+  private lasted = 0;
+  /** So many rounds a wall has got it: it looks out better each time. */
+  private wiser = 0;
+  constructor(private match: HoleWall, private seat: Seat, private level: BotLevel) { this.w = WITS[level]; }
   renewed(): void { this.minds.clear(); this.home.until = 0; }
+  private plan(): void {
+    const m = this.match, k = LEARNS[this.level];
+    if (this.round) { const share = this.lasted / Math.max(1, m.lastPlayed); this.ways.result(share * 2 - 1, this.spot); if (share < 0.98) this.wiser = Math.min(3, this.wiser + 1); }
+    this.round = m.round; this.lasted = 0;
+    this.spot = this.ways.pick((w) => (w === 'about' ? 1.4 : w === 'rim' ? 0.6 : 1), k);
+  }
+  private likes(): { x: number; z: number } {
+    const m = this.match, a = Math.random() * 6.3, r = this.spot === 'middle' ? Math.random() * 2.2 : this.spot === 'rim' ? 4 + Math.random() * 2 : Math.random() * 5.5;
+    if (this.spot === 'by others') { const all = m.inIt.filter((s) => s.up && s !== this.seat), b = all.length ? m.body(all[Math.floor(Math.random() * all.length)]) : undefined; if (b) return { x: Math.max(-FLOOR, Math.min(FLOOR, Math.round(b.x - m.field.x))), z: Math.max(-FLOOR, Math.min(FLOOR, Math.round(b.z - m.field.z))) }; }
+    return { x: Math.round(Math.cos(a) * r), z: Math.round(Math.sin(a) * r) };
+  }
 
   /** A wall as it seems to be: here, this fast, on and on. */
   private seem(g: Glider, now: number, off: number): Seen | null {
@@ -41,12 +60,14 @@ export class WallBrain implements Player {
     const still = Math.abs(v) < 0.02, mean = Math.max(0.12, (d - g.way[1]) / Math.max(1, now - g.way[0]));
     return { at: (t) => ({ d: still ? d + Math.max(0, t - now - 16) * mean : d + v * (t - now), side, rows }) };
   }
-  private mind(g: Glider): { blind: boolean; off: number; miss: boolean } { let m = this.minds.get(g.id); if (!m) this.minds.set(g.id, m = { blind: Math.random() < this.w.blind, off: Math.random() < this.w.off ? (Math.random() < 0.5 ? 1 : -1) : 0, miss: Math.random() < this.w.miss }); return m; }
+  private mind(g: Glider): { blind: boolean; off: number; miss: boolean } { const k = 0.8 ** (this.wiser * LEARNS[this.level]); let m = this.minds.get(g.id); if (!m) this.minds.set(g.id, m = { blind: Math.random() < this.w.blind * k, off: Math.random() < this.w.off * k ? (Math.random() < 0.5 ? 1 : -1) : 0, miss: Math.random() < this.w.miss * k }); return m; }
 
   play(me: BotClient): void {
     const m = this.match, p = me.physics, now = m.tick, f = m.field;
     me.input.releaseAll();
     if (m.phase !== 'play' || !this.seat.up || p.y < f.y - 1.5) return;
+    if (this.round !== m.round) this.plan();
+    this.lasted = m.played;
     const along = (side: 0 | 1 | 2 | 3) => (side % 2 === 0 ? (p.z - f.z) * GO_Z[side] : (p.x - f.x) * GO_X[side]), lat = (side: number) => (side % 2 === 0 ? p.x - f.x : p.z - f.z);
     // --- What it sees
     const seen: Seen[] = [], names: string[] = [];
@@ -79,7 +100,7 @@ export class WallBrain implements Player {
         // Nothing to fear where it is: over to where it likes to be (or was told to be), as long as that stays so.
         const told = this.told();
         if (told) this.home = { ...told, until: now + 20 };
-        else if (now > this.home.until) { const r = Math.random() * 5.5, a = Math.random() * 6.3; this.home = { x: Math.round(Math.cos(a) * r), z: Math.round(Math.sin(a) * r), until: now + 50 + Math.random() * 90 }; }
+        else if (now > this.home.until) this.home = { ...this.likes(), until: now + 50 + Math.random() * 90 };
         let best = c, far = Math.hypot(cx - this.home.x, cz - this.home.z);
         for (const k of NEIGHBOURS) {
           const q = this.step(c, k);

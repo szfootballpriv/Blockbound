@@ -168,7 +168,7 @@ describe('how the bot fights', () => {
   it('puts its shield up against a blow that is due, and takes it down to strike', () => {
     const taken = (level: BotLevel) => {
       let up = 0, blocked = 0, hits = 0, dealt = 0;
-      for (let n = 0; n < 6; n++) {
+      for (let n = 0; n < 12; n++) {
         const d = fight(level, { ...gear('Axe & Shield'), axe: 'none' }, swinger(), 12 + n);
         const strike = d.server.strike.bind(d.server);
         d.server.strike = (...a) => { const r = strike(...a); if (a[0] === d.bot.player) { if (r.blocked) blocked++; else if (r.dealt > 0) hits++; } return r; };
@@ -178,9 +178,9 @@ describe('how the bot fights', () => {
       return { up, blocked, hits, dealt };
     };
     const e = taken('expert'), z = taken('easy');
-    expect(e.up).toBeGreaterThan(20);
-    expect(e.blocked).toBeGreaterThan(12);
-    expect(e.dealt).toBeGreaterThan(20);
+    expect(e.up).toBeGreaterThan(40);
+    expect(e.blocked).toBeGreaterThan(24);
+    expect(e.dealt).toBeGreaterThan(40);
     expect(e.blocked / (e.blocked + e.hits)).toBeGreaterThan(z.blocked / Math.max(1, z.blocked + z.hits));
   });
 

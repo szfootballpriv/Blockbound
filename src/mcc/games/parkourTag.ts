@@ -132,11 +132,10 @@ export class ParkourTag extends MccMatch {
   protected override onRound(): void { this.hunters.clear(); this.done.clear(); this.gained.clear(); this.vision.clear(); }
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
     const spots = (name: string, of: number) => this.marks(name).filter((m) => m.of === of);
-    let at, i = 0;
-    if (this.phase === 'count' && this.timer > HEAD_START) { at = spots('start', this.end(s.team)); i = this.inIt.filter((o) => o.team === s.team).indexOf(s); }
-    else if (this.isHunter(s)) at = spots('den', this.arenaOf(s));
-    else { at = spots('run', this.arenaOf(s)); i = this.runners(s.team).indexOf(s); }
-    const m = at[i % at.length];
+    let m;
+    if (this.phase === 'count' && this.timer > HEAD_START) m = this.inRow(spots('start', this.end(s.team)), this.inIt.filter((o) => o.team === s.team), s);
+    else if (this.isHunter(s)) [m] = spots('den', this.arenaOf(s));
+    else m = this.inRow(spots('run', this.arenaOf(s)), this.runners(s.team), s);
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
   protected equip(s: Seat, inv: Inventory): void {

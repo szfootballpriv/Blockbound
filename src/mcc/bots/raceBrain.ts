@@ -8,7 +8,9 @@ import type { Seat } from '../match';
 import { slotWith, waits } from './hands';
 import type { Step } from './ground';
 import { Legs, type WayOptions } from './legs';
+import { LEARNS } from '../../bot/study';
 import { FEET } from './skill';
+import { RaceNotes, raceWays, type Race } from './raceNotes';
 
 /** How good a bot is at a race: how long it looks at a time, how often a jump goes wrong, how often it jumps along, how long until it heeds a light, and how often it gives a neighbour a shove. */
 const WITS: Record<BotLevel, { look: number; slips: number; bounds: number; heed: [number, number]; rude: number; swift: number }> = {
@@ -32,8 +34,16 @@ export class RaceBrain implements Player {
   private ready = 0;
   private off = -1;
   private readonly w: (typeof WITS)[BotLevel];
+  /** What everybody has seen in this match, and what it tries itself. */
+  private readonly notes: RaceNotes;
+  private readonly tries = raceWays();
+  race: Race = 'even';
+  private place = 0;
+  /** The ways real players are taking: how often each was seen on which. */
+  private readonly others = new Map<string, number[]>();
   constructor(private match: Tgttos, private seat: Seat, private level: BotLevel) {
     const w = this.w = WITS[level];
+    this.notes = RaceNotes.of(match);
     this.legs = new Legs(match.ground, Math.max(w.slips, FEET[level].slips * 0.4)); this.legs.bounds = w.bounds; this.legs.holds = (a, b) => this.holdOn(a, b); this.legs.quick = level === 'hard' || level === 'expert';
   }
   renewed(): void { this.legs.reset(); this.pull = this.prey = null; if (this.lane >= 0 && this.at > 0) this.sorry[this.lane] = (this.sorry[this.lane] ?? 0) + 1; this.choose(); this.at = 0; this.wait = -1; this.since = -1; }
@@ -45,13 +55,43 @@ export class RaceBrain implements Player {
     const was = this.sorry[this.lane] ?? 0;
     if (this.lane >= 0 && was % 2 === 1) return; // once more
     const least = Math.min(...all.map((_, i) => Math.floor((this.sorry[i] ?? 0) / 2))), may = all.map((_, i) => i).filter((i) => Math.floor((this.sorry[i] ?? 0) / 2) === least);
-    this.lane = may[Math.floor(Math.random() * may.length)];
+    // (One that was good for those who were first is taken more often, and one where they fell less often.)
+    const k = this.match.round > 1 ? LEARNS[this.level] : 0, value = may.map((i) => Math.exp(this.notes.worth(this.match.map, i) * 2 * k));
+    let r = Math.random() * value.reduce((a, b) => a + b, 0), n = 0;
+    while (n < may.length - 1 && (r -= value[n]) > 0) n++;
+    this.lane = may[n];
+  }
+
+  /** A new round: how the last one went for it, and how to run this one. */
+  private plan(): void {
+    const m = this.match, of = Math.max(1, m.inIt.length - 1);
+    if (this.round > 0) this.tries.result(this.place ? 1 - 2 * (this.place - 1) / of : -1, this.race);
+    this.place = 0; this.others.clear();
+    this.race = this.tries.pick((r) => ({ even: 1.5, bold: 1, rough: 0.8, clean: 1 })[r], LEARNS[this.level]);
+    const w = this.w, slips = Math.max(w.slips, FEET[this.level].slips * 0.4);
+    this.legs.slips = slips * { even: 1, bold: 1.3, rough: 1, clean: 0.8 }[this.race];
+    this.legs.bounds = Math.min(1, w.bounds + { even: 0, bold: 0.2, rough: 0, clean: 0 }[this.race]);
+  }
+  /** Who is through, and by which way: what one sees when one looks round. */
+  private watch(me: BotClient): void {
+    const m = this.match, of = Math.max(1, m.inIt.length - 1);
+    for (const s of m.inIt) {
+      const r = m.raceOf(s), good = r.place ? 1 - 2 * (r.place - 1) / of : 0;
+      if (s === this.seat) { if (r.place && !this.place) { this.place = r.place; this.notes.took(m.map, this.lane, s.id, m.round, good); } continue; }
+      if (s.bot) continue;
+      const p = m.body(s);
+      if (r.place) { const l = this.others.get(s.id); if (l) this.notes.took(m.map, l.indexOf(Math.max(...l)), s.id, m.round, good); continue; }
+      if (!p || !s.up) continue;
+      m.places.lanes.forEach((lane, i) => { if (lane.some((v) => Math.hypot(v.x - p.x, v.z - p.z) < 3 && Math.abs(v.y - p.y) < 3)) { let l = this.others.get(s.id); if (!l) this.others.set(s.id, l = m.places.lanes.map(() => 0)); l[i] = (l[i] ?? 0) + 1; } });
+    }
+    void me;
   }
 
   play(me: BotClient): void {
     const m = this.match, p = me.physics;
     me.input.releaseAll();
-    if (this.round !== m.round) { this.round = m.round; this.sorry = []; this.lane = -1; this.at = 0; this.choose(); this.since = -1; }
+    if (this.round !== m.round) { this.plan(); this.round = m.round; this.sorry = []; this.lane = -1; this.at = 0; this.choose(); this.since = -1; }
+    if (me.ticks % 10 === 0) this.watch(me);
     if (m.phase !== 'play' || !this.seat.up) { this.wait = -1; this.since = me.ticks; return; }
     if (this.legs.ground !== m.ground) { (this.legs as { ground: unknown }).ground = m.ground; this.legs.reset(); }
     if (this.since < 0) this.since = me.ticks;
@@ -185,7 +225,9 @@ export class RaceBrain implements Player {
     if (!q) return false;
     if (q.d < 2.9) {
       this.polite = me.ticks + 12 + Math.floor(Math.random() * 30);
-      if (Math.random() > this.w.rude * (m.mod === 'slap' ? 1 : 0.35)) return false;
+      // Whoever shoves others gets it back, and so does whoever is always first.
+      const from = m.seat(q.o.id), wrong = LEARNS[this.level] * (this.notes.rude(q.o.id) * 0.9 + (from && m.round > 2 && m.standings()[0] === from ? 0.5 : 0));
+      if (Math.random() > this.w.rude * ((m.mod === 'slap' ? 1 : 0.35) + wrong) * { even: 1, bold: 0.7, rough: 2, clean: 0.25 }[this.race]) return false;
       const s = slotWith(me, 'stick');
       if (s >= 0) me.selectSlot(s);
       me.yaw = Math.atan2(-(q.o.x - p.x), -(q.o.z - p.z)); me.pitch = Math.atan2(q.o.y + 1 - me.eyeY, Math.max(0.4, q.d));

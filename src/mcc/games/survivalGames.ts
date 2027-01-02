@@ -43,7 +43,7 @@ export class SurvivalGames extends LastUp {
   override allied(a: string, b: string): boolean { return super.allied(a, b) || (this.calm && !!this.seat(a) && !!this.seat(b)); }
 
   protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
-    const at = this.marks('start').filter((m) => m.of === this.order().indexOf(s.team) * (8 / this.mode.teams)), m = at[this.inIt.filter((o) => o.team === s.team).indexOf(s) % at.length];
+    const at = this.marks('start').filter((m) => m.of === this.order().indexOf(s.team) * (8 / this.mode.teams)), m = this.inRow(at, this.inIt.filter((o) => o.team === s.team), s);
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
   protected equip(s: Seat, inv: Inventory): void { dress(inv, s.team, 1); }

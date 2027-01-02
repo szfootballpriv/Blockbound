@@ -77,10 +77,10 @@ export class ParkourWarrior extends MccMatch {
   /** Does this obstacle of a side way take something bots have not learnt? */
   tricky(stage: number, j: number): boolean { return !!this.places.sides[stage * 4 + j].tag?.includes('tricky'); }
 
-  protected place(s: Seat, i: number): { x: number; y: number; z: number; yaw: number } {
+  protected place(s: Seat): { x: number; y: number; z: number; yaw: number } {
     const r = this.runs.get(s.id);
     if (r && this.phase === 'play' && (r.at || r.side)) { const m = this.home(r).mark; return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 }; }
-    const at = this.marks('start'), m = at[i % at.length];
+    const m = this.inRow(this.marks('start'), this.inIt, s);
     return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 };
   }
   /** (At the end of the bar, so that nobody uses it by mistake.) */

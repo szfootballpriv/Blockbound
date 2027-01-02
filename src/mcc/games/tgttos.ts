@@ -9,6 +9,7 @@ import { MccMatch, dress, nth, stack, type Seat } from '../match';
 import type { Mark, Zone } from '../maps/Canvas';
 import { RACES, type Mod, type RaceInfo } from '../maps/raceKit';
 import { RaceBrain } from '../bots/raceBrain';
+import { RaceNotes } from '../bots/raceNotes';
 import { Chart } from '../bots/ground';
 import { Ground } from '../bots/legs';
 import type { How, MatchViewM } from '../view';
@@ -77,7 +78,7 @@ export class Tgttos extends MccMatch {
   override mayBlast(x: number, _y: number, z: number): boolean { const k = z - this.oz; return this.mod === 'tnt' && Math.abs(k) < 50 && Math.abs(x - this.ox) < 40; }
   override get spills(): boolean { return false; }
   private karma = new Map<string, number[]>();
-  override shoved(s: Seat): void { const l = (this.karma.get(s.id) ?? []).filter((t) => this.played - t < KARMA.ticks); if (l.at(-1) !== this.played) l.push(this.played); this.karma.set(s.id, l); }
+  override shoved(s: Seat): void { if (s.by && s.by.id !== s.id) RaceNotes.of(this).shoved(s.by.id); const l = (this.karma.get(s.id) ?? []).filter((t) => this.played - t < KARMA.ticks); if (l.at(-1) !== this.played) l.push(this.played); this.karma.set(s.id, l); }
   /** (The blow that is landing counts already: it is not to be weaker for that.) */
   override sway(s: Seat): number { const n = (this.karma.get(s.id) ?? []).filter((t) => this.played - t < KARMA.ticks && t < this.played).length; return Math.max(KARMA.least, 1 - n * KARMA.less); }
   override mayBreak(x: number, y: number, z: number): boolean { return !!this.info_.wool && super.mayBreak(x, y, z); }
@@ -126,7 +127,7 @@ export class Tgttos extends MccMatch {
   /** The time by which floors and gates come and go. */
   clock = 0;
 
-  protected place(_s: Seat, i: number): { x: number; y: number; z: number; yaw: number } { const at = this.places.start, m = at[i % at.length]; return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 }; }
+  protected place(s: Seat): { x: number; y: number; z: number; yaw: number } { const m = this.inRow(this.places.start, this.inIt, s); return { x: m.x, y: m.y, z: m.z, yaw: m.yaw ?? 0 }; }
   protected equip(s: Seat, inv: Inventory): void {
     dress(inv, s.team, 1);
     let i = 0;
@@ -297,7 +298,7 @@ export class Tgttos extends MccMatch {
       this.stop(s);
       return;
     }
-    const b = this.place(s, this.inIt.indexOf(s));
+    const b = this.place(s);
     r.still = null; r.far = 0;
     this.server.renew(p, b.x, b.y, b.z, b.yaw);
     this.hasten(s);

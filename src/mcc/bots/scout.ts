@@ -68,7 +68,9 @@ export class ScoutBrain extends RaiderBrain {
     const more = me.foes().filter((r) => r.id !== foe.r.id && near(r.x, r.z, 9)).length, mates = m.inIt.filter((q) => q.up && q !== this.seat && q.team === this.seat.team && (() => { const b = m.body(q); return !!b && Math.hypot(b.x - p.x, b.z - p.z) < 12; })()).length;
     const early = Math.max(0, 1 - m.played / 3000) * 5, late = m.halfAt() < 30 ? 6 : 0;
     this.judge = foe.r.id; this.judged = me.ticks + 30;
-    return this.dare = mine + mates * 5 + late + this.nerve > theirs + more * 6 + early;
+    // (Somebody who has put out one after the other is more than they look; and how bold one is depends on what one means to do.)
+    const fear = this.notes.threat(m.seat(foe.r.playerId)) * 5, bold = { gear: 0, rush: 5, middle: 1, wait: -5 }[this.raid];
+    return this.dare = mine + mates * 5 + late + this.nerve + bold > theirs + more * 6 + early + fear;
   }
   private judge = -1; private judged = 0; private dare = true;
   /** Some are bolder than others. */

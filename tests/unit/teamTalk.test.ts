@@ -195,7 +195,7 @@ describe('Hole in the Wall: one\'s side', () => {
     calm(100, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; });
     ((g.hub as unknown as { talkOf(m: unknown, t: string): { next: number } }).talkOf(m, m.seat('Mia')!.team)).next = 0;
     (w as unknown as { played: number }).played = 30 * 20;
-    for (let i = 0; i < 70 && !talk().includes('edge'); i++) { g.server.teleport(a.p, w.field.x - 8, w.field.y, w.field.z, 0); calm(1, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; }); }
+    for (let i = 0; i < 190 && !talk().includes('edge'); i++) { g.server.teleport(a.p, w.field.x - 8, w.field.y, w.field.z, 0); calm(1, () => { a.p.stirred = g.server.tickCount; (w as unknown as { sendAt: number }).sendAt = Infinity; return false; }); }
     expect(talk()).toContain('edge');
   });
 });

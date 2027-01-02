@@ -3,10 +3,13 @@ import { it } from 'vitest';
 import { mcc } from '../tests/unit/mccRig';
 import type { ParkourTag } from '../src/mcc/games/parkourTag';
 import type { Seat } from '../src/mcc/match';
+import { Ways } from '../src/bot/study';
 
 /** How rounds of Parkour Tag go: how much everybody moves, how long they stand about, where, and who tags whom. MAP, LEVEL, WHO (none, hunter, runner: a person who only stands there), R. */
 it('tag play', () => {
   const map = process.env.MAP ?? 'rooftops', level = (process.env.LEVEL ?? 'normal') as 'normal', who = process.env.WHO ?? 'none', out: string[] = [], t0 = performance.now();
+  // HUNTS, RUNS: everybody goes about it in this one way.
+  const pick = Ways.prototype.pick; Ways.prototype.pick = function (this: Ways<string>, ...a) { const to = this.all.includes('after') ? process.env.HUNTS : this.all.includes('laps') ? process.env.RUNS : undefined; return to ? (this.now = to) : pick.apply(this, a as never); } as never;
   const g = mcc({ wait: 40 }), a = g.join('a');
   a.ask({ do: 'play', choice: g.choice({ game: 'parkour_tag', mode: '4v4', map, rounds: Number(process.env.R ?? 3), level } as never) });
   g.run(2);

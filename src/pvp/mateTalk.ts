@@ -116,7 +116,7 @@ export class MateTalk {
   /** Once a tick, before the bots think. */
   tick(): void {
     const now = ++this.now, { phase } = this.match.state, you = this.you();
-    if (phase !== this.phase) { if (phase === 'countdown') { this.orders.clear(); this.wish = null; this.queue = []; this.next = now + 2 * S; } this.phase = phase; }
+    if (phase !== this.phase) { if (phase === 'countdown') { this.orders.clear(); this.wish = null; this.queue = this.queue.filter((q) => !q.asks); this.next = now + 2 * S; } this.phase = phase; }
     if (this.queue.length && this.queue[0].at <= now && now - this.spoke.at >= GAP) { const q = this.queue.shift()!; this.spoke = { at: now, by: q.by }; this.out(this.name(q.by), q.text, q.asks); }
     for (const [m, o] of this.orders) {
       const p = m.client.player, here = this.up(you.id) && !you.stats.dead, k = this.mates.indexOf(m);
@@ -141,7 +141,8 @@ export class MateTalk {
     const by = this.nearest(mates), near = (p: { x: number; y: number; z: number }, r: number) => seen.filter((f) => dist(f, p) < r), low = mates.find((m) => m.client.player.stats.health <= 7 && near(m.client.player, 7).length);
     if (you.stats.health <= 7 && near(you, 8).length) { this.orders.set(by, { do: 'help', until: this.now + 7 * S }); make('low', by, any(['Get back and eat! I hold them off.', 'You are nearly dead, get behind me!']), { met: () => you.stats.health >= 13, thanks: 'Good, now together again.' }, 12); return; }
     if (low && you.stats.health >= 10) { const p = low.client.player; make('help', low, `Help! ${this.foe(near(p, 7)[0].id)} is on me, ${wayTo(you, p)}!`, { met: () => dist(you, p) < 6, thanks: any(['Thanks, that was close!', 'You saved me.']), no: () => 'Ouch. Okay, I try.' }); return; }
-    if (seen.length > 1 && Math.random() < 0.4) { const f = seen[0]; make('focus', by, `All on ${this.foe(f.id)} first! With me?`, { met: () => !this.up(f.id), thanks: 'Nice, together!', yes: () => { for (const m of this.alive()) this.orders.set(m, { do: 'attack', foe: f.id, until: this.now + 30 * S }); return any(['Go!', 'Now!']); }, no: () => 'Okay, everybody takes their own.' }); return; }
+    // (Not the same again and again.)
+    if (seen.length > 1 && Math.random() < (this.asked.at(-1) === 'focus' ? 0.06 : 0.4)) { const f = seen[0]; make('focus', by, `All on ${this.foe(f.id)} first! With me?`, { met: () => !this.up(f.id), thanks: 'Nice, together!', yes: () => { for (const m of this.alive()) this.orders.set(m, { do: 'attack', foe: f.id, until: this.now + 30 * S }); return any(['Go!', 'Now!']); }, no: () => 'Okay, everybody takes their own.' }); return; }
     if (dist(you, by.client.player) > 14 && Math.random() < 0.3) make('group', by, 'Stay close to me, alone they get us one by one.', { met: () => dist(you, by.client.player) < 6, thanks: 'Good, together we are stronger.', no: () => { this.orders.set(by, { do: 'follow', until: this.now + 30 * S }); return 'Then I come to you.'; }, yes: () => 'Good.' });
   }
 }
