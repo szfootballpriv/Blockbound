@@ -190,7 +190,7 @@ export function fallOff(mobs: MobManager, m: Mob, src: MobDamage | null): void {
 /** Comparators behind the wall look again. */
 function readsAnew(mobs: MobManager, m: Mob): void { const [x, y, z] = m.prop!.at!; mobs.host.reads?.(x, y, z); }
 
-const KILLS: ReadonlySet<MobDamage['cause']> = new Set(['arrow', 'thrown', 'fireball']);
+const KILLS: ReadonlySet<MobDamage['cause']> = new Set(['arrow', 'trident', 'thrown', 'fireball']);
 const BLASTS: ReadonlySet<MobDamage['cause']> = new Set(['explosion', 'badRespawn']);
 
 /** Something struck it: did it feel that? */

@@ -158,6 +158,8 @@ export interface PhysicsState {
   prone?: boolean;
   /** Sprints through the water, stretched out. */
   swimming?: boolean;
+  /** Ticks it still spins along behind a trident with Riptide (vanilla autoSpinAttackTicks). */
+  spin?: number;
   /** Ran against something at so small an angle that it does not stop a sprint. */
   grazes?: boolean;
   /** Spectator: always flying, passing through blocks and fluids (vanilla Entity.noPhysics). */
@@ -626,6 +628,8 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   s.weaves = !!input.weaves;
   const { x, z } = s;
   onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => sinking(!!input.sneak, () => tickMovement(s, input, world)));
+  // (vanilla LivingEntity.aiStep: a wall ends it.)
+  if (s.spin) s.spin = s.horizontalCollision || s.noClip ? 0 : s.spin - 1;
   s.grazes = s.horizontalCollision && grazing(input, s.x - x, s.z - z);
   s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
@@ -669,14 +673,14 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const under = s.inWater && eyesUnder(world, s);
   s.swimming = !!input.swims && !s.noClip && s.sprinting && (s.swimming ? s.inWater : under && FLUID_KIND[world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0)] === FLUID_WATER);
   // vanilla Player.updatePlayerPose: flat on the wings or in the water, crouched while sneaking, else upright; and whatever there is room for.
-  if (s.gliding || s.swimming) { s.prone = true; s.crouching = false; }
+  if (s.gliding || s.swimming || s.spin) { s.prone = true; s.crouching = false; }
   else {
     const crouch = !!input.sneak && !s.flying;
     if (!crouch && (s.crouching || s.prone ? fitsPose : roomFor)(world, s, false)) s.crouching = s.prone = false;
     else if (roomFor(world, s, true)) { s.crouching = true; s.prone = false; }
     else if (roomFor(world, s, false, true)) { s.prone = true; s.crouching = false; }
   }
-  const creeps = s.crouching || (!!s.prone && !s.gliding && !s.inWater);
+  const creeps = s.crouching || (!!s.prone && !s.gliding && !s.inWater && !s.spin);
   const slow = creeps ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
   const forward = input.forward * 0.98 * slow;
   const strafe = input.strafe * 0.98 * slow;
@@ -690,6 +694,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   if (s.noClip) {
     s.flying = true;
     s.inWater = s.inLava = s.climbing = s.crouching = s.prone = s.swimming = false;
+    s.spin = 0;
   }
   if (s.flying) {
     const speed = (s.flySpeed ?? FLY_SPEED) * (s.sprinting ? 2 : 1);

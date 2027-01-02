@@ -26,6 +26,8 @@ import { BOX_SIZE, Inventory, copyStack, loadStacks, loadedTip, sameItem, type H
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, tipOf, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { charge, jab, type Charge } from './spears';
+import { drownedHurls, hurl, loyalHost, tridentHits, tridentLands, wet } from './trident';
+import { SPIN_DAMAGE, mayHurl } from '../inventory/trident';
 import { clipBlocks, SPECTRAL, SPECTRAL_TICKS } from './arrows';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
@@ -252,6 +254,8 @@ export interface ServerPlayer {
   /** Sprints through the water, stretched out. */
   swimming: boolean;
   prone: boolean;
+  /** Carried along by a trident with Riptide: for how many moves yet, and with which one. */
+  spin: { left: number; slot: number; item: ItemStack; /** Their page has said that they do. */ seen: boolean; until: number } | null;
   glide: { ticks: number; vx: number; vz: number };
   rockets: number[];
   /** The mount they came through a portal with, to sit on again when they are there. */
@@ -300,7 +304,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, ender: { items: loadStacks(BOX_SIZE, init.ender), version: 0, removed: false }, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, wingless: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, swimming: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, watching: null, sawCredits: !!init.sawCredits, reading: 0, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, swimming: false, spin: null, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, watching: null, sawCredits: !!init.sawCredits, reading: 0, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -561,6 +565,7 @@ export class GameServer {
       heldBy: (id) => this.players.get(id)?.inventory.selectedStack() ?? null,
       holderPlayer: (id) => { const p = this.players.get(id); return !p ? null : p.stats.dead || p.gameMode === 'spectator' ? 'gone' : { x: p.x, y: p.y, z: p.z, riding: p.riding }; },
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
+      hurlTrident: (m, p) => drownedHurls(this, m, p),
       spit: (m, p) => {
         // vanilla Llama.spit: from its mouth at a third of the way up the target, with a wide spread.
         const t = this.entities.spawnThrown('blockbound:llama_spit', m.x - Math.sin(m.yaw) * (m.width + 1) * 0.5, m.eyeY - 0.1, m.z - Math.cos(m.yaw) * (m.width + 1) * 0.5);
@@ -676,6 +681,7 @@ export class GameServer {
         if (a.fire > 0) this.uses.kindle(a.groundX, a.groundY, a.groundZ);
       },
       rainingAt: (x, y, z) => this.sim.isRainingAt(x, y, z),
+      ...loyalHost(this),
     };
     this.entities.orbHost = {
       rand,
@@ -1155,6 +1161,7 @@ export class GameServer {
         if (p.using) p.using.ticks = this.heldFor(p.using, msg.ticks);
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
         if (p.using?.item === 'blockbound:bow') this.releaseBow(p);
+        else if (p.using && getItem(p.using.item)?.use === 'hurl') hurl(this, p);
         else if (p.using && getItem(p.using.item)?.loads) this.loadCrossbow(p);
         else if (p.using && mealTicks(p.using.item) <= p.using.ticks) this.finishUsing(p);
         else if (p.using) this.stopUsing(p, false);
@@ -1235,7 +1242,8 @@ export class GameServer {
     p.onGround = msg.onGround;
     p.motion = { x: dx, y: dy, z: dz, tick: this.tickCount };
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
-    if (p.stats.dead || p.gameMode === 'spectator') { p.gliding = p.prone = p.swimming = false; return; }
+    if (p.stats.dead || p.gameMode === 'spectator') { p.gliding = p.prone = p.swimming = false; p.spin = null; return; }
+    if (p.spin) { if (msg.spinning) { p.spin.seen = true; p.spin.left--; } else if (p.spin.seen) p.spin = null; if (p.spin && p.spin.left < 0) p.spin = null; }
     const creative = p.gameMode === 'creative';
     if (!msg.sprinting) p.sprintSpent = false;
     p.sprinting = !!msg.sprinting && !p.sprintSpent && p.stats.canSprint(creative);
@@ -1294,7 +1302,7 @@ export class GameServer {
     // Flat on their wings, and after that for as long as there is no room above them.
     // (And swimmers.)
     // (Somebody a block has come to stand in stays as they were: lying down would be no help.)
-    p.prone = p.gliding || p.swimming || (!p.flying && !roomFor(this.world, p, true) && (p.prone || roomFor(this.world, p, false, true)));
+    p.prone = p.gliding || p.swimming || !!p.spin?.seen || (!p.flying && !roomFor(this.world, p, true) && (p.prone || roomFor(this.world, p, false, true)));
     if (p.gliding && !was) p.glide = { ticks: 0, vx: 0, vz: 0 };
     if (p.gliding && ++p.glide.ticks % WEAR_TICKS === 0) this.wearPiece(p, 1, 1);
     return p.gliding || was;
@@ -1334,7 +1342,7 @@ export class GameServer {
     m.extraVersion++;
     if (m.riders.length === 1) this.mobs.takeReins(m);
     p.riding = m.id;
-    p.gliding = p.prone = p.swimming = false;
+    p.gliding = p.prone = p.swimming = false; p.spin = null;
     if (!m.prop) { p.yaw = m.yaw; p.pitch = m.pitch; }
     p.sneaking = p.sprinting = p.flying = false;
     p.stats.fallDistance = 0;
@@ -1644,6 +1652,7 @@ export class GameServer {
     const st = p.stats;
     // vanilla Player.tick: the attack strength ticker counts up and restarts on an item switch.
     p.attackTicker++;
+    if (p.spin && this.tickCount > p.spin.until) p.spin = null;
     const held = p.inventory.selectedStack()?.item ?? null;
     if (held !== p.lastHeld) { p.attackTicker = 0; p.lastHeld = held; }
     // Stepping onto a new block (vanilla LivingEntity.onChangedBlock).
@@ -2330,6 +2339,10 @@ export class GameServer {
       else start();
       return;
     }
+    if (s && getItem(s.item)?.use === 'hurl') {
+      if (mayHurl(s, () => wet(this, p))) start(); else p.send({ t: 'useFinished', done: false });
+      return;
+    }
     // Milk can always be drunk (vanilla MilkBucketItem: ItemUtils.startUsingInstantly).
     if (s && getItem(s.item)?.use === 'drink') {
       start();
@@ -2426,7 +2439,7 @@ export class GameServer {
     }
   }
 
-  private stopUsing(p: ServerPlayer, done: boolean): void {
+  stopUsing(p: ServerPlayer, done: boolean): void {
     p.using = null;
     p.send({ t: 'useFinished', done });
   }
@@ -2436,7 +2449,7 @@ export class GameServer {
     const s = p.inventory.at(u.slot);
     if ((u.hand === 'main' && p.inventory.selected !== u.slot) || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
     if (getItem(u.item)?.use === 'spear') { u.ticks = Math.min(u.ticks + 1, 72000); charge(this, p); return; }
-    if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
+    if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block' || getItem(u.item)?.use === 'hurl') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     if (getItem(u.item)?.loads) {
       u.ticks = Math.min(u.ticks + 1, 72000);
       // vanilla CrossbowItem.onUseTick: heard at a fifth and at half of the way.
@@ -2878,11 +2891,12 @@ export class GameServer {
 
   /** How hard a player's next hit lands, restarting their attack strength (vanilla Player.attack, first half). */
   blow(p: ServerPlayer, target: TargetKind): Blow {
-    const held = p.inventory.selectedStack();
+    // (Whoever spins along behind a trident strikes with that: vanilla autoSpinAttackDmg.)
+    const held = p.spin ? p.spin.item : p.inventory.selectedStack();
     const item = held ? getItem(held.item) : undefined;
     // vanilla: what a weapon gives its bearer (its damage and its speed) changes once a tick, so a blow in the very moment of
     // changing hands still has that of the thing before, while its enchantments and its smash are the new one's: attribute swapping.
-    const base = (p.lastHeld ? getItem(p.lastHeld)?.tool?.attackDamage : undefined) ?? 1;
+    const base = p.spin ? SPIN_DAMAGE : (p.lastHeld ? getItem(p.lastHeld)?.tool?.attackDamage : undefined) ?? 1;
     const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(p.lastHeld, levelOf(p, 'haste'), levelOf(p, 'mining_fatigue'))));
     p.attackTicker = 0;
     const strong = f > 0.9;
@@ -2899,7 +2913,8 @@ export class GameServer {
   /** Hunger and wear for a hit that landed (swords 1, other tools 2). */
   hitCosts(p: ServerPlayer, item: ItemDef | undefined): void {
     p.stats.addExhaustion(0.1, p.gameMode === 'creative');
-    if (item?.tool && item.tool.kind !== 'shears') this.damageHeldItem(p, item.tool.kind === 'sword' || item.tool.kind === 'mace' ? 1 : 2);
+    if (p.spin) { if (p.inventory.at(p.spin.slot)?.item === p.spin.item.item) this.damageItemIn(p, p.spin.slot, 1); return; }
+    if (item?.tool && item.tool.kind !== 'shears') this.damageHeldItem(p, ['sword', 'mace', 'trident'].includes(item.tool.kind) ? 1 : 2);
   }
 
   /** Names and leads, before anything of the mob's own (vanilla Mob.checkAndHandleImportantInteractions and Entity.interact). */
@@ -3187,6 +3202,7 @@ export class GameServer {
 
   /** Mobs and living, non-spectating players near an arrow's path. */
   private arrowStruck(a: Arrow): void {
+    if (a.trident) { tridentLands(this, a); return; }
     if (a.crossbow) this.sound('item.crossbow.hit', a.x, a.y, a.z, 1, 1.2 / (Math.random() * 0.2 + 0.9)); else this.fxAt('arrowHit', a.x, a.y, a.z);
   }
   *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, owner?: number | string | null): Generator<ArrowTarget> {
@@ -3222,7 +3238,8 @@ export class GameServer {
    * (vanilla Projectile.calculateHorizontalHurtKnockbackDirection). Mob-shot
    * arrows scale with difficulty against players like any mob attack.
    */
-  private arrowHit(a: Arrow, t: ArrowTarget, damage: number): boolean {
+  private arrowHit(a: Arrow, t: ArrowTarget, damage: number): boolean | 'back' {
+    if (a.trident) return tridentHits(this, a, t);
     const back = { x: -a.vx, z: -a.vz };
     if (t.kind === 'mob') {
       const m = this.mobs.mobs.get(t.id as number);
@@ -3481,11 +3498,14 @@ export class GameServer {
   private pickUpArrows(p: ServerPlayer): void {
     const h = PLAYER_WIDTH / 2, ht = poseHeight(p.sneaking, p.prone);
     for (const a of this.entities.arrows.values()) {
-      if (!a.inGround || a.shake > 0 || a.removed) continue;
+      if ((!a.inGround && !a.homing) || a.shake > 0 || a.removed) continue;
+      // (A trident only to whoever threw it, as long as they are about.)
+      if (a.trident && a.owner !== p.id && typeof a.owner === 'string' && this.players.has(a.owner)) continue;
       if (a.x < p.x - h - 1 || a.x > p.x + h + 1 || a.z < p.z - h - 1 || a.z > p.z + h + 1 || a.y < p.y - 0.5 || a.y > p.y + ht + 0.5) continue;
       if (a.pickup === 'disallowed') continue;
-      if (a.pickup === 'allowed' && p.gameMode !== 'creative') {
-        const st = { item: a.item, count: 1 };
+      const returns = a.homing > 0 && a.owner === p.id;
+      if ((a.pickup === 'allowed' || returns) && (p.gameMode !== 'creative' || (a.trident && a.pickup === 'allowed'))) {
+        const st = a.trident ? copyStack(a.trident, 1) : { item: a.item, count: 1 };
         if (p.inventory.addStack(st) > 0) continue; // no room
         this.markInv(p);
       } else if (a.pickup === 'creativeOnly' && p.gameMode !== 'creative') continue;
@@ -3887,7 +3907,7 @@ export class GameServer {
     const held = p.inventory.selectedStack();
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
-    if (p.gameMode === 'creative' && heldDef?.tool?.kind === 'sword') return false;
+    if (p.gameMode === 'creative' && (heldDef?.tool?.kind === 'sword' || heldDef?.tool?.kind === 'trident')) return false;
     if (mortal(p.gameMode)) {
       if (def.hardness < 0) { this.reject(p, 'breakBlock', 'unbreakable'); return false; }
       // Best case (on the ground, dry) so latency and jumping never refuse a legitimate break.

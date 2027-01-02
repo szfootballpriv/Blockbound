@@ -70,6 +70,8 @@ export interface MobEnv {
   breakDoor(x: number, y: number, z: number): void;
   /** Loose an arrow at a player with a bow drawn to `power` (vanilla AbstractSkeleton.performRangedAttack). */
   shoot(m: Mob, p: MobPlayer, power: number): void;
+  /** It throws the trident it holds. */
+  throwTrident(m: Mob, p: MobPlayer): void;
   /** Spit at a target (vanilla Llama.spit). */
   spit(m: Mob, p: MobPlayer): void;
   /** Throw something that flies in a curve (snowballs, ice balls) at a target: how fast, and how wide of it. */

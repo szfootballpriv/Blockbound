@@ -10,9 +10,11 @@ export type Fighter = ServerPlayer | Mob;
 const isMob = (f: Fighter): f is Mob => 'equipment' in f;
 const ARMOR = ['head', 'chest', 'legs', 'feet'] as const;
 const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'bee', 'endermite']);
+/** vanilla #sensitive_to_impaling: what lives in the water (and our own that do). */
+const AQUATIC = new Set(['turtle', 'axolotl', 'guardian', 'elder_guardian', 'cod', 'pufferfish', 'salmon', 'tropical_fish', 'dolphin', 'squid', 'glow_squid', 'tadpole', 'nautilus', 'zombie_nautilus', 'shark', 'orca', 'blue_whale', 'elephant_seal']);
 
-/** What a fighter is to the enchantments that care (vanilla #sensitive_to_smite and #sensitive_to_bane_of_arthropods). */
-export const targetKind = (f: Fighter): TargetKind => (isMob(f) ? { undead: f.def.undead, arthropod: ARTHROPODS.has(f.type) } : { undead: false, arthropod: false });
+/** What a fighter is to the enchantments that care (vanilla #sensitive_to_smite, #sensitive_to_bane_of_arthropods and #sensitive_to_impaling). */
+export const targetKind = (f: Fighter): TargetKind => (isMob(f) ? { undead: f.def.undead, arthropod: ARTHROPODS.has(f.type), aquatic: AQUATIC.has(f.type) } : { undead: false, arthropod: false });
 
 /** The armor a fighter wears, head to feet. */
 export const wornBy = (f: Fighter): (ItemStack | null | undefined)[] => (isMob(f) ? ARMOR.map((s) => f.equipment[s]) : f.inventory.armor);

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { afar as far, type AfarOptions } from './afar';
 import { MENU_SLOT_BASE, type ServerMessage } from '../../src/game/protocol';
 import { Inventory, type ItemStack } from '../../src/inventory/Inventory';
-import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
+import { createPhysicsState, moveBox, tickPhysics, type MoveInput } from '../../src/player/physics';
+import { SPIN_LIFT } from '../../src/inventory/trident';
 import * as B from '../../src/world/blocks';
 import type { World } from '../../src/world/World';
 
@@ -190,6 +191,54 @@ describe('what flies', () => {
       f.run(60);
       expect([f.news.length, fx(f, 'crossbowShoot'), fx(f, 'crossbowLoad')]).toEqual([1, 1, 3]);
       same(f);
+    });
+    it(`throws a trident, and has it back with Loyalty (${seed})`, () => {
+      const wall = (w: World) => { for (let y = 64; y < 68; y++) for (let x = -3; x <= 3; x++) w.setBlock(x, y, -9, B.STONE); };
+      for (const loyal of [0, 2]) {
+        const f = afar({ seed, uneven: 2, build: wall });
+        give(f, { item: 'trident', count: 1, ...(loyal ? { ench: { loyalty: loyal } } : {}) });
+        at(f, 0.05);
+        f.act({ t: 'startUse' });
+        f.run(14);
+        f.act({ t: 'stopUse' });
+        expect([f.things.size, bag(f)[0]]).toEqual([1, '']);
+        let back = false;
+        const last = new Map<number, number[]>(), jumps: number[] = [];
+        f.run(loyal ? 120 : 60, () => { for (const [id, e] of f.things) { back ||= !!e.back; const o = last.get(id); if (o) jumps.push(Math.hypot(e.x - o[0], e.y - o[1], e.z - o[2])); last.set(id, [e.x, e.y, e.z]); } });
+        expect([f.news.length, fx(f, 'item.trident.throw'), fx(f, 'item.trident.hit_ground'), fx(f, 'item.trident.return')]).toEqual([1, 1, 1, loyal ? 1 : 0]);
+        expect([back, f.things.size, bag(f)[0]]).toEqual(loyal ? [true, 0, 'trident'] : [false, 1, '']);
+        expect(Math.max(...jumps)).toBeLessThan(3);
+        same(f);
+      }
+    });
+    it(`is off behind a trident with Riptide before the server has heard of it, and is not put back (${seed})`, () => {
+      const f = afar({ seed, uneven: 2, build: (w) => { w.setBlock(0, 64, 0, B.WATER); } });
+      give(f, { item: 'trident', count: 1, ench: { riptide: 3 } });
+      const body = createPhysicsState(0.5, 64, 0.5), still: MoveInput = { forward: 0, strafe: 0, jump: false, descend: false, sneak: false, sprint: false, yaw: 0 };
+      body.onGround = true;
+      let n = 0, high = 64, puts = 0;
+      const step = () => {
+        for (const m of f.heard.splice(0)) {
+          if (m.t === 'knockback') { n++; expect(m.spin).toBe(true); body.spin = 20; if (body.onGround) moveBox(body, 0.3, 1.8, f.theirs, 0, SPIN_LIFT, 0, false); body.vx += m.vx; body.vy += m.vy; body.vz += m.vz; }
+          if (m.t === 'teleport') puts++;
+        }
+        tickPhysics(body, still, f.theirs);
+        high = Math.max(high, body.y);
+        Object.assign(f.game, { x: body.x, y: body.y, z: body.z });
+        f.link.send({ t: 'move', x: body.x, y: body.y, z: body.z, yaw: f.game.yaw, pitch: f.game.pitch, onGround: body.onGround, flying: false, ...(body.spin ? { spinning: true } : {}), tp: 0 });
+      };
+      f.run(5, step);
+      at(f, 1.2);
+      f.act({ t: 'startUse' });
+      f.run(12, step);
+      f.act({ t: 'stopUse' });
+      f.run(1, step);
+      expect([n, !!body.spin]).toEqual([1, true]);
+      f.run(70, step);
+      expect([n, puts]).toEqual([1, 0]);
+      expect(high).toBeGreaterThan(72);
+      expect(Math.hypot(f.p.x - body.x, f.p.y - body.y, f.p.z - body.z)).toBeLessThan(0.1);
+      expect(f.p.spin).toBeNull();
     });
     it(`drops what is in the hand (${seed})`, () => {
       const f = afar({ seed, uneven: 2 });

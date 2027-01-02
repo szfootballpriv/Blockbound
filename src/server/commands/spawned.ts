@@ -1,3 +1,4 @@
+import { getItem } from '../../inventory/items';
 import { SPAWNER_KEYS, putSpawner } from './spawnerData';
 import { CommandError, bare } from '../../commands/reader';
 import type { Value } from '../../commands/rich';
@@ -186,6 +187,7 @@ function thing(server: GameServer, type: SpawnedThing, x: number, y: number, z: 
       return done(e);
     }
     case 'arrow': case 'spectral_arrow': { known('pickup', 'crit', 'damage'); const a = entities.spawnArrow(x, y, z); a.spectral = type === 'spectral_arrow'; if (nbt.pickup === 1) a.pickup = 'allowed'; if (nbt.crit) a.crit = true; if (nbt.damage !== undefined) a.damage = num('damage', nbt.damage, 0, 1000); return done(a); }
+    case 'trident': { known('pickup', 'item'); const a = entities.spawnArrow(x, y, z), it = nbt.item === undefined ? null : stackOf(nbt.item); a.trident = it && getItem(it.item)?.use === 'hurl' ? { ...it, count: 1 } : { item: 'blockbound:trident', count: 1 }; if (nbt.pickup === 1) a.pickup = 'allowed'; return done(a); }
     case 'area_effect_cloud': { known('Potion', 'potion_contents'); return done(entities.spawnCloud(potion(nbt, 'lingering'), x, y, z, null)); }
     case 'splash_potion': case 'lingering_potion': { known('Item', 'Potion', 'potion_contents'); const it = stackOf(nbt.Item)?.item ?? potion(nbt, type === 'splash_potion' ? 'splash' : 'lingering'); return done(entities.spawnThrown(it, x, y, z)); }
     case 'lightning_bolt': { known(); server.lightning(Math.floor(x), Math.floor(y), Math.floor(z)); return null; }

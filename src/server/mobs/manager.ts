@@ -172,6 +172,8 @@ export interface MobHost {
   heldBy(id: string): ItemStack | null;
   /** A skeleton looses an arrow at a target (a player or a mob). */
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
+  /** A drowned throws the trident it holds. */
+  hurlTrident(m: Mob, p: MobPlayer): void;
   /** A llama spits at someone (vanilla LlamaSpit). */
   spit(m: Mob, p: MobPlayer): void;
   /** A ghast or a blaze sends a fireball off. */
@@ -315,7 +317,7 @@ const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming'
 /** What a boat can be broken by. */
 /** Those no boat takes in (vanilla #cannot_be_pushed_onto_boats). */
 const LANDLUBBERS: ReadonlySet<MobType> = new Set<MobType>(['elder_guardian', 'cod', 'pufferfish', 'salmon', 'tropical_fish', 'dolphin', 'squid', 'glow_squid', 'tadpole', 'creaking', 'nautilus', 'zombie_nautilus', 'sulfur_cube', 'shark', 'orca']);
-const CRAFT_FEELS: ReadonlySet<MobDamage['cause']> = new Set(['player', 'arrow', 'explosion', 'fireball', 'lava', 'mob', 'fallingAnvil', 'lightning']);
+const CRAFT_FEELS: ReadonlySet<MobDamage['cause']> = new Set(['player', 'arrow', 'trident', 'explosion', 'fireball', 'lava', 'mob', 'fallingAnvil', 'lightning']);
 const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'sonicBoom', 'freeze']);
 
 /** Does the line from a point along (dx, dy, dz) pass through the box before its end? */
@@ -1140,6 +1142,7 @@ export class MobManager implements MobEnv {
   breakDoor(x: number, y: number, z: number): void {
     this.host.breakDoor(x, y, z);
   }
+  throwTrident(m: Mob, p: MobPlayer): void { this.host.hurlTrident(m, p); }
   shoot(m: Mob, p: MobPlayer, power: number): void {
     this.event(m, 'shoot');
     this.host.shootArrow(m, p, power);
@@ -2248,14 +2251,14 @@ export class MobManager implements MobEnv {
     if (m.sacred && !m.prop && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
     if (m.def.thing) return this.hurtThing(m, amount, src);
     if (m.dragon) return hurtDragon(m, this, amount, src);
-    if (m.shell && !m.shell.peek && src.cause === 'arrow') return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
+    if (m.shell && !m.shell.peek && (src.cause === 'arrow' || src.cause === 'trident')) return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
     if (m.craft) return this.hurtCraft(m, amount, src);
     if (m.carried && m.alive && m.type === 'sulfur_cube' && cubeStruck(m, this, src)) return 0;
     if (m.creaking) {
       if (m.creaking.tearing && src.cause !== 'outOfWorld') return 0;
       // vanilla Creaking.hurtServer: one that a heart keeps feels nothing; the heart does.
       if (m.creaking.heart && src.cause !== 'outOfWorld') {
-        if ((!src.player && !src.mob && src.cause !== 'arrow') || m.creaking.shudder) return 0;
+        if ((!src.player && !src.mob && src.cause !== 'arrow' && src.cause !== 'trident') || m.creaking.shudder) return 0;
         m.creaking.shudder = 8; m.extraVersion++;
         this.sound(m, 'entity.creaking.sway', 1, 1);
         this.host.heartStruck?.(m);
@@ -2264,7 +2267,7 @@ export class MobManager implements MobEnv {
     }
     if (m.wither && src.cause !== 'outOfWorld') {
       // vanilla WitherBoss.hurtServer: nothing while it gathers strength, nothing of its own kind or of the dead, and no arrow once it is at half its health.
-      if (m.wither.charge > 0 || src.cause === 'drown' || src.mob?.def.undead || (armoured(m) && (src.cause === 'arrow' || src.cause === 'thrown'))) return 0;
+      if (m.wither.charge > 0 || src.cause === 'drown' || src.mob?.def.undead || (armoured(m) && (src.cause === 'arrow' || src.cause === 'trident' || src.cause === 'thrown'))) return 0;
       if (m.wither.smash <= 0) m.wither.smash = 20;
       m.wither.idle[0] += 3; m.wither.idle[1] += 3;
     }
@@ -2275,7 +2278,7 @@ export class MobManager implements MobEnv {
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
     // vanilla Ghast.hurt: its own fireball, sent back to it by a player.
     if (m.type === 'ghast' && src.cause === 'fireball' && src.player) amount = 1000;
-    else if (m.type === 'enderman' && (src.cause === 'arrow' || src.cause === 'thrown' || src.cause === 'fireball')) { if (!m.noAi) blink(m, this, 64); return 0; } // vanilla EnderMan.hurt: nothing that flies ever hits it
+    else if (m.type === 'enderman' && (src.cause === 'arrow' || src.cause === 'trident' || src.cause === 'thrown' || src.cause === 'fireball')) { if (!m.noAi) blink(m, this, 64); return 0; } // vanilla EnderMan.hurt: nothing that flies ever hits it
     else if ((m.def.fireImmune || m.effects.has('fire_resistance')) && FIRE_CAUSES.has(src.cause)) return 0;
     if (m.type === 'witch' && (src.cause === 'magic' || src.cause === 'thorns')) { if (src.mob === m) return 0; amount *= 0.15; } // vanilla Witch.getDamageAfterMagicAbsorb
     if (src.cause === 'fallingAnvil' && m.equipment.head) { this.wearPiece(m, 'head', Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
@@ -2484,6 +2487,7 @@ export class MobManager implements MobEnv {
     for (const s of this.equipmentDrops(m, byPlayer, killedWith)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of piglinHoard(m)) this.host.spawnItem(m.x, m.y, m.z, s);
+    if (m.type === 'drowned' && m.offhand) { this.host.spawnItem(m.x, m.y, m.z, m.offhand); m.offhand = null; }
     m.halves = m.type === 'sulfur_cube' && !m.baby && !m.carried && src.cause !== 'explosion' && src.cause !== 'outOfWorld';
     if (m.carried && m.type === 'sulfur_cube') { this.host.spawnItem(m.x, m.y, m.z, { item: m.carried, count: 1 }); m.carried = null; }
     if (m.carried) { const block = BLOCKS[blockIdByName(m.carried)]; this.host.spawnItem(m.x, m.y, m.z, { item: block.item ?? block.name, count: 1 }); m.carried = null; }
@@ -3590,6 +3594,7 @@ export class MobManager implements MobEnv {
     }
     if (m.def.family === 'piglin' || m.type === 'zoglin') m.baby = s.baby === true;
     if (outOfPlace(m)) m.homesick = Math.max(0, Math.min(HOMESICK_TICKS, Math.round(num(s.homesick, 0))));
+    if (m.type === 'drowned') m.offhand = stack(s.offhand);
     if (m.type === 'piglin') {
       m.offhand = stack(s.offhand);
       m.admiring = m.offhand ? Math.max(1, Math.min(200, Math.round(num(s.admiring, 1)))) : 0;

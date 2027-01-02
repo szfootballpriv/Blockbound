@@ -220,9 +220,10 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
           m.mount(chicken);
         }
       }
-      // Drowned cannot break doors, and spawn with nothing (vanilla Drowned.populateDefaultEquipmentSlots;
-      // its trident, nautilus shell and fishing rod are left out).
+      // Drowned cannot break doors, and wear nothing. One in ten has a trident or a fishing rod, and a few a shell in the other hand,
+      // which they always leave behind (vanilla Drowned.populateDefaultEquipmentSlots, finalizeSpawn).
       const drowned = m.type === 'drowned';
+      if (drowned) armDrowned(m, r);
       const doors = r() < sm * 0.1;
       if (!drowned) m.canBreakDoors = doors;
       if (!drowned) populateArmor(m, env, sm);
@@ -285,6 +286,12 @@ export function pickupSlot(m: Mob, stack: ItemStack): { slot: EquipSlot; count: 
   return { slot, count: slot === 'mainhand' ? stack.count : 1 };
 }
 
+/** What a drowned comes with (vanilla). */
+export function armDrowned(m: Mob, r: () => number): void {
+  if (r() > 0.9) m.setEquip('mainhand', { item: Math.floor(r() * 16) < 10 ? 'blockbound:trident' : 'blockbound:fishing_rod', count: 1 });
+  if (r() < 0.03) m.setOffhand({ item: 'blockbound:nautilus_shell', count: 1 });
+}
+
 /** Is the new item worth swapping in (vanilla Mob.canReplaceCurrentItem)? */
 export function canReplace(next: ItemStack, cur: ItemStack | null, slot: EquipSlot): boolean {
   if (!cur) return true;
@@ -297,6 +304,9 @@ export function canReplace(next: ItemStack, cur: ItemStack | null, slot: EquipSl
     if (n.armor.toughness !== c.armor.toughness) return n.armor.toughness > c.armor.toughness;
     return lessWorn;
   }
+  // (vanilla: a trident before everything but another that is less worn.)
+  if (c.tool?.kind === 'trident') return n.tool?.kind === 'trident' && lessWorn;
+  if (n.tool?.kind === 'trident') return true;
   const isSword = (i: typeof n) => i.tool?.kind === 'sword';
   const isDigger = (i: typeof n) => i.tool && ['pickaxe', 'axe', 'shovel', 'hoe'].includes(i.tool.kind);
   if (isSword(n)) {

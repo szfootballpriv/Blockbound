@@ -75,7 +75,7 @@ import { BAT } from './bat';
 import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { wornModel } from '../player/playerModel';
-import { blockModel, createItemMaterial, itemModel, lightPerObject } from '../itemModels';
+import { blockModel, createItemMaterial, iconModel, itemModel, lightPerObject } from '../itemModels';
 import { mannequinBox } from '../../mobs/mannequin';
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_TYPES, WILD_VARIANTS, sizeFactor, stretches, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { PROP_TYPES, isHung, propBox, type PropType } from '../../mobs/props';
@@ -470,7 +470,7 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'rod' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown';
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'rod' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown' | 'trident' | 'tridentUp';
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
@@ -484,6 +484,8 @@ const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   // (Twice as big as it is drawn, with the fist a third of the way up; lowered, it lies along the look.)
   spear: { r: [0, -90, 50], t: [0, 9, 1.2], s: 1.75 },
   spearDown: { r: [0, -90, 0], t: [0, 7, -6.5], s: 1.75 },
+  trident: { r: [0, 60, 0], t: [11, 17, -2], s: 1 },
+  tridentUp: { r: [0, 90, 180], t: [8, -17, 9], s: 1 },
 };
 /** And in the left hand (vanilla thirdperson_lefthand, where a model has one; mirrored when it is applied). */
 const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
@@ -493,6 +495,8 @@ const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
   crossbow: { r: [-90, 0, 30], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, 12], s: 1 },
   shieldUp: { r: [45, 155, 0], t: [11.51, 7, 2.5], s: 1 },
+  trident: { r: [0, 60, 0], t: [3, 17, 12], s: 1 },
+  tridentUp: { r: [0, 90, 180], t: [8, -17, -7], s: 1 },
 };
 /** Items drawn like tools (vanilla item/handheld): tools, weapons and sticks. */
 const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:blaze_rod']);
@@ -500,6 +504,7 @@ const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:bla
 export function heldKind(id: string): HeldKind {
   if (id === 'blockbound:bow') return 'bow';
   if (getItem(id)?.use === 'spear') return 'spear';
+  if (getItem(id)?.use === 'hurl') return 'trident';
   if (getItem(id)?.loads) return 'crossbow';
   if (getItem(id)?.use === 'block') return 'shield';
   if (itemModel(id).cube) return 'block';
@@ -1001,7 +1006,7 @@ export class MobRenderer {
     r.heldId = held;
     if (r.held) { r.mesh.remove(r.held); r.held = null; }
     if (!held) return;
-    const mesh = new THREE.Mesh(itemModel(held).geometry, this.itemMaterial);
+    const mesh = new THREE.Mesh((getItem(held)?.use === 'hurl' ? iconModel('trident_held') : itemModel(held)).geometry, this.itemMaterial);
     mesh.matrixAutoUpdate = false;
     lightPerObject(mesh, () => r.light, () => ((r.extra?.glint ?? 0) & 1) !== 0);
     r.held = mesh;
@@ -1895,7 +1900,7 @@ export class MobRenderer {
       r.held!.matrixWorldNeedsUpdate = true;
       return;
     }
-    const lowered = heldKind(r.heldId!), kind = lowered === 'spear' && r.flags & MOB_DRAWING && !r.dying ? 'spearDown' : lowered;
+    const lowered = heldKind(r.heldId!), kind = lowered === 'spear' && r.flags & MOB_DRAWING && !r.dying ? 'spearDown' : lowered === 'trident' && r.flags & MOB_DRAWING && !r.dying ? 'tridentUp' : lowered;
     const thin = familyOf(r.type) === 'skeleton';
     const own = r.type === 'vex' || r.type === 'iron_golem' || r.type === 'copper_golem' || r.type === 'allay' ? r.type : '';
     const left = lefty(r), arm_ = left ? 'armL' : 'armR', key = `${kind}:${thin}:${own}${left ? ':lefty' : ''}`;
@@ -2544,7 +2549,9 @@ export class MobRenderer {
           armR.rx = -(reach + f * 1.2 - f1 * 0.4);
           armL.rx = -(reach + f * 1.2 - f1 * 0.4);
           // A spear lowered at whom it rides or runs at.
-          if (r.flags & MOB_DRAWING) { armR.rx = 0.9 - pitch; armR.ry = headYaw * 0.8 + 0.15; armR.rz = 0; armL.rx = 0.5; }
+          // (vanilla THROW_TRIDENT: the arm straight up, half of its swing left.)
+          if (r.flags & MOB_DRAWING && r.type === 'drowned') { const up = lefty(r) ? armL : armR; up.rx = Math.PI - armR.rx * 0.5; up.ry = 0; }
+          else if (r.flags & MOB_DRAWING) { armR.rx = 0.9 - pitch; armR.ry = headYaw * 0.8 + 0.15; armR.rz = 0; armL.rx = 0.5; }
         } else if (r.type === 'wither_skeleton' && aggressive && !r.dying) {
           // vanilla SkeletonModel.setupAnim without a bow: both arms out, the sword striking down.
           const f = Math.sin(swingT * Math.PI), f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);

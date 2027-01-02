@@ -14,6 +14,7 @@ import { heading, type Moving } from '../world/moving';
 import { slide } from '../player/shove';
 import { DX, DY, DZ } from '../world/signals';
 import type { ServerPlayer } from './GameServer';
+import { SPIN_LIFT } from '../inventory/trident';
 import { OWN_PUSH } from './wind';
 
 type Move = Extract<ClientMessage, { t: 'move' }>;
@@ -46,7 +47,7 @@ interface State {
   fall: number;
   tokens: number; at: number;
   /** Pushes sent, not yet seen in a move; each may explain three, for something else may look like it first. */
-  pushes: { v: Vec; add: boolean; until: number; uses: number }[];
+  pushes: { v: Vec; add: boolean; until: number; uses: number; /** Riptide lifts them off the ground at once. */ hop?: number }[];
   gaits: [Gait, Gait]; gaitTick: number;
   /** The last tick of pistons that has explained a whole block in one move. */
   lump: number;
@@ -148,11 +149,11 @@ export class MoveGuard {
   refusedOf(id: string): number { return this.states.get(id)?.refused ?? 0; }
 
   /** What the server tells a player that changes how it moves. */
-  told(p: ServerPlayer, msg: { t: string; add?: true; keeps?: true } & Partial<Vec>): void {
+  told(p: ServerPlayer, msg: { t: string; add?: true; keeps?: true; spin?: true } & Partial<Vec>): void {
     if (msg.t === 'knockback') {
       const s = this.state(p);
       const v = { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, until = this.tick() + LATE_TICKS * 1.5, last = s.pushes[s.pushes.length - 1];
-      s.pushes.push({ v, add: !!msg.add, until, uses: 3 });
+      s.pushes.push({ v, add: !!msg.add, until, uses: 3, ...(msg.spin && p.onGround ? { hop: SPIN_LIFT } : {}) });
       // Hit and thrown in one (a bison's horns): both reach them together, and show in one move.
       if (msg.add && last && until - last.until <= 2) s.pushes.push({ v: { vx: last.v.vx + v.vx, vy: last.v.vy + v.vy, vz: last.v.vz + v.vz }, add: last.add, until, uses: 3 });
       while (s.pushes.length > 8) s.pushes.shift();
@@ -294,7 +295,7 @@ export class MoveGuard {
     s.fresh = false;
     // (Flat as well where they come down and cannot stand up.)
     const runs = !!m.sprinting && p.stats.canSprint(mayFly), swims = !!m.swimming && water && runs && !flying;
-    const height = poseHeight(!!m.sneaking, glides || swims || (!flying && !fitsPose(this.world, m, true) && (p.prone || (!fitsPose(this.world, p, true) && fitsPose(this.world, p, false, true)))));
+    const height = poseHeight(!!m.sneaking, glides || swims || (!!m.spinning && !!p.spin) || (!flying && !fitsPose(this.world, m, true) && (p.prone || (!fitsPose(this.world, p, true) && fitsPose(this.world, p, false, true)))));
     // The current may carry them along (at least a little, from a standstill).
     const drift = (water || lava) && currentOn(this.world, feet, PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone), water ? FLUID_WATER : FLUID_LAVA, true, this.current) ? Math.max(0.0045, Math.hypot(this.current[0], this.current[2])) : 0;
     const endOn = this.support(m.x, m.y, m.z);
@@ -357,10 +358,10 @@ export class MoveGuard {
       }
       if (drag < 0 && this.glides && (drag = explains(s.vh, s.vv, extra, this.glides, this.support(m.x, m.y, m.z, LIFT * 2) ? LIFT : 0)) >= 0) { most = own; mostUp = ownUp; }
       for (let i = 0; drag < 0 && i < s.pushes.length; i++) {
-        const { v, until, add } = s.pushes[i];
+        const { v, until, add, hop = 0 } = s.pushes[i];
         if (until < t) continue;
-        drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra);
-        if (drag >= 0) { s.low = Math.min(s.low, v.vy + Math.min(0, s.low)); s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
+        drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra, 0, hop);
+        if (drag >= 0) { if (hop) { mostUp = ownUp; s.pushes[i].hop = 0; } s.low = Math.min(s.low, v.vy + Math.min(0, s.low)); s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
       }
       const shoved = drag < 0 ? this.shovedNear(p, s) : null;
       for (const v of shoved?.ways ?? []) {

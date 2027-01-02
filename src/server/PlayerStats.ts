@@ -18,7 +18,7 @@ export const FREEZE_TICKS = 140;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  sulfurCubeHot: 0.1, freeze: 0, genericKill: 0, fall: 0, fireball: 0.1, witherSkull: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0, flyIntoWall: 0, fireworks: 0.1, fallingStalactite: 0.1, stalagmite: 0,
+  sulfurCubeHot: 0.1, freeze: 0, genericKill: 0, fall: 0, fireball: 0.1, witherSkull: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, trident: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0, flyIntoWall: 0, fireworks: 0.1, fallingStalactite: 0.1, stalagmite: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom', 'flyIntoWall', 'stalagmite', 'freeze']);
@@ -494,6 +494,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'player': return `${name} was slain by ${attacker || 'a player'}`;
     case 'mob': return `${name} was slain by ${attacker || 'a mob'}`;
     case 'arrow': return `${name} was shot by ${attacker || 'an arrow'}`;
+    case 'trident': return `${name} was impaled by ${attacker || 'a trident'}`;
     case 'magic': return `${name} was killed by magic`;
     case 'fall': return fall > 5 ? `${name} fell from a high place` : `${name} hit the ground too hard`;
     case 'lava': return `${name} tried to swim in lava`;

@@ -189,7 +189,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Drips of honey off someone who slides down it. */
   | 'honeySlide';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'trident' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
   | 'hotFloor' | 'badRespawn' | 'campfire' | 'sulfurCubeHot'
   /** What a warden shouts. */
@@ -235,6 +235,8 @@ export interface EntityState {
   /** Tipped arrows: the swirl colour of their effect (0xRRGGBB). */
   /** Arrows: alight. */
   burning?: boolean;
+  /** Tridents: on the way back to their owner, tail first. */
+  back?: true;
   colour?: number;
   /** Clouds of lingering potions: how wide they are now, and the ticks before they spread out. */
   radius?: number;
@@ -376,7 +378,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'totem';
 
 /** PLAYER_* flags of another player's pose, as others see it. */
-export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256, PLAYER_SLEEPING = 512;
+export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256, PLAYER_SLEEPING = 512, PLAYER_SPINNING = 1024;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
 export interface PlayerLook { main: string; off: string; /** Lying in a bed: the way from its foot to its head, as a yaw. */ bed?: number; /** Their main hand is the left one. */ lefty?: true; /** Parts of the outer layer of their skin that they do not show, a bit each. */ bare?: number; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
@@ -402,7 +404,7 @@ export interface PlayerState {
 export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn' | /** A totem of undying went off. */ 'totem';
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; /** On open wings. */ gliding?: boolean; /** Stretched out in the water. */ swimming?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The tick of the server the walls that glide about them are in. */ w?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; /** On open wings. */ gliding?: boolean; /** Stretched out in the water. */ swimming?: boolean; /** Spinning along behind a trident with Riptide. */ spinning?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The tick of the server the walls that glide about them are in. */ w?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
   /**
    * Sent each tick instead of 'move' while riding: the rider's keys (forward
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
@@ -507,7 +509,7 @@ export type ServerMessage =
   | { t: 'firework'; x: number; y: number; z: number; vx: number; vy: number; vz: number; stars: FireworkStar[] }
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
-  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true; /** By a charge of wind they threw themselves: their page has felt it already (see net/shadow.ts). */ own?: true }
+  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true; /** By a charge of wind they threw themselves: their page has felt it already (see net/shadow.ts). */ own?: true; /** Riptide: off the ground with them, and spinning. */ spin?: true }
   /** Something blew up, and took blocks with it (`broke`) or not. */
   | { t: 'explosion'; x: number; y: number; z: number; power: number; broke?: true }
   /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */

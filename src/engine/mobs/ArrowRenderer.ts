@@ -5,6 +5,8 @@ import type { LightProbe } from '../ItemEntities';
 import { buildModel, type BuiltModel, type ModelDef, type RGB } from './model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from './MobRenderer';
 import { grain, shade } from './animals';
+import { createItemMaterial, iconModel, lightPerObject } from '../itemModels';
+import { getItem } from '../../inventory/items';
 
 const DEG = Math.PI / 180;
 
@@ -53,6 +55,9 @@ export const SPECTRAL_MODEL: ModelDef = { ...ARROW_MODEL, paint(part, cube, face
   return [Math.min(255, 120 + 150 * k), Math.min(255, 84 + 140 * k), 20 + 60 * k];
 } };
 
+/** From the trident as it is held, upright, to one that flies along -Z. */
+const UPRIGHT = new THREE.Matrix4().makeRotationX(-Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0.5, 0.5, 0.5));
+
 interface ArrowReplica {
   id: number;
   px: number; py: number; pz: number;
@@ -68,7 +73,10 @@ interface ArrowReplica {
   spectral: boolean;
   light: [number, number];
   mesh: THREE.Mesh;
-  material: THREE.ShaderMaterial;
+  /** Null for a trident, which is drawn as the item it is. */
+  material: THREE.ShaderMaterial | null;
+  /** A trident on its way back flies tail first; enchanted, it shines. */
+  back: boolean; shines: boolean;
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
@@ -86,6 +94,7 @@ function lerpAngle(a: number, b: number, t: number): number {
 export class ArrowRenderer {
   readonly group = new THREE.Group();
   private arrows = new Map<number, ArrowReplica>();
+  private itemMaterial: THREE.ShaderMaterial | null = null;
   private made: { model: BuiltModel; base: THREE.ShaderMaterial }[] = [];
 
   /** A spectral arrow's sparkle. */
@@ -134,19 +143,25 @@ export class ArrowRenderer {
       old.x = s.x; old.y = s.y; old.z = s.z;
       if (s.yaw !== undefined) old.yaw = s.yaw;
       if (s.pitch !== undefined) old.pitch = s.pitch;
+      old.back = !!s.back;
       return;
     }
-    const { model, base } = this.assets(s.stack?.item === 'blockbound:spectral_arrow');
-    const material = base.clone();
-    for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uBones'] as const) material.uniforms[k] = base.uniforms[k];
-    material.uniforms.uLight = { value: new THREE.Vector2(1, 0) };
-    const mesh = new THREE.Mesh(model.geometry, material);
+    let material: THREE.ShaderMaterial | null = null, mesh: THREE.Mesh;
+    if (getItem(s.stack?.item)?.use === 'hurl') mesh = new THREE.Mesh(iconModel('trident_held').geometry, this.itemMaterial ??= createItemMaterial(this.uniforms));
+    else {
+      const { model, base } = this.assets(s.stack?.item === 'blockbound:spectral_arrow');
+      material = base.clone();
+      for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uBones'] as const) material.uniforms[k] = base.uniforms[k];
+      material.uniforms.uLight = { value: new THREE.Vector2(1, 0) };
+      mesh = new THREE.Mesh(model.geometry, material);
+    }
     mesh.matrixAutoUpdate = false;
     const yaw = s.yaw ?? 0, pitch = s.pitch ?? 0;
     const r: ArrowReplica = {
       id: s.id, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: yaw, yaw, ppitch: pitch, pitch,
-      inGround: !!s.inGround, shake: 0, age: 0, colour: s.colour ?? null, spectral: s.stack?.item === 'blockbound:spectral_arrow', light: this.light(s.x, s.y, s.z), mesh, material,
+      inGround: !!s.inGround, shake: 0, age: 0, colour: s.colour ?? null, spectral: s.stack?.item === 'blockbound:spectral_arrow', light: this.light(s.x, s.y, s.z), mesh, material, back: !!s.back, shines: !!s.stack?.ench,
     };
+    if (!material) lightPerObject(mesh, () => r.light, () => r.shines);
     this.arrows.set(s.id, r);
     this.group.add(mesh);
   }
@@ -159,8 +174,9 @@ export class ArrowRenderer {
       const dx = data[i + 1] - r.x, dy = data[i + 2] - r.y, dz = data[i + 3] - r.z;
       r.x = data[i + 1]; r.y = data[i + 2]; r.z = data[i + 3];
       if (!r.inGround && dx * dx + dy * dy + dz * dz > 1e-6) {
-        r.yaw = Math.atan2(-dx, -dz);
-        r.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+        const way = r.back ? -1 : 1;
+        r.yaw = Math.atan2(-dx * way, -dz * way);
+        r.pitch = Math.atan2(dy * way, Math.hypot(dx, dz));
       }
     }
   }
@@ -170,7 +186,7 @@ export class ArrowRenderer {
       const r = this.arrows.get(id);
       if (!r) continue;
       this.group.remove(r.mesh);
-      r.material.dispose();
+      r.material?.dispose();
       this.arrows.delete(id);
     }
   }
@@ -206,8 +222,9 @@ export class ArrowRenderer {
       const m = r.mesh.matrix;
       m.makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
       m.setPosition(x, y, z);
+      if (!r.material) m.multiply(UPRIGHT);
       r.mesh.matrixWorldNeedsUpdate = true;
-      (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
+      if (r.material) (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
     }
   }
 
@@ -217,6 +234,7 @@ export class ArrowRenderer {
 
   dispose(): void {
     this.clear();
+    this.itemMaterial?.dispose();
     for (const { model, base } of this.made) { model?.geometry.dispose(); model?.texture.dispose(); base?.dispose(); }
   }
 }

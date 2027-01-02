@@ -231,5 +231,5 @@ export function durabilityCost(blockId: number, held: ItemDef | null | undefined
   if (!tool || !held?.maxDamage) return 0;
   if (tool.kind === 'shears') return SHEARABLE.has(blockId) || getBlock(blockId).name.endsWith('_wool') ? 1 : 0;
   if (getBlock(blockId).hardness === 0) return 0;
-  return tool.kind === 'sword' ? 2 : 1;
+  return tool.kind === 'sword' || tool.kind === 'trident' ? 2 : 1;
 }

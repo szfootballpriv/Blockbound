@@ -12,6 +12,7 @@ const HELD: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^crossbow$/, ['item.crossbow.loading_start', 'item.crossbow.loading_middle', 'item.crossbow.loading_end', 'item.crossbow.quick_charge', 'item.crossbow.shoot', 'item.crossbow.hit']],
   [/^mace$/, ['item.mace.smash_air', 'item.mace.smash_ground', 'item.mace.smash_ground_heavy']],
   [/_spear$/, ['item.spear.attack', 'item.spear.hit', 'item.spear.lunge', 'item.spear.use']],
+  [/^trident$/, ['item.trident.throw', 'item.trident.hit', 'item.trident.hit_ground', 'item.trident.return', 'item.trident.riptide_1', 'item.trident.riptide_2', 'item.trident.riptide_3', 'entity.player.attack.strong', 'entity.player.attack.weak', 'entity.player.attack.crit']],
   [/^shield$/, ['item.shield.block', 'item.shield.break', 'item.shield.raise']],
   [/_sword$|_axe$|^mace$|_spear$/, ['entity.player.attack.strong', 'entity.player.attack.weak', 'entity.player.attack.crit', 'entity.player.attack.sweep', 'entity.player.attack.knockback', 'entity.player.attack.nodamage']],
   [/_axe$/, ['item.axe.strip', 'item.axe.scrape', 'item.axe.wax_off']], [/_hoe$/, ['item.hoe.till']], [/_shovel$/, ['item.shovel.flatten']],

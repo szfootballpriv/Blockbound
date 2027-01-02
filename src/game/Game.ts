@@ -35,7 +35,7 @@ import { Haunts } from '../server/mobs/haunts';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { foresee, stands, type Blow } from '../net/blows';
-import { snowBoots, among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
+import { snowBoots, among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, moveBox, tickPhysics, type Box, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { BeaconBeams } from '../engine/BeaconBeams';
@@ -57,6 +57,7 @@ import { Lightning } from '../engine/Lightning';
 import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
 import { Fireworks } from '../engine/fireworks';
 import { ROCKET, carries } from '../player/glide';
+import { SPIN_LIFT, SPIN_TICKS } from '../inventory/trident';
 import { ROCKET_WORN } from '../server/thrown';
 import { HAND_FOV, HeldItem, drawnLook, loadOf, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
@@ -66,7 +67,7 @@ import { Mannequins } from '../engine/player/Mannequins';
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import { GateShafts, endFlash } from '../engine/EndLight';
 import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
-import { PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF, mortal } from './protocol';
+import { PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPINNING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF, mortal } from './protocol';
 import { OwnBody, roomBehind } from './OwnBody';
 import { shouldAutoJump } from '../player/autoJump';
 import { DebugShapes, type ShownBox } from '../engine/DebugShapes';
@@ -493,6 +494,7 @@ export class Game {
       coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
       gliding: () => !!this.physics.gliding,
+      wet: () => this.wet(),
       haste: () => this.effects.level('haste'),
       fatigue: () => this.effects.level('mining_fatigue'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
@@ -806,6 +808,7 @@ export class Game {
       case 'knockback': {
         // The server's word replaces whatever motion there was (vanilla lerpMotion).
         const p = this.physics;
+        if (msg.spin) this.spin(p);
         if (msg.halt) p.vy = msg.vy; else if (msg.add) { p.vx += msg.vx; p.vy += msg.vy; p.vz += msg.vz; } else { p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz; }
         break;
       }
@@ -986,7 +989,7 @@ export class Game {
       pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, levels: () => this.stats.level, mode: () => this.mode, others: () => this.others.bodies(),
       player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching, prone: p.prone, gliding: p.gliding }),
       blow: (id) => this.blow(id), nameOf: (id) => this.others.nameOf(id),
-      stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), crew: (id) => this.mobs.crewOf(id), facing: () => this.interaction.target,
+      stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), crew: (id) => this.mobs.crewOf(id), rains: (x, y, z) => this.rainsAt(x, y, z), facing: () => this.interaction.target,
     });
   }
 
@@ -1319,7 +1322,7 @@ export class Game {
   }
 
   /** The picture of the bow or crossbow being drawn right now, or null. */
-  drawnLook(): string | null { return this.interaction.eating === null || this.interaction.useKind === 'spear' ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
+  drawnLook(): string | null { return this.interaction.eating === null || this.interaction.useKind === 'spear' || this.interaction.useKind === 'trident' ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
 
   /** Everything cooling down, with how much is left. */
   cooling(): Map<string, number> {
@@ -1663,8 +1666,9 @@ export class Game {
     this.hand.visible = !dead && !bed && !stage && !this.spectating && !this.oars && !this.outside && !this.bare;
     this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
+    this.hand.spins = !!this.physics.spin;
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', spear: 'spear', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
+    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', spear: 'spear', trident: 'trident', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
@@ -1957,6 +1961,7 @@ export class Game {
     const slow = using ? 0.2 : 1;
     // (vanilla LocalPlayer.canStartSprinting: nor does anyone blind start to.)
     const fed = creative || this.stats.food > 6, canSprint = fed && !using && !this.effects.get('blindness');
+    const spun = !!p.spin, was = { x: p.x, y: p.y, z: p.z };
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       if (this.mode !== 'spectator' && !this.ghosts) this.pushFromMobs(p);
@@ -1979,6 +1984,7 @@ export class Game {
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world));
     }
+    if (spun) this.ram(p, was);
     this.jumpQueued = this.toggled = false;
     this.hop = playing && this.settings().autoJump && shouldAutoJump(this.world, p, this.prev.x, this.prev.z, this.input, this.yaw, 0.1 * (p.sprinting ? 1.3 : 1) * (this.stats.speed ?? 1), this.effects.level('jump_boost'));
     for (const b of this.boosts) b.left--;
@@ -1996,9 +2002,34 @@ export class Game {
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
-      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), ...(p.swimming ? { swimming: true } : {}), jumped: p.jumped, tp: this.teleportId, ...(this.link && this.world.gliders.size ? { w: this.world.gliders.near(p.x, p.z)?.tick } : {}),
+      sprinting: p.sprinting, sneaking: p.crouching, ...(p.glided ? { gliding: true } : {}), ...(p.swimming ? { swimming: true } : {}), ...(p.spin ? { spinning: true } : {}), jumped: p.jumped, tp: this.teleportId, ...(this.link && this.world.gliders.size ? { w: this.world.gliders.near(p.x, p.z)?.tick } : {}),
     });
     this.useTick();
+  }
+
+  /** Is it raining on this spot, as far as the page can tell? */
+  private rainsAt(x: number, y: number, z: number): boolean { return this.weather.raining && this.precipitationSource.kindAt(x, z) === 1 && this.world.getHeight(x, z) <= y; }
+  /** In water, or out in the rain (vanilla isInWaterOrRain). */
+  private wet(): boolean {
+    const p = this.physics, tall = poseHeight(p.crouching, p.prone), x = Math.floor(p.x), z = Math.floor(p.z);
+    return isInWater(this.world, p, undefined, tall) || this.rainsAt(x, Math.floor(p.y), z) || this.rainsAt(x, Math.floor(p.y + tall), z);
+  }
+
+  /** Riptide takes them along: off the ground at once, and spinning (vanilla TridentItem.releaseUsing). */
+  private spin(p: PhysicsState): void {
+    p.spin = SPIN_TICKS;
+    if (p.onGround) moveBox(p, PLAYER_WIDTH / 2, poseHeight(p.crouching, p.prone), this.world, 0, SPIN_LIFT, 0, false);
+  }
+  /** Whoever spins strikes the first body in the way, and is thrown back by it (vanilla checkAutoSpinAttack). */
+  private ram(p: PhysicsState, was: { x: number; y: number; z: number }): void {
+    const h = PLAYER_WIDTH / 2, tall = poseHeight(p.crouching, p.prone), { min, max, abs } = Math;
+    for (const b of [...this.mobs.targets(), ...this.others.targets()]) {
+      if (b.x + b.halfWidth <= min(p.x, was.x) - h || b.x - b.halfWidth >= max(p.x, was.x) + h || b.z + b.halfWidth <= min(p.z, was.z) - h || b.z - b.halfWidth >= max(p.z, was.z) + h || b.y + b.height <= min(p.y, was.y) || b.y >= max(p.y, was.y) + tall || abs(b.y - p.y) > 64) continue;
+      this.send({ t: 'attack', id: b.id as number });
+      p.spin = 0;
+      p.vx *= -0.2; p.vy *= -0.2; p.vz *= -0.2;
+      return;
+    }
   }
 
   /** How long what is in the hand takes to eat or drink. */
@@ -2098,7 +2129,7 @@ export class Game {
     return {
       id: this.playerId, x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch,
       flags: (p.crouching ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (this.stats.onFire ? PLAYER_ON_FIRE : 0) | (p.onGround ? PLAYER_ON_GROUND : 0) | (use ? PLAYER_USING : 0) | (use === 'off' ? PLAYER_USING_OFF : 0)
-        | (this.state === 'dead' ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0),
+        | (this.state === 'dead' ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0) | (p.spin ? PLAYER_SPINNING : 0),
       look: lookFrom(inv.slots[inv.selected], inv.offhand ?? null, inv.armor ?? [], new Map(this.effects.all.map((e) => [e.id, e])), this.bobbers.handOf(this.playerId), this.hand.lefty, this.unshown),
     };
   }

@@ -83,5 +83,5 @@ const KIND_OF = new Map(ARCHETYPE_NAMES.flatMap((n) => BLOCKS_OF[n].split(' ').m
 /** What a block makes of it, or null when it does not swallow that. */
 export const archetypeOf = (item: string | null | undefined): ArchetypeName | null => (item ? KIND_OF.get(item) ?? null : null);
 /** What cannot hurt one with a block in it (vanilla #sulfur_cube_with_block_immune_to, as this game names its causes). */
-export const SHRUGS_OFF: ReadonlySet<string> = new Set(['player', 'mob', 'arrow', 'thrown', 'spear', 'maceSmash', 'explosion', 'badRespawn', 'fall', 'cactus', 'freeze', 'hotFloor', 'sulfurCubeHot', 'sweetBerryBush', 'sting', 'dryOut', 'fallingBlock', 'fallingAnvil', 'fallingStalactite', 'stalagmite', 'windCharge', 'spit', 'trident']);
+export const SHRUGS_OFF: ReadonlySet<string> = new Set(['player', 'mob', 'arrow', 'trident', 'thrown', 'spear', 'maceSmash', 'explosion', 'badRespawn', 'fall', 'cactus', 'freeze', 'hotFloor', 'sulfurCubeHot', 'sweetBerryBush', 'sting', 'dryOut', 'fallingBlock', 'fallingAnvil', 'fallingStalactite', 'stalagmite', 'windCharge', 'spit', 'trident']);
 export const CUBE_FUSE = 120, CUBE_POWER = 3;

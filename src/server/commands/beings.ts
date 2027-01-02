@@ -48,7 +48,7 @@ export class Being {
       case 'xp': return 'experience_orb';
       case 'cloud': return 'area_effect_cloud';
       case 'bobber': return 'fishing_bobber';
-      case 'arrow': return body.spectral ? 'spectral_arrow' : 'arrow';
+      case 'arrow': return body.trident ? 'trident' : body.spectral ? 'spectral_arrow' : 'arrow';
       case 'fallingBlock': return body.fuse >= 0 ? 'tnt' : 'falling_block';
       case 'thrown': {
         if (body.fireball) return BALLS[body.fireball];
@@ -121,7 +121,7 @@ export function* beingsOf(server: GameServer): Generator<Being> {
   for (const e of server.entities.all()) yield new Being(server, e);
 }
 /** Kinds of things that are not mobs. */
-export const THING_TYPES = ['item', 'experience_orb', 'area_effect_cloud', 'fishing_bobber', 'arrow', 'spectral_arrow', 'tnt', 'falling_block', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'wither_skull', 'splash_potion', 'lingering_potion', 'experience_bottle'] as const;
+export const THING_TYPES = ['item', 'experience_orb', 'area_effect_cloud', 'fishing_bobber', 'arrow', 'spectral_arrow', 'trident', 'tnt', 'falling_block', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'wither_skull', 'splash_potion', 'lingering_potion', 'experience_bottle'] as const;
 /** What can be summoned that is not a mob. */
-export const SPAWNED_THINGS = ['item', 'experience_orb', 'tnt', 'falling_block', 'arrow', 'spectral_arrow', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'wither_skull', 'splash_potion', 'lingering_potion', 'experience_bottle', 'area_effect_cloud', 'lightning_bolt'] as const;
+export const SPAWNED_THINGS = ['item', 'experience_orb', 'tnt', 'falling_block', 'arrow', 'spectral_arrow', 'trident', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'wither_skull', 'splash_potion', 'lingering_potion', 'experience_bottle', 'area_effect_cloud', 'lightning_bolt'] as const;
 export type SpawnedThing = (typeof SPAWNED_THINGS)[number];

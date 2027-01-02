@@ -490,6 +490,32 @@ export class DrownedAttackGoal extends MeleeAttackGoal {
   canContinue(): boolean { return drownedOk(this.env, targetOf(this.m, this.env)) && super.canContinue(); }
 }
 
+/**
+ * vanilla DrownedTridentAttackGoal (a RangedAttackGoal): the arm with the
+ * trident raised, it comes within ten blocks and throws every two seconds.
+ */
+export class DrownedTridentGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private wait = -1;
+  private seeTime = 0;
+  constructor(m: Mob, env: MobEnv, private speed: number, private radius: number) { super(m, env); }
+  canUse(): boolean { return this.m.held === 'blockbound:trident' && drownedOk(this.env, targetOf(this.m, this.env)); }
+  canContinue(): boolean { return this.canUse(); }
+  start(): void { this.m.aggressive = true; this.m.drawTicks = 0; }
+  stop(): void { this.m.aggressive = false; this.m.drawTicks = -1; this.seeTime = 0; this.wait = -1; this.m.stopNavigation(); }
+  tick(): void {
+    const { m, env } = this, p = targetOf(m, env);
+    if (!p) return;
+    const d2 = (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2, sees = env.canSee(m, p.x, p.eyeY, p.z);
+    this.seeTime = sees ? this.seeTime + 1 : 0;
+    if (d2 <= this.radius * this.radius && this.seeTime >= 5) m.stopNavigation();
+    else if (m.age % 10 === 0 || !m.navigating) m.navigateTo(env.world, p.x, p.y, p.z, this.speed);
+    m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    if (--this.wait === 0) { if (sees && d2 <= this.radius * this.radius) env.throwTrident(m, p); this.wait = 40; }
+    else if (this.wait < 0) this.wait = 40;
+  }
+}
+
 /** vanilla DrownedGoToWaterGoal: caught on land by day, it heads for water within ten blocks. */
 export class DrownedGoToWaterGoal extends Goal {
   readonly flags = MOVE;
@@ -685,6 +711,7 @@ export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targe
   if (m.type === 'drowned') {
     // vanilla Drowned.addBehaviourGoals: no door breaking; water by day, the shore by night.
     goals.add(1, new DrownedGoToWaterGoal(m, env, 1));
+    goals.add(2, new DrownedTridentGoal(m, env, 1, 10));
     goals.add(2, new DrownedAttackGoal(m, env, 1, false));
     goals.add(5, new DrownedGoToBeachGoal(m, env, 1));
     goals.add(6, new DrownedSwimUpGoal(m, env, 1));

@@ -75,6 +75,8 @@ type Display = { r: [number, number, number]; t: [number, number, number]; s: nu
 const TOOL: [Display, Display] = [{ r: [0, -90, 25], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [0, 90, -25], t: [1.13, 3.2, 1.13], s: 0.68 }];
 /** The mace, whose heavy head would stand half outside the picture in a sword's place: held nearer to the middle, and a little lower. */
 const MACE: [Display, Display] = [{ r: [0, -90, 25], t: [-1.6, 2.4, -0.6], s: 0.72 }, { r: [0, 90, -25], t: [-1.6, 2.4, -0.6], s: 0.72 }];
+/** vanilla trident_in_hand: upright beside the eye, held a third of the way down. */
+const TRIDENT: [Display, Display] = [{ r: [0, -90, 25], t: [-3, 17, 1], s: 1 }, { r: [0, 90, -25], t: [13, 17, 1], s: 1 }];
 /** vanilla item/handheld_rod: it leans away over the water. */
 const ROD: [Display, Display] = [{ r: [0, 90, 25], t: [0, 1.6, 0.8], s: 0.68 }, { r: [0, -90, -25], t: [0, 1.6, 0.8], s: 0.68 }];
 const CROSSBOW: [Display, Display] = [{ r: [-90, 0, -55], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [-90, 0, 35], t: [1.13, 3.2, 1.13], s: 0.68 }];
@@ -99,7 +101,7 @@ interface HandState {
 }
 
 /** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
-export type UseKind = 'eat' | 'bow' | 'crossbow' | 'block' | 'spear';
+export type UseKind = 'eat' | 'bow' | 'crossbow' | 'block' | 'spear' | 'trident';
 
 /** Which bow_pulling picture shows after drawing for so many ticks (vanilla bow model overrides). */
 export function bowStage(ticks: number): number {
@@ -121,7 +123,7 @@ export const loadOf = (s: ItemStack | null | undefined): Load => (/rocket/i.test
 const aims = (look: string | null): boolean => look === 'crossbow_arrow' || look === 'crossbow_rocket';
 export function drawnLook(item: string | null, ticks: number | null, loaded: Load, needed?: number, lodestone?: LodestoneAt, cast = false): string | null {
   if (cast && item === 'blockbound:fishing_rod') return 'fishing_rod_cast';
-  if (item !== null && getItem(item)?.use === 'spear') return `${item.slice(11)}_held`;
+  if (item !== null && ['spear', 'hurl'].includes(getItem(item)?.use ?? '')) return `${item.slice(11)}_held`;
   const live = liveLook(item, lodestone);
   if (live) return live;
   if (item === 'blockbound:bow') return ticks === null ? null : `bow_pulling_${bowStage(ticks)}`;
@@ -342,6 +344,15 @@ export class HeldItem {
     if (!item) { this.armPose(equip, swing); return; }
     const use = this.use?.hand === hand ? this.use : null;
     if (getItem(item)?.use === 'spear') { this.spearPose(item, use, equip, swing, a); return; }
+    if (this.spins) {
+      // vanilla: whoever spins along behind a trident has it out before them.
+      this.tr(0.56, -0.52 + equip * -0.6, -0.72);
+      this.tr(-0.4, 0.8, 0.3);
+      this.ry(65);
+      this.rz(-85);
+      this.display(item);
+      return;
+    }
     if (use?.kind === 'eat') this.eatPose(use, a);
     else if (!use) {
       const g = Math.sqrt(swing);
@@ -351,6 +362,7 @@ export class HeldItem {
     this.tr(0.56, -0.52 + equip * -0.6, -0.72);
     if (use?.kind === 'bow') this.bowPose(use, a);
     else if (use?.kind === 'crossbow') this.crossbowPose(use, a);
+    else if (use?.kind === 'trident') this.hurlPose(use, a);
     else if (!use) {
       // applyItemArmAttackTransform
       const s = Math.sin(swing * swing * Math.PI);
@@ -362,10 +374,17 @@ export class HeldItem {
       // A loaded crossbow is held up in the middle, along the look.
       if (aims(h.look) && hand === 'main' && swing < 0.001) { this.tr(-0.641864, 0, 0); this.ry(10); }
     }
+    this.display(item, use?.kind);
+  }
+
+  /** Is the player spinning along behind a trident with Riptide? */
+  spins = false;
+
+  private display(item: string, using?: UseKind): void {
     // The item's own display transform (vanilla ItemTransform.apply: translate,
     // rotate XYZ, scale; the left hand's is given for the right and mirrored).
     const def = getItem(item), model = itemModel(item);
-    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.use === 'fish' || def?.use === 'lure' ? ROD : def?.tool?.kind === 'mace' ? MACE : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
+    const kinds = def?.use === 'block' ? (using === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.use === 'fish' || def?.use === 'lure' ? ROD : def?.use === 'hurl' ? TRIDENT : def?.tool?.kind === 'mace' ? MACE : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
     const d = kinds[this.side > 0 ? 0 : 1];
     this.tr(d.t[0] / 16, (d.t[1] + (model.thin ? 4.2 : 0)) / 16, d.t[2] / 16); // (vanilla thin_block: plates and carpets are held higher)
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
@@ -413,6 +432,19 @@ export class HeldItem {
     f = Math.min(1, (f * f + f * 2) / 3);
     if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
     this.tr(0, 0, f * 0.04);
+    this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));
+    this.ry(-45);
+  }
+
+  /** vanilla ItemInHandRenderer, UseAnim.TRIDENT: lifted over the shoulder, drawn back in half a second, and then it trembles. */
+  private hurlPose(u: { ticks: number }, a: number): void {
+    this.tr(-0.5, 0.7, 0.1);
+    this.rx(-55);
+    this.ry(35.3);
+    this.rz(-9.785);
+    const t = u.ticks + a, f = Math.min(1, t / 10);
+    if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
+    this.tr(0, 0, f * 0.2);
     this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));
     this.ry(-45);
   }

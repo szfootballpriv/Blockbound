@@ -244,7 +244,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     ] },
   ],
   trial_reward_unique: [
-    { rolls: 1, lines: [L('golden_apple', 4), L('bolt_armor_trim_smithing_template', 3), L('guster_banner_pattern', 2), L('music_disc_precipice', 2), none(1)] },
+    { rolls: 1, lines: [L('golden_apple', 4), L('bolt_armor_trim_smithing_template', 3), L('guster_banner_pattern', 2), L('music_disc_precipice', 2), L('trident', 1)] },
   ],
   trial_supply: [
     { rolls: [3, 5], lines: [

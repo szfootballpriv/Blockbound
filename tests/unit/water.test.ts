@@ -243,12 +243,20 @@ describe('dolphins', () => {
 
   it('leap out of the water', () => {
     const s = setup();
-    const m = s.spawn('dolphin', 0.5, 62.5, 0.5);
-    let top = 0, leapt = false;
-    s.run(1200, () => { top = Math.max(top, m.y); if (m.flags & MOB_POUNCING) leapt = true; });
-    expect(leapt).toBe(true);
-    expect(top).toBeGreaterThan(64.5);
-    expect(m.health).toBe(10);
+    for (let n = 0; n < 5; n++) {
+      // One that comes up with open water ahead: a chance in ten each time it thinks, unless it swims off first (vanilla: both are as likely).
+      const m = s.spawn('dolphin', 0.5, 63.1, 9.5);
+      let top = 0, leapt = false;
+      for (let i = 0; i < 40 && !leapt; i++) {
+        m.x = 0.5; m.y = 63.1; m.z = 9.5; m.yaw = m.headYaw = 0; m.vx = m.vy = m.vz = 0; m.stopNavigation();
+        s.run(8, () => { if (m.flags & MOB_POUNCING) leapt = true; });
+      }
+      expect(leapt).toBe(true);
+      s.run(60, () => { top = Math.max(top, m.y); });
+      expect(top).toBeGreaterThan(64.5);
+      expect([m.health, m.inWater, m.pouncing]).toEqual([10, true, false]);
+      s.server.mobs.remove(m);
+    }
   });
 
   it('swim with a player and lend them grace', () => {

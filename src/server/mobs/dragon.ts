@@ -354,7 +354,7 @@ export function hurtDragon(m: Mob, env: MobManager, amount: number, src: MobDama
   const d = m.dragon!, sits = SITS.has(d.phase), part: DragonPart = src.part ?? 'body';
   if (src.cause === 'outOfWorld' || src.cause === 'generic') { m.health = Math.max(0, m.health - amount); if (!m.health) { m.dead = true; m.deathTime = 0; env.event(m, 'death'); } return amount; }
   if (d.phase === 'dying' || m.dead) return 0;
-  if (sits && (src.cause === 'arrow' || src.cause === 'thrown')) return 0;
+  if (sits && (src.cause === 'arrow' || src.cause === 'trident' || src.cause === 'thrown')) return 0;
   if (part !== 'head') amount = amount / 4 + Math.min(amount, 1);
   if (amount < 0.01 || (!src.player && src.cause !== 'explosion')) return 0;
   let dealt = amount;

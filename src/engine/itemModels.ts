@@ -241,12 +241,40 @@ function spearModel(tile: string): THREE.BufferGeometry {
   return b.build();
 }
 
+/**
+ * A trident as it is held and thrown (vanilla TridentModel): a shaft of 25
+ * pixels, a crosspiece and three points, upright, with its middle point four
+ * pixels above the spot everything else is measured from.
+ */
+function tridentModel(tile: string): THREE.BufferGeometry {
+  const b = new Builder(), layer = tileIndex(tile), white = [1, 1, 1];
+  const p = (x: number, y: number, z: number) => [x / 16 - 0.5, y / 16 - 0.5, z / 16 - 0.5];
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: number, row: number, ends = true) => {
+    const u = (col + 0.5) / 16, v = (row + 0.5) / 16, uv = [[u, v], [u, v], [u, v], [u, v]];
+    b.quad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1), [0, 0, 1], uv, layer, white);
+    b.quad(p(x1, y0, z0), p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0), [0, 0, -1], uv, layer, white);
+    b.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), [1, 0, 0], uv, layer, white);
+    b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], uv, layer, white);
+    if (!ends) return;
+    b.quad(p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0), [0, 1, 0], uv, layer, white);
+    b.quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1), [0, -1, 0], uv, layer, white);
+  };
+  // The shaft, a pixel at a time, with a cord wound round where the fist goes, and a butt.
+  for (let i = 0; i < 25; i++) { const grip = i >= 6 && i < 12; box(-0.5, -3 - i, -0.5, 0.5, -2 - i, 0.5, grip ? 5 + (i & 1) : i === 24 ? 0 : i % 16, grip || i === 24 ? 1 : 0, i === 0 || i === 24); }
+  // The crosspiece, darker below.
+  box(-1.5, -1, -0.5, 1.5, 0, 0.5, 2, 1);
+  box(-1.5, -2, -0.5, 1.5, -1, 0.5, 1, 1);
+  // The points: dark at the root, bright at the tip, each with a barb.
+  for (const [x, low, high] of [[-2.5, -1, 3], [-0.5, 0, 4], [1.5, -1, 3]]) for (let y = low; y < high; y++) { const k = y - low; box(x, y, -0.5, x + 1, y + 1, 0.5, k < 3 ? k + 1 : 4, 1, k === 0 || k === 3); }
+  return b.build();
+}
+
 /** A flat sprite model of a texture tile by name (bow pulling stages). */
 export function iconModel(tile: string): ItemModel {
   const key = `icon:${tile}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const model = { geometry: tile.endsWith('_spear_held') ? spearModel(tile) : spriteModel(tile, [1, 1, 1]), cube: false };
+  const model = { geometry: tile === 'trident_held' ? tridentModel(tile) : tile.endsWith('_spear_held') ? spearModel(tile) : spriteModel(tile, [1, 1, 1]), cube: false };
   cache.set(key, model);
   return model;
 }

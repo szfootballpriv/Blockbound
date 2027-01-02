@@ -175,6 +175,8 @@ export class Ghosts {
     if (g.over) return true;
     const e = g.e;
     if (s.kind === 'arrow' && !g.follows && e?.kind === 'arrow') {
+      // (A trident that comes back to its owner, or that was sent back.)
+      if (e.trident && !s.inGround) { this.follow(g); this.tell(g, s); return true; }
       // It has struck there. Here it did so long ago; if not, it does now.
       if (s.inGround && !e.inGround) { Object.assign(e, { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, yaw: s.yaw, pitch: s.pitch, inGround: true }); this.follow(g); this.tell(g, s); }
       return true;

@@ -6,7 +6,7 @@ import type { Pose } from '../mobs/model';
  * down); our models stand the other way up, a half turn about z away, which
  * turns pitch and yaw round and leaves roll alone.
  */
-export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim' | 'spear';
+export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim' | 'spear' | 'hurl';
 export interface PlayerPose {
   /** How far stretched out to swim or crawl, 0 to 1. */
   swim?: number;
@@ -45,6 +45,7 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
   // HumanoidModel.poseRightArm / poseLeftArm.
   for (const [arm, kind, i] of [[R, s.right, 1], [L, s.left, -1]] as const) {
     if (kind === 'item') arm.x = arm.x * 0.5 - Math.PI / 10;
+    else if (kind === 'hurl') { arm.x = arm.x * 0.5 - Math.PI; arm.y = 0; }
     else if (kind === 'spear') { arm.x = -0.9 + head.x; arm.y = head.y * 0.8 - 0.15 * i; }
     else if (kind === 'block') {
       arm.x = arm.x * 0.5 - 0.9424779 + clamp(head.x, -1.3962634, 0.43633232);

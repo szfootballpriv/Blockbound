@@ -1,6 +1,9 @@
 import type { DragonPart } from '../mobs/dragon';
 import { MIN_Y } from '../world/constants';
 import { tipOf, type EffectId } from '../inventory/items';
+import { enchantLevel } from '../inventory/enchantments';
+import { copyStack, sanitize, type ItemStack } from '../inventory/Inventory';
+import { getItem } from '../inventory/items';
 import { POTIONS, arrowItem, type PotionId } from '../inventory/potions';
 import { EFFECT_COLOURS, EFFECT_IDS, potionColour } from '../mobs/effects';
 import type { World } from '../world/World';
@@ -23,6 +26,8 @@ export const ARROW_HALF = 0.25;
 export const ARROW_GROUND_LIFE = 1200;
 /** What an arrow was dipped in is gone when it has lain this long (vanilla Arrow.EXPOSED_POTION_DECAY_TIME). */
 export const TIP_GROUND_LIFE = 600;
+/** What a thrown trident does, however fast it flies (vanilla ThrownTrident). */
+export const TRIDENT_DAMAGE = 8;
 
 /** Who may pick a landed arrow up (vanilla AbstractArrow.Pickup). */
 export type ArrowPickup = 'disallowed' | 'allowed' | 'creativeOnly';
@@ -44,6 +49,8 @@ export interface SavedArrow {
   spectral?: true;
   /** The potion it was dipped in. */
   tip?: PotionId;
+  /** A thrown trident: which one, and whether it has struck already. */
+  trident?: ItemStack; spent?: true;
 }
 
 /** Something an arrow can hit: a mob or a player. */
@@ -62,8 +69,13 @@ export interface ArrowTarget {
 export interface ArrowHost {
   /** Mobs and players whose box (grown by 0.3, like vanilla) the segment passes through. */
   targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, owner?: number | string | null): Iterable<ArrowTarget>;
-  /** Apply the hit; false when the target shrugged it off (hurt immunity), so the arrow bounces. */
-  hit(a: Arrow, t: ArrowTarget, damage: number): boolean;
+  /** Apply the hit; false when the target shrugged it off (hurt immunity), so the arrow bounces; 'back' when it is sent back as it came. */
+  hit(a: Arrow, t: ArrowTarget, damage: number): boolean | 'back';
+  /** Where whoever threw a trident has their eyes: 'gone' when they are dead or only watch, null while they are not here. */
+  thrower?(a: Arrow): { x: number; y: number; z: number; /** One that is no player takes it back from this near. */ near?: number } | 'gone' | null;
+  /** A loyal trident sets off for home; or finds nobody there, and falls down where it is. */
+  recalled?(a: Arrow): void;
+  dropped?(a: Arrow): void;
   /** The arrow struck a block (sound). */
   /** `x, y, z`: exactly where it struck. */
   landed(a: Arrow, x: number, y: number, z: number): void;
@@ -107,7 +119,14 @@ export class Arrow {
   tip: PotionId | null = null;
   /** Out of a crossbow: it lands with another sound. */
   crossbow = false;
-  get item(): string { return this.spectral ? SPECTRAL : this.tip ? arrowItem(this.tip) : 'blockbound:arrow'; }
+  /** A thrown trident: the thing itself, as it was in the hand (vanilla ThrownTrident). */
+  trident: ItemStack | null = null;
+  /** It has struck, or stuck for a while: nobody is hurt by it any more (vanilla dealtDamage). */
+  spent = false;
+  /** For how long it has been on its way back to its owner, through everything. */
+  homing = 0;
+  get loyal(): number { return enchantLevel(this.trident, 'loyalty'); }
+  get item(): string { return this.trident ? this.trident.item : this.spectral ? SPECTRAL : this.tip ? arrowItem(this.tip) : 'blockbound:arrow'; }
   /** It is one of these arrows. */
   as(item: string | null | undefined): void { this.spectral = item === SPECTRAL; this.tip = tipOf(item) ?? null; }
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
@@ -151,8 +170,8 @@ export class Arrow {
   state(): EntityState {
     return {
       id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
-      stack: { item: this.item, count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
-      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : this.tip ? { colour: potionColour(this.tip) } : {}), ...(this.fire > 0 ? { burning: true } : {}),
+      stack: { item: this.item, count: 1, ...(this.trident?.ench ? { ench: this.trident.ench } : {}) }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
+      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : this.tip ? { colour: potionColour(this.tip) } : {}), ...(this.fire > 0 ? { burning: true } : {}), ...(this.homing ? { back: true } : {}),
     };
   }
 
@@ -162,6 +181,7 @@ export class Arrow {
       yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
       ...(this.effect ? { effect: { ...this.effect } } : {}), ...(this.spectral ? { spectral: true } : {}), ...(this.tip ? { tip: this.tip } : {}),
       ...(this.punch ? { punch: this.punch } : {}), ...(this.pierce ? { pierce: this.pierce } : {}), ...(this.fire > 0 ? { fire: this.fire } : {}),
+      ...(this.trident ? { trident: copyStack(this.trident), ...(this.spent ? { spent: true } : {}) } : {}),
     };
   }
 
@@ -181,6 +201,7 @@ export class Arrow {
     if (s.effect && EFFECT_IDS.includes(s.effect.id) && s.effect.duration > 0) a.effect = { id: s.effect.id, duration: Math.min(1e6, Math.floor(s.effect.duration)) };
     const level = (v: unknown, max: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v as number))) : 0);
     a.punch = level(s.punch, 2); a.pierce = level(s.pierce, 4); a.fire = level(s.fire, 2000);
+    if (s.trident && typeof s.trident === 'object' && getItem(s.trident.item)?.use === 'hurl') { a.trident = { ...sanitize(s.trident), count: 1 }; a.spent = s.spent === true; }
     a.age = 100; // long clear of whoever shot it
     return a;
   }
@@ -228,6 +249,27 @@ export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx:
   return null;
 }
 
+/**
+ * A trident with Loyalty, once it has struck or stuck, flies back to whoever
+ * threw it, through everything, tail first (vanilla ThrownTrident.tick). True
+ * while it does.
+ */
+function comesBack(a: Arrow, host: ArrowHost): boolean {
+  if (a.inGround && a.life > 4) a.spent = true;
+  const loyal = a.spent ? a.loyal : 0, to = loyal ? host.thrower?.(a) ?? null : null;
+  if (!to) { if (a.homing) { a.homing = 0; a.stackChanged = true; } return false; }
+  if (to === 'gone') { if (a.pickup === 'allowed') host.dropped?.(a); a.removed = true; return true; }
+  const dx = to.x - a.x, dy = to.y - a.y, dz = to.z - a.z, d = Math.hypot(dx, dy, dz) || 1;
+  if (to.near !== undefined && d < to.near) { a.removed = true; return true; }
+  if (!a.homing++) { a.inGround = false; a.shake = 0; a.life = 0; a.stackChanged = true; host.recalled?.(a); }
+  a.y += dy * 0.015 * loyal;
+  a.vx = a.vx * 0.95 + dx / d * 0.05 * loyal; a.vy = a.vy * 0.95 + dy / d * 0.05 * loyal; a.vz = a.vz * 0.95 + dz / d * 0.05 * loyal;
+  a.x += a.vx; a.y += a.vy; a.z += a.vz;
+  a.yaw = Math.atan2(a.vx, a.vz); a.pitch = Math.atan2(-a.vy, Math.hypot(a.vx, a.vz));
+  a.vx *= 0.99; a.vy *= 0.99; a.vz *= 0.99;
+  return true;
+}
+
 /** Vanilla AbstractArrow.tick. */
 export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infinity): void {
   a.age++;
@@ -236,6 +278,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
     const bx = Math.floor(a.x), by = Math.floor(a.y), bz = Math.floor(a.z);
     if (--a.fire === 0 || FLUID_KIND[world.getBlockOr(bx, by, bz, 0)] === FLUID_WATER || host.rainingAt?.(bx, by, bz)) { a.fire = 0; a.stackChanged = true; }
   }
+  if (a.trident && comesBack(a, host)) return;
   if (a.inGround) {
     if (world.getBlockOr(a.groundX, a.groundY, a.groundZ, a.groundBlock) !== a.groundBlock) {
       // The block went: drop out of it (vanilla startFalling).
@@ -246,7 +289,8 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
       a.stackChanged = true;
     } else {
       if (a.shake > 0) a.shake--;
-      if (++a.life >= ARROW_GROUND_LIFE) a.removed = true;
+      // (A loyal trident its owner may pick up waits for them for good.)
+      if (++a.life >= ARROW_GROUND_LIFE && !(a.trident && a.loyal && a.pickup === 'allowed')) a.removed = true;
       if (a.tip && a.life >= TIP_GROUND_LIFE) { a.tip = null; a.stackChanged = true; }
       return;
     }
@@ -259,7 +303,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
   const reach = through ? gate : block ? block.t : 1;
   // Entities along the way, up to the block hit (vanilla ProjectileUtil.getEntityHitResult, boxes grown by 0.3).
   const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
-  const sx = a.x, sy = a.y, sz = a.z, near = [...host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)];
+  const sx = a.x, sy = a.y, sz = a.z, near = a.spent ? [] : [...host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)];
   // One that pierces goes on to the next, and the next (vanilla stepMoveAndHit).
   for (;;) {
     let hitT = Infinity, hit: { t: ArrowTarget } | null = null;
@@ -279,6 +323,15 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
     if (a.crit) dmg = Math.min(dmg + Math.floor(host.rand() * (Math.floor(dmg / 2) + 2)), 0x7fffffff);
     // It strikes from where it met them (vanilla stepMoveAndHit): that place decides whether a shield is in the way.
     a.x = sx + dx * hitT; a.y = sy + dy * hitT; a.z = sz + dz * hitT;
+    if (a.trident) {
+      // vanilla ThrownTrident.onHitEntity: it strikes once, and falls down beside them.
+      const on = host.hit(a, hit.t, TRIDENT_DAMAGE);
+      if (on === 'back') { a.vx *= -0.5; a.vy *= -0.5; a.vz *= -0.5; a.glance(hit.t.id); a.yaw += Math.PI; a.stackChanged = true; return; }
+      a.spent = true;
+      if (on) break; // (an enderman is no longer there: it flies on, and hurts nobody)
+      a.vx *= -0.01; a.vy *= -0.1; a.vz *= -0.01;
+      return;
+    }
     if (host.hit(a, hit.t, dmg)) { if (a.pierce > 0) continue; a.removed = true; return; }
     // Shrugged off: bounce back (vanilla deflect on a failed hurt).
     a.vx *= -0.1; a.vy *= -0.1; a.vz *= -0.1;
@@ -315,7 +368,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
   a.yaw += d * 0.2;
   a.pitch += (tp - a.pitch) * 0.2;
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z), 0)] === FLUID_WATER;
-  const drag = inWater ? 0.6 : 0.99;
+  const drag = inWater && !a.trident ? 0.6 : 0.99;
   dx *= drag; dy *= drag; dz *= drag;
   dy -= 0.05;
   a.vx = dx; a.vy = dy; a.vz = dz;

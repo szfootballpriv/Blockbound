@@ -47,6 +47,8 @@ export interface LinkGame {
   stats?(): StatsSnapshot | null;
   /** Whom something that flies can strike. */
   targets?(): Iterable<ArrowTarget>;
+  /** Is it raining on a spot? */
+  rains?(x: number, y: number, z: number): boolean;
   /** The block they look at. */
   facing?(): { x: number; y: number; z: number } | null;
   /** A mob as it is shown. */
@@ -345,7 +347,7 @@ export class RemoteLink implements FrameSink {
     const link = this, g = this.game!;
     const s = new Shadow({
       get world() { return g.world; }, me: this.info.playerId ?? 'me', get touched() { return link.touched; },
-      mode: () => g.mode(), player: () => g.player(), inventory: () => g.inventory(), stats: () => g.stats?.() ?? null, bodies: () => g.targets?.() ?? [], struck: (t) => this.struck(t), riding: () => this.playback.direct,
+      mode: () => g.mode(), player: () => g.player(), inventory: () => g.inventory(), stats: () => g.stats?.() ?? null, bodies: () => g.targets?.() ?? [], struck: (t) => this.struck(t), rains: (x, y, z) => g.rains?.(x, y, z) ?? false, riding: () => this.playback.direct,
       way: () => this.conn.ping / 50, acked: () => this.acked, send: (m) => this.send(m), receive: (m) => g.receive(m), named: (here, s) => this.pickups.named(here, s),
       guess: (x, y, z, id) => this.guess(x, y, z, id), change: (all, n) => this.bag.change(all, n), show: (m, n) => this.show(m, n),
     });

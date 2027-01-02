@@ -29,6 +29,8 @@ export interface ShadowHost extends Omit<GhostHost, 'receive'> {
   /** An arrow went into this one. */
   struck(t: ArrowTarget): void;
   riding(): number | null;
+  /** Is it raining on this spot? */
+  rains(x: number, y: number, z: number): boolean;
   /** In an arena: what may be taken away there. */
   readonly touched: { has(k: string): boolean; place?(x: number, y: number, z: number): boolean } | null;
   /** This block is so from now on. */
@@ -71,9 +73,9 @@ class Mirror extends World {
 }
 
 /** What is heard or seen in any case, however the dice fall: they only decided how far something scatters. */
-const SURE: ReadonlySet<string> = new Set(['bonemeal', 'eggThrow', 'bowShoot', 'crossbowShoot', 'cast', 'reel', 'entity.vehicle.place', 'entity.wind_charge.throw']);
+const SURE: ReadonlySet<string> = new Set(['bonemeal', 'eggThrow', 'bowShoot', 'crossbowShoot', 'cast', 'reel', 'entity.vehicle.place', 'entity.wind_charge.throw', 'item.trident.throw', 'item.trident.riptide_1', 'item.trident.riptide_2', 'item.trident.riptide_3']);
 /** What there is to hear and see of things in flight and of a bow being drawn, message or not. */
-const FLYING: ReadonlySet<string> = new Set(['bobberSplash', 'crossbowLoad', 'arrowHit', 'item.crossbow.hit', 'item.crossbow.quick_charge', 'thrownBreak', 'blink', 'splash', 'gust', 'entity.wind_charge.wind_burst']);
+const FLYING: ReadonlySet<string> = new Set(['bobberSplash', 'crossbowLoad', 'arrowHit', 'item.crossbow.hit', 'item.crossbow.quick_charge', 'thrownBreak', 'blink', 'splash', 'gust', 'entity.wind_charge.wind_burst', 'item.trident.hit', 'item.trident.hit_ground']);
 const SPAWNS = /(_spawn_egg|:lead)$/;
 /** Ids no server ever gets to. */
 const FAR_IDS = 2 ** 30;
@@ -105,6 +107,7 @@ export class Shadow {
     const s = this.server = new GameServer(this.mirror, { seed: 1, spawn: { x: at.x, y: at.y, z: at.z } }), es = s.entities;
     (s as unknown as { rng: Random }).rng = dice;
     es.ids.next = FAR_IDS;
+    s.sim.isRainingAt = (x, y, z) => host.rains(x, y, z);
     es.fallHost = null;
     es.dropXp = () => undefined;
     es.merging = false;
@@ -121,8 +124,8 @@ export class Shadow {
     es.arrowHost = {
       rand: s.rand, targets: () => host.bodies(), rainingAt: () => false,
       // Whether it hurts them is for the server to say; it is no longer to be seen.
-      hit: (a, t) => { host.struck(t); this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); return true; },
-      landed: (a) => { this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); },
+      hit: (a, t) => { host.struck(t); if (a.trident) { this.say({ t: 'sound', name: 'item.trident.hit', x: a.x, y: a.y, z: a.z }); return false; } this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); return true; },
+      landed: (a) => { this.say(a.trident ? { t: 'sound', name: 'item.trident.hit_ground', x: a.x, y: a.y, z: a.z } : a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); },
     };
     es.thrownHost = {
       targets: () => host.bodies(), hitEntity: () => undefined,

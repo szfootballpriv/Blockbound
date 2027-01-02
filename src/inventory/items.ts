@@ -42,7 +42,7 @@ export const TIERS: Record<ToolTier['name'], ToolTier> = {
   netherite: { name: 'netherite', level: 4, uses: 2031, speed: 9 },
 };
 
-export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears' | 'spear' | 'mace';
+export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears' | 'spear' | 'mace' | 'trident';
 
 export interface ToolInfo {
   kind: ToolKind;
@@ -126,7 +126,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | 'cart' | 'map' | 'hang' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'hurl' | 'fish' | 'craft' | 'cart' | 'map' | 'hang' | null;
   /** What it hangs on a wall or puts down (see mobs/props.ts). */
   hangs?: PropType;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
@@ -299,7 +299,7 @@ ITEMS.get('blockbound:redstone')!.block = WIRE[0];
 ITEMS.get('blockbound:string')!.block = rsBlock({ kind: 'string', attached: false, disarmed: false, powered: false });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
-const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<ToolTier['name'], number>> = {
+const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace' | 'trident'>, Record<ToolTier['name'], number>> = {
   sword: { wooden: 4, stone: 5, copper: 5, iron: 6, golden: 4, diamond: 7, netherite: 8 },
   axe: { wooden: 7, stone: 9, copper: 9, iron: 9, golden: 7, diamond: 9, netherite: 10 },
   pickaxe: { wooden: 2, stone: 3, copper: 3, iron: 4, golden: 2, diamond: 5, netherite: 6 },
@@ -307,7 +307,7 @@ const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<Tool
   hoe: { wooden: 1, stone: 1, copper: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
 };
 // Vanilla attack speed per kind and tier (the player's base 4.0 plus the item's modifier).
-const SPEED: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<ToolTier['name'], number>> = {
+const SPEED: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace' | 'trident'>, Record<ToolTier['name'], number>> = {
   sword: { wooden: 1.6, stone: 1.6, copper: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6, netherite: 1.6 },
   axe: { wooden: 0.8, stone: 0.8, copper: 0.8, iron: 0.9, golden: 1, diamond: 1, netherite: 1 },
   pickaxe: { wooden: 1.2, stone: 1.2, copper: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2, netherite: 1.2 },
@@ -317,7 +317,7 @@ const SPEED: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, Record<ToolT
 /** Attack speed of the player with nothing (or a non-weapon) in hand (vanilla Attributes.ATTACK_SPEED). */
 export const BASE_ATTACK_SPEED = 4;
 const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', copper: 'Copper', iron: 'Iron', golden: 'Golden', diamond: 'Diamond', netherite: 'Netherite' };
-const KIND_NAMES: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
+const KIND_NAMES: Record<Exclude<ToolKind, 'shears' | 'spear' | 'mace' | 'trident'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
 for (const tier of Object.values(TIERS)) {
   for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
     add({
@@ -480,6 +480,8 @@ for (const h of ['zombie_head', 'creeper_head', 'piglin_head', 'player_head']) O
 for (const c of BOX_COLOURS) ITEMS.get(`blockbound:${boxName(c)}`)!.maxStack = 1;
 // vanilla MaceItem: 5 on top of a bare hand, and very slow.
 ITEMS.get('blockbound:mace')!.tool = { kind: 'mace', tier: null, attackDamage: 6, attackSpeed: 0.6 };
+// vanilla TridentItem: 8 on top of a bare hand; held back for half a second, it is thrown.
+Object.assign(ITEMS.get('blockbound:trident')!, { use: 'hurl', tool: { kind: 'trident', tier: null, attackDamage: 9, attackSpeed: 1.1 } });
 ITEMS.get('blockbound:skeleton_skull')!.hat = true;
 Object.assign(ITEMS.get('blockbound:heavy_core')!, { rarity: 'epic' });
 ITEMS.get('blockbound:conduit')!.rarity = 'uncommon';

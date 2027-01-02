@@ -78,6 +78,15 @@ export function paintStructureItems(make: Make): void {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 5.4 && !(d > 2.6 && d < 3.6)) t.set(x, y, d < 1.6 ? [238, 255, 255] : d < 2.7 ? [92, 232, 236] : [18, 128, 146]); }
   });
   make('mace', (t) => art(t, ['......dddddd', '.....dhlllbbd', '.....dlkbbkbsd', '....dhlbbbbbsd', '....dlbbkkbbsd', '....dlbkkbbbsd', '....dbkbbbkbsd', '.....dbbbbssd', '....ododddddd', '...ohlod', '..ohlwo', '.ohlwo', 'ohlwo', 'olwo', '.oo'], { ...tones([104, 112, 128]), k: [44, 50, 62], o: [48, 52, 78], l: [140, 150, 172], w: [98, 112, 168] }, 1, 0));
+  // A trident of sea-green metal: three barbed points, a collar, and a long shaft bound with cord.
+  make('trident', (t) => art(t, ['..........d.dd', '.........ddldld', '........dl.dlld', '.......dls.dldd', '.......dlddldbd', '........dbldbld', '........obbbldb', '.......obkbddb', '......owcbo', '.....owbo', '....owbo', '...owco', '..owbo', '.owbo', 'owbo', '.oo'],
+    { d: [22, 74, 76], l: [132, 214, 196], s: [86, 164, 152], b: [58, 138, 130], k: [36, 104, 102], o: [20, 52, 58], w: [104, 172, 160], c: [196, 168, 104] }));
+  // Its colours, a texel each: along the shaft in the first row, of the head in the second (see tridentModel).
+  make('trident_held', (t) => {
+    t.data.fill(0);
+    for (let i = 0; i < 16; i++) t.set(i, 0, ([[54, 122, 118], [68, 142, 134], [60, 130, 124], [80, 156, 146], [64, 136, 130], [48, 112, 110]] as RGB[])[i * 5 % 6]);
+    ([[26, 82, 84], [44, 112, 110], [74, 154, 144], [110, 190, 174], [160, 228, 210], [186, 158, 98], [146, 118, 70], [20, 58, 64]] as RGB[]).forEach((c, i) => t.set(i, 1, c));
+  });
   const PAPER = { o: [110, 92, 58] as RGB, p: [226, 208, 164] as RGB, l: [242, 230, 194] as RGB, s: [192, 172, 126] as RGB };
   const paper = (t: Tile, on: string[], c: Record<string, RGB>) => { art(t, ['.ooooooooooooo.', 'ollllllllllllso', 'olppppppppppsso', 'olppppppppppppo', '.oppppppppppppo', 'olppppppppppppo', 'olpppppppppppso', 'olppppppppppppo', 'olpppppppppppo.', 'olppppppppppppo', 'olppppppppppppo', '.osppppppppppso', 'ossssssssssssso', '.oooooooooooooo'], PAPER, 0, 1); on.forEach((row, y) => [...row].forEach((k, x) => { if (c[k]) t.set(2 + x, 3 + y, c[k]); })); };
   make('map', (t) => paper(t, [], {}));

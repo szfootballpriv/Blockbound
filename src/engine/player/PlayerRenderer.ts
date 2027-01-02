@@ -2,7 +2,7 @@ import type { ArrowTarget } from '../../server/arrows';
 import { markGlow } from '../glow';
 import * as THREE from 'three';
 import {
-  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SLEEPING, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
+  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SLEEPING, PLAYER_SNEAKING, PLAYER_SPINNING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../../game/protocol';
 import { ARMOR_SLOTS, getItem } from '../../inventory/items';
@@ -13,6 +13,7 @@ import { FOIL_TIME, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { crossbowPull, drawnLook } from '../HeldItem';
 import { ELYTRA } from '../../player/glide';
+import { WHIRL } from './whirl';
 import { FOLDED, WINGS, fold, poseWings, wingsFor, type WingAngles } from './wings';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../itemModels';
 import { NameLabels } from '../mobs/leads';
@@ -66,6 +67,8 @@ interface Replica {
   held: Record<Hand, Held | null>;
   /** Elytra on the back: how far open they are, were, and since when they carry. */
   wings: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; pose: Pose; at: WingAngles; was: WingAngles } | null;
+  /** The water about them while Riptide spins them. */
+  whirl?: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; pose: Pose };
   aloft: number; lean: number; wasLean: number;
   /** How far stretched out to swim or crawl. */
   swim: number; wasSwim: number;
@@ -401,7 +404,7 @@ export class PlayerRenderer {
     if (!id) return 'empty';
     if (this.usingHand(r) !== hand) return this.loaded(r, hand) && !r.swinging ? 'crossbowAim' : 'item';
     if (getItem(id)?.loads) return 'crossbowLoad';
-    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : getItem(id)?.use === 'spear' ? 'spear' : 'item';
+    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : getItem(id)?.use === 'spear' ? 'spear' : getItem(id)?.use === 'hurl' ? 'hurl' : 'item';
   }
 
   /** Once a client tick. */
@@ -427,7 +430,7 @@ export class PlayerRenderer {
       const glides = !dead && (r.flags & PLAYER_GLIDING) !== 0;
       r.aloft = glides ? r.aloft + 1 : 0;
       r.wasSwim = r.swim;
-      r.swim = !dead && !glides && r.flags & PLAYER_PRONE ? Math.min(1, r.swim + 0.09) : Math.max(0, r.swim - 0.09); // (vanilla updateSwimAmount)
+      r.swim = !dead && !glides && r.flags & PLAYER_PRONE && !(r.flags & PLAYER_SPINNING) ? Math.min(1, r.swim + 0.09) : Math.max(0, r.swim - 0.09); // (vanilla updateSwimAmount)
       // Somebody on the wing lies along the look, and into the turn by as much as they still drift out of it (vanilla setupRotations).
       r.wasLean = r.lean;
       const off = glides && dx * dx + dz * dz > 1e-4 ? wrap(Math.atan2(-dx, -dz) - r.yaw) : 0;
@@ -500,6 +503,10 @@ export class PlayerRenderer {
         const m = r.mesh.matrix.makeRotationY(body).setPosition(x, y - (sneaking ? 0.125 : 0), z).multiply(_m.makeScale(SCALE, SCALE, SCALE));
         if (asleep) this.layDown(m, r.look.bed ?? null, body, x, y, z);
         if (tilt) { m.multiply(_m.makeRotationX(-tilt)); if (r.aloft) m.multiply(_m.makeRotationY(-ease(r.wasLean, r.lean))); else if (prone) m.multiply(_m.makeTranslation(0, -1 / SCALE, 0.3 / SCALE)); }
+        // vanilla setupRotations of whoever Riptide carries: head first along the look, turning like a drill, in a whirl of water.
+        const spins = !dead && (r.flags & PLAYER_SPINNING) !== 0;
+        if (spins) { m.multiply(_m.makeRotationX(ease(r.ppitch, r.pitch) - Math.PI / 2)); m.multiply(_m.makeRotationY((r.age + a) * -75 * Math.PI / 180)); }
+        this.whirl(r, spins, a);
         if (dead) m.multiply(_m.makeRotationZ(Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6))) * Math.PI / 2));
         r.mesh.matrixWorldNeedsUpdate = true;
         (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
@@ -527,11 +534,29 @@ export class PlayerRenderer {
     m.makeBasis(_x, _y, _z).setPosition(x - dx * back, y + (bed === null ? 0.125 : 0), z - dz * back).multiply(_m.makeScale(SCALE, SCALE, SCALE));
   }
 
+  /** The water about somebody who spins (vanilla SpinAttackEffectLayer): two boxes round them, one in the other, each turning at a pace of its own. */
+  private whirl(r: Replica, on: boolean, a: number): void {
+    if (on && !r.whirl) {
+      const mesh = this.mesh('whirl', () => WHIRL);
+      mesh.material.uniforms.uLight = r.material.uniforms.uLight;
+      mesh.material.uniforms.uShade.value = 1.3; // (foam: bright from every side)
+      mesh.material.side = THREE.DoubleSide;
+      r.whirl = { mesh, pose: new Pose(this.asset('whirl', () => WHIRL).model) };
+      r.mesh.add(mesh);
+    }
+    if (!r.whirl) return;
+    r.whirl.mesh.visible = on;
+    if (!on) return;
+    ['small', 'large'].forEach((name, i) => { r.whirl!.pose.get(name).ry = (r.age + a) * (45 + (i + 1) * 5) * Math.PI / 180; });
+    poseMatrices(r.whirl.pose, r.whirl.mesh.material.uniforms.uBones.value as Float32Array);
+  }
+
   private placeHeld(r: Replica, hand: Hand): void {
     const h = r.held[hand]!, left = (hand === 'off') !== !!r.look.lefty, arm = left ? 'armL' : 'armR';
     let kind: HeldKind = heldKind(h.id);
     if (kind === 'shield' && this.usingHand(r) === hand) kind = 'shieldUp';
     if (kind === 'spear' && this.usingHand(r) === hand) kind = 'spearDown';
+    if (kind === 'trident' && this.usingHand(r) === hand) kind = 'tridentUp';
     const i = r.pose.model.index.get(arm)!;
     const at = HANDS[`${kind}:${left}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
     h.mesh.matrix.multiplyMatrices(r.pose.world[i], at);

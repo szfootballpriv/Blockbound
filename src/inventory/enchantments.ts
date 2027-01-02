@@ -11,6 +11,7 @@ export type EnchantId =
   | 'multishot' | 'fire_aspect' | 'flame' | 'knockback' | 'punch' | 'protection' | 'blast_protection' | 'fire_protection' | 'projectile_protection'
   | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed' | 'swift_sneak'
   | 'density' | 'breach' | 'wind_burst'
+  | 'riptide' | 'channeling' | 'impaling' | 'loyalty'
   | 'thorns' | 'unbreaking' | 'infinity' | 'mending' | 'lunge' | 'lure' | 'luck_of_the_sea';
 /** The enchantments on an item, with their levels. */
 export type Enchants = Partial<Record<EnchantId, number>>;
@@ -31,6 +32,8 @@ export interface EnchantDef {
   primary?: (item: ItemDef) => boolean;
   /** Enchantments that share a group cannot be on one item. */
   group?: string;
+  /** And these it shuts out by name. */
+  shuts?: readonly EnchantId[];
   /** Not offered by an enchanting table. */
   treasure?: boolean;
   curse?: boolean;
@@ -45,15 +48,18 @@ const either = (...f: ((i: ItemDef) => boolean)[]) => (i: ItemDef) => f.some((g)
 const wings = id('elytra');
 const armor = (i: ItemDef) => !!i.armor && !wings(i);
 const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot && !wings(i);
-const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), mace = kind('mace'), rod = id('fishing_rod');
+const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), mace = kind('mace'), trident = kind('trident'), rod = id('fishing_rod');
 const digger = kind('pickaxe', 'axe', 'shovel', 'hoe'), miner = kind('pickaxe', 'axe', 'shovel', 'hoe', 'shears');
 const bow = id('bow'), crossbow = id('crossbow');
-const wears = either(armor, wings, blade, mace, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
+const wears = either(armor, wings, blade, mace, trident, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, wings, id('carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head', 'zombie_head', 'creeper_head', 'piglin_head', 'player_head')), treasure: true, curse: true },
   { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head', 'zombie_head', 'creeper_head', 'piglin_head', 'player_head')), treasure: true, curse: true },
+  // Carries whoever throws it along, in water and rain; calls lightning down in a storm.
+  { id: 'riptide', name: 'Riptide', weight: 2, max: 3, min: [17, 7], maxCost: [50, 0], anvil: 4, on: trident, shuts: ['loyalty', 'channeling'] },
+  { id: 'channeling', name: 'Channeling', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: trident },
   { id: 'frost_walker', name: 'Frost Walker', weight: 2, max: 2, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots', treasure: true },
   // Thrusts whoever jabs with the spear forward (vanilla post_piercing_attack).
   { id: 'lunge', name: 'Lunge', weight: 5, max: 3, min: [5, 8], maxCost: [25, 8], anvil: 2, on: spear },
@@ -63,6 +69,8 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   // Only for maces: harder the further one falls; armor counts for less; a burst of wind lifts whoever smashes.
   { id: 'density', name: 'Density', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: mace, group: 'damage' },
   { id: 'breach', name: 'Breach', weight: 2, max: 4, min: [15, 9], maxCost: [65, 9], anvil: 4, on: mace, group: 'damage' },
+  // Worse for what lives in the water.
+  { id: 'impaling', name: 'Impaling', weight: 2, max: 5, min: [1, 8], maxCost: [21, 8], anvil: 4, on: trident, group: 'damage' },
   { id: 'power', name: 'Power', weight: 10, max: 5, min: [1, 10], maxCost: [16, 10], anvil: 1, on: bow },
   { id: 'piercing', name: 'Piercing', weight: 10, max: 4, min: [1, 10], maxCost: [50, 0], anvil: 1, on: crossbow, group: 'crossbow' },
   { id: 'sweeping_edge', name: 'Sweeping Edge', weight: 2, max: 3, min: [5, 9], maxCost: [20, 9], anvil: 4, on: sword },
@@ -91,6 +99,8 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'swift_sneak', name: 'Swift Sneak', weight: 1, max: 3, min: [25, 25], maxCost: [75, 25], anvil: 8, on: worn('legs'), treasure: true, elsewhere: true },
   // Only out of ominous vaults.
   { id: 'wind_burst', name: 'Wind Burst', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: mace, treasure: true, elsewhere: true },
+  // It comes back.
+  { id: 'loyalty', name: 'Loyalty', weight: 5, max: 3, min: [12, 7], maxCost: [50, 0], anvil: 2, on: trident },
   { id: 'thorns', name: 'Thorns', weight: 1, max: 3, min: [10, 20], maxCost: [60, 20], anvil: 8, on: armor, primary: worn('chest') },
   { id: 'unbreaking', name: 'Unbreaking', weight: 5, max: 3, min: [5, 8], maxCost: [55, 8], anvil: 2, on: wears },
   { id: 'infinity', name: 'Infinity', weight: 1, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 8, on: bow, group: 'arrows' },
@@ -113,8 +123,8 @@ export const maxCost = (e: EnchantDef, level: number): number => e.maxCost[0] + 
 /** Can the two be on one item together? */
 export function compatible(a: EnchantId, b: EnchantId): boolean {
   if (a === b) return false;
-  const g = enchantment(a).group;
-  return !g || g !== enchantment(b).group;
+  const x = enchantment(a), y = enchantment(b);
+  return !(x.group && x.group === y.group) && !x.shuts?.includes(b) && !y.shuts?.includes(a);
 }
 
 /** A clean copy: only enchantments that exist, in the order they are listed, at levels they reach. Undefined when none is left. */
@@ -152,7 +162,7 @@ export function enchantability(item: ItemDef | undefined): number {
   if (item.tool?.tier) return TOOL_VALUE[item.tool.tier.name];
   if (item.armor) return item.armor.material === 'elytra' ? 0 : ARMOR_VALUE[item.armor.material];
   if (mace(item)) return 15;
-  return bow(item) || crossbow(item) || rod(item) || item.id === 'blockbound:book' ? 1 : 0;
+  return bow(item) || crossbow(item) || trident(item) || rod(item) || item.id === 'blockbound:book' ? 1 : 0;
 }
 
 export interface Pick { id: EnchantId; level: number }
@@ -205,7 +215,7 @@ export const toEnchants = (picks: readonly Pick[]): Enchants => cleanEnchants(Ob
 // --- What they do ----------------------------------------------------------------
 
 /** What the target of a blow is, for the enchantments that care. */
-export interface TargetKind { undead: boolean; arthropod: boolean }
+export interface TargetKind { undead: boolean; arthropod: boolean; aquatic?: boolean }
 
 /** Damage a weapon's enchantments add to a blow at full strength. */
 export function bonusDamage(s: Enchanted, target: TargetKind): number {
@@ -213,6 +223,7 @@ export function bonusDamage(s: Enchanted, target: TargetKind): number {
   let d = e.sharpness ? 0.5 + 0.5 * e.sharpness : 0;
   if (e.smite && target.undead) d += 2.5 * e.smite;
   if (e.bane_of_arthropods && target.arthropod) d += 2.5 * e.bane_of_arthropods;
+  if (e.impaling && target.aquatic) d += 2.5 * e.impaling;
   return d;
 }
 
@@ -224,7 +235,7 @@ export const fireAspectTicks = (level: number): number => 80 * level;
 export const sweepRatio = (level: number): number => (level > 0 ? level / (level + 1) : 0);
 
 const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor', 'sulfurCubeHot']);
-const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireball', 'witherSkull']);
+const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'trident', 'thrown', 'fireball', 'witherSkull']);
 
 /**
  * How much of what armor lets through the enchantments on it keep out,

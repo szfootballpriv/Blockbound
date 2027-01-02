@@ -13,6 +13,7 @@ import type { World } from '../world/World';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem, isAmmo } from '../inventory/items';
 import { ROCKET } from '../player/glide';
+import { mayHurl } from '../inventory/trident';
 import { compostChance } from '../server/composting';
 import { propActs } from '../mobs/propUse';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
@@ -38,6 +39,8 @@ export interface InteractionContext {
   sneaking?(): boolean;
   /** Is on open wings. */
   gliding?(): boolean;
+  /** In water, or out in the rain? */
+  wet?(): boolean;
   /** Levels of Haste. */
   haste?(): number;
   /** Levels of Mining Fatigue. */
@@ -139,7 +142,7 @@ export class InteractionController {
     const item = h ? getItem(h) : undefined;
     if (h === 'blockbound:ender_eye' || (h && this.toolOfGame(h))) return true;
     if (h === ROCKET) return !!this.target || !!this.ctx.gliding?.();
-    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && item.use !== 'spear' && (item.use !== 'lure' || !!this.ctx.riding?.())));
+    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && item.use !== 'spear' && item.use !== 'hurl' && (item.use !== 'lure' || !!this.ctx.riding?.())));
   }
 
   /**
@@ -173,6 +176,9 @@ export class InteractionController {
     return this.ctx.mode() === 'creative' || isAmmo(inv.offhand?.item) || inv.slots.some((s) => isAmmo(s?.item));
   }
 
+  /** A trident can be thrown, one with Riptide only by somebody who is wet (vanilla TridentItem.use). */
+  canHurlHeld(hand: Hand = 'main'): boolean { return mayHurl(this.stack(hand), () => !!this.ctx.wet?.()); }
+
   /** A shield can be raised (and a spear lowered) unless an axe has just knocked it aside. */
   canBlockHeld(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
@@ -186,17 +192,17 @@ export class InteractionController {
 
   /** The hand whose item "use" would act with: eat, drink, draw, shoot, throw or block; null when neither has one. */
   holdingHand(): Hand | null {
-    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.loadedHeld(hand) || this.throwsHeld(hand) || this.canBlockHeld(hand)) return hand;
+    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.loadedHeld(hand) || this.throwsHeld(hand) || this.canBlockHeld(hand)) return hand;
     return null;
   }
 
   /** What the held "use" is doing: eating, drawing a bow, holding up a shield, or nothing. */
-  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | 'spear' | null {
+  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | 'spear' | 'trident' | null {
     const h = this.usingItem;
     if (this.eating === null) return null;
     const use = h ? getItem(h)?.use : null;
     if (h && getItem(h)?.loads) return 'crossbow';
-    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : use === 'spear' ? 'spear' : 'eat';
+    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : use === 'spear' ? 'spear' : use === 'hurl' ? 'trident' : 'eat';
   }
 
   /**
@@ -232,7 +238,7 @@ export class InteractionController {
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
   holdAction(): 'attack' | 'use' {
-    return (this.canEatHeld() || this.canDrawHeld() || this.loadedHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
+    return (this.canEatHeld() || this.canDrawHeld() || this.canHurlHeld() || this.loadedHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
   }
 
   private ticksFor(block: number): number {
@@ -393,7 +399,7 @@ export class InteractionController {
     if (t && this.plantsOnTarget(hand)) return place(t);
     // A loaded crossbow shoots at once (and is drawn back again if the button stays down).
     if (this.loadedHeld(hand)) return useItem(true, false);
-    if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canBlockHeld(hand)) {
+    if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canHurlHeld(hand) || this.canBlockHeld(hand)) {
       this.eating = 0;
       this.usingHand = hand;
       this.ctx.send({ t: 'startUse', ...off });
