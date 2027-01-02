@@ -16,11 +16,12 @@ const cloth = (c: string): number => (c === 'white' ? MAP.snow : MAP[c]);
 
 /** By what a block is called; the first that fits counts. 0: what is under it shows. */
 const RULES: [RegExp, number | ((m: RegExpMatchArray) => number)][] = [
+  [/^(structure_void|lightning_rod|scaffolding_none|cocoa)$|copper_(chain|bars)$|_candle_cake$|^candle_cake$/, 0], [/^(ender_chest|straw_bed)$/, 0], [/^(jigsaw|structure_block|test_block|test_instance_block|lava_cauldron|powder_snow_cauldron|crafter)$/, 11], [/copper_lantern$/, MAP.metal],
   [/^(air|cave_air|void_air|light|barrier|tripwire|tripwire_hook|lever|ladder|flower_pot|cobweb_none)$|_button$|^(redstone_wire|redstone_dust|repeater|comparator|end_rod|iron_chain|item_frame)$|_pane$|^(glass|iron_bars)$|(^|_)rail$|torch$|(^|_)cake$|_head$|_skull$|_candle$|^candle$/, 0],
   [/^(\w+?)_glazed_terracotta$/, (m) => cloth(m[1])],
   [/^(\w+?)_terracotta$/, (m) => 36 + COLOURS.indexOf(m[1])],
   [/^terracotta$/, MAP.orange],
-  [/^(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_(wool|carpet|concrete|concrete_powder|bed|shulker_box|stained_glass)$/, (m) => cloth(m[1])],
+  [/^(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_(wool|carpet|concrete|concrete_slab|concrete_stairs|concrete_powder|bed|shulker_box|stained_glass)$/, (m) => cloth(m[1])],
   [/^end_stone_brick/, MAP.sand], [/^purpur_/, MAP.magenta], [/^(chorus_plant|chorus_flower.*|shulker_box.*)$/, MAP.purple], [/^(dragon_egg|end_portal|end_gateway)$/, MAP.black], [/^(\w+?)_shulker_box_\w+$/, (m) => cloth(m[1])], [/^(end_rod|dragon_head)/, 0],
   [/^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/, MAP.water],
   [/^lava$|^fire$|^soul_fire$|^tnt$|^redstone_block$/, MAP.fire],

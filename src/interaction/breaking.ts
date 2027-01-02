@@ -29,7 +29,7 @@ const NETHER_VINES = new Set([...Object.values(B.WEEPING_VINES), ...Object.value
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
 /** Blocks Silk Touch takes up whole (vanilla loot tables with tool/can_silk_touch). */
-const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(glass_pane|packed_ice|blue_ice|sea_lantern|sculk(_vein|_catalyst|_sensor|_shrieker)?|dirt_path|stone|deepslate|(?:\w+_)?grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf|brittle_ice|calibrated_sculk_sensor|tinted_glass|creaking_heart|(dead_)?(tube|brain|bubble|fire|horn)_coral(_block|_fan)?|pale_hanging_moss|bush|short_dry_grass|tall_dry_grass)$/.test(b.item))).map((b) => b.id)]);
+const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(\w+_stained_glass(_pane)?|ender_chest|chiseled_bookshelf|glass_pane|packed_ice|blue_ice|sea_lantern|sculk(_vein|_catalyst|_sensor|_shrieker)?|dirt_path|stone|deepslate|(?:\w+_)?grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf|brittle_ice|calibrated_sculk_sensor|tinted_glass|creaking_heart|(dead_)?(tube|brain|bubble|fire|horn)_coral(_block|_fan)?|pale_hanging_moss|bush|short_dry_grass|tall_dry_grass)$/.test(b.item))).map((b) => b.id)]);
 
 export function isLeaves(id: number): boolean {
   return LEAVES.has(id);
@@ -149,6 +149,9 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
   if (some?.kind === 'growth') return one(some.of === 'resin_clump' ? def.item : null, [0, 1, 2, 3, 4, 5].filter((f) => some.faces >> f & 1).length);
   // vanilla blocks/creaking_heart: one to three clumps, and up to one more for each level of Fortune.
   if (some?.kind === 'heart') return one('blockbound:resin_clump', Math.min(9, between(rand, 1, 3) + between(rand, 0, fortune)));
+  if (some?.kind === 'cocoa') return one(def.item, some.age === 2 ? 3 : 1);
+  if (some?.kind === 'ender_chest') return one(def.drops, 8);
+  if (some?.kind === 'candle') return one(def.item, some.count);
   if (blockId === B.CHORUS_PLANT) return one('blockbound:chorus_fruit', between(rand, 0, 1));
   if (blast && B.stOf(blockId, 'chorus_flower')) return [];
   if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', Math.min(4, uniform(between(rand, 2, 4)))); // vanilla: 2 to 4, never more than the block takes

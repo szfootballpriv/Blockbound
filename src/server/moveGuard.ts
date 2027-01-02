@@ -3,7 +3,7 @@ import { enchantLevel } from '../inventory/enchantments';
 import { fallBy, gravityOf } from '../mobs/effects';
 import { carries, glideLimits } from '../player/glide';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, WOVEN, among, backOf, onSnow, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, WOVEN, among, backOf, onSnow, onSoles, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
 import { COBWEB, FLUID_LAVA, FLUID_WATER, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
@@ -225,7 +225,7 @@ export class MoveGuard {
   /** Is there something to stand on within `depth` under the feet? */
   private support(x: number, y: number, z: number, depth = 0): boolean {
     const h = PLAYER_WIDTH / 2 - 1e-6;
-    return onSnow(this.shod ? y : null, () => collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y - depth - 1e-3, maxY: y + 1e-4 }, []).length > 0);
+    return onSoles(y, () => onSnow(this.shod ? y : null, () => collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y - depth - 1e-3, maxY: y + 1e-4 }, []).length > 0));
   }
 
   private blocked(x: number, y: number, z: number, height: number): boolean {

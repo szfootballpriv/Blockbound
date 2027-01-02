@@ -326,7 +326,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_STRING: ob.reserve(4); emitString(ob, id, x, y, z, i, input); continue;
           case RT_WET_MODEL: emitLiquid(wb, WATER, x, y, z, i, input); ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
           case RT_MODEL: ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
-          case RT_PANE: ob.reserve(30); emitPane(ob, id, x, y, z, i, input); continue;
+          case RT_PANE: { const pb = CLEAR_PANE[id] ? wb : ob; pb.reserve(30); emitPane(pb, id, x, y, z, i, input); continue; }
           case RT_CHORUS: ob.reserve(30); emitChorus(ob, id, x, y, z, i, input); continue;
           case RT_STARS: ob.reserve(6); emitStars(ob, id, x, y, z, i, input); continue;
           case RT_JELLY: ob.reserve(6); wb.reserve(6); emitJelly(ob, wb, id, x, y, z, i, input); continue;
@@ -596,6 +596,9 @@ function emitWall(b: Builder, id: number, x: number, y: number, z: number, i: nu
   if (shape & 8) box([5, 0, 0, 11, high(8), edge], post || high(8) <= high(4) ? 48 : 32);
 }
 
+/** Panes of dyed glass let light of their colour through. */
+const CLEAR_PANE = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) if (b.name.endsWith('_stained_glass_pane')) CLEAR_PANE[b.id] = 1;
 /** A pane or bars (vanilla PaneBlock): an arm to each side it joins, two pixels thick; alone it is only the post. Its ends and top show the edge. */
 function emitPane(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input, [sky, blk] = cellLight(light, i), mask = joinMask(id, beside(blocks, i)), side = FACE_TILES[id * 6], edge = FACE_TILES[id * 6 + 2];
@@ -875,19 +878,6 @@ function emitTorch(b: Builder, id: number, x: number, y: number, z: number, i: n
   }
 }
 
-const BED_TILES = {
-  headEnd: 0, footEnd: 0, bottom: 0,
-};
-let bedTilesReady = false;
-function bedTiles(): typeof BED_TILES {
-  if (!bedTilesReady) {
-    BED_TILES.headEnd = tileIndex('bed_head_end');
-    BED_TILES.footEnd = tileIndex('bed_foot_end');
-    BED_TILES.bottom = tileIndex('bed_bottom');
-    bedTilesReady = true;
-  }
-  return BED_TILES;
-}
 const BED_INFO = new Int8Array(BLOCK_COUNT * 3); // [ox, oz] the local -z (head) direction, head flag
 for (const b of BLOCKS) {
   if (b.renderType !== 'bed') continue;
@@ -903,13 +893,12 @@ for (const b of BLOCKS) {
  */
 function emitBed(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input;
-  const t = bedTiles();
   const [sky, blk] = cellLight(light, i);
   const X = x * 16, Y = y * 16, Z = z * 16;
   const fx = BED_INFO[id * 3], fz = BED_INFO[id * 3 + 1], head = BED_INFO[id * 3 + 2] === 1;
   // Local +x maps to world (-fz, fx) when local -z maps to the facing (fx, fz).
   const ox = -fz, oz = fx;
-  const top = FACE_TILES[id * 6 + 2], side = FACE_TILES[id * 6 + 0];
+  const top = FACE_TILES[id * 6 + 2], side = FACE_TILES[id * 6], t = { bottom: FACE_TILES[id * 6 + 3], footEnd: FACE_TILES[id * 6 + 4], headEnd: FACE_TILES[id * 6 + 5] };
   // World face index for a local face, and whether an opaque neighbour hides it.
   const worldFace = (f: number): number => {
     const n = NORMALS[f];

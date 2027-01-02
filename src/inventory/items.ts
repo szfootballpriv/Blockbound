@@ -1,5 +1,7 @@
-import { BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, BEETROOTS, TORCHFLOWER_CROP, PITCHER, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
+import { BARRIER, BEDS, BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, BEETROOTS, TORCHFLOWER_CROP, PITCHER, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { COPPER_AGES } from '../world/copperBlocks';
+import { PAINTS } from '../world/colourBlocks';
+import { title } from '../world/restBlocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
@@ -178,11 +180,10 @@ for (const [grown, put] of PLACED_LEAVES) ITEMS.get(BLOCKS[grown].name)!.block =
   const north = BLOCKS.find((b) => b.name === 'blockbound:vine_north')!;
   add({ id: 'blockbound:vine', displayName: 'Vines', block: north.id, icon: 'vine' });
 }
-// Beds: the item places a foot and a head half facing the way the player looks.
-{
-  const foot = BLOCKS.find((b) => b.name === 'blockbound:white_bed_foot_south')!;
-  add({ id: 'blockbound:white_bed', displayName: 'White Bed', block: foot.id, icon: 'white_bed', maxStack: 1 });
-}
+// Beds: the item places a foot and a head half facing the way the player looks. (One of straw is slept in once, and stacks.)
+for (const [colour, halves] of Object.entries(BEDS)) add({ id: `blockbound:${colour}_bed`, displayName: `${title(colour)} Bed`, block: halves.foot_south, icon: `${colour}_bed`, maxStack: colour === 'straw' ? 16 : 1 });
+add({ id: 'blockbound:cocoa_beans', displayName: 'Cocoa Beans', block: BLOCKS.find((b) => b.name === 'blockbound:cocoa_0_south')!.id, icon: 'cocoa_beans' });
+add({ id: 'blockbound:barrier', displayName: 'Barrier', block: BARRIER, icon: 'barrier_item', rarity: 'epic' });
 
 const PLAIN_ITEMS: [string, string][] = [
   ['coal', 'Coal'], ['charcoal', 'Charcoal'], ['raw_iron', 'Raw Iron'], ['raw_copper', 'Raw Copper'], ['raw_gold', 'Raw Gold'],
@@ -516,7 +517,16 @@ for (const id of ['pointed_dripstone', 'sulfur_spike', 'icicle']) drawn(id, `${i
 for (const id of ['pink_petals', 'wildflowers', 'leaf_litter', 'shelf_mushroom', 'pale_moss_carpet', 'sea_pickle', 'kelp']) drawn(id, `${id}_item`);
 drawn('pale_hanging_moss', 'pale_hanging_moss_tip'); drawn('mangrove_propagule'); drawn('sunflower', 'sunflower_front'); drawn('resin_clump');
 ITEMS.get('blockbound:ladder')!.icon = 'ladder'; ITEMS.get('blockbound:bell')!.icon = 'bell';
-for (const id of ['flower_pot', 'candle']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
+for (const id of ['flower_pot', 'candle', ...PAINTS.map((c) => `${c}_candle`)]) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
+// Stage 13: what Java has and this had not yet.
+for (const a of COPPER_AGES) for (const w of ['', 'waxed_']) {
+  for (const id of ['copper_lantern', 'copper_chain', 'lightning_rod']) drawn(`${w}${a}${id}`, `${a}${id}_item`);
+  ITEMS.get(`blockbound:${w}${a}copper_bars`)!.icon = `${a}copper_bars`;
+}
+for (const c of PAINTS) ITEMS.get(`blockbound:${c}_stained_glass_pane`)!.icon = `${c}_stained_glass`;
+drawn('cake', 'cake_item').maxStack = 1; drawn('scaffolding', 'scaffolding_item'); drawn('light', 'light_item').rarity = 'epic'; drawn('structure_void', 'structure_void_item').rarity = 'epic'; FLAT_ITEMS.add('blockbound:barrier');
+for (const id of ['jigsaw', 'structure_block', 'test_block', 'test_instance_block']) ITEMS.get(`blockbound:${id}`)!.rarity = 'epic';
+ITEMS.get('blockbound:beacon')!.rarity = 'rare';
 for (const p of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const w of ['', 'waxed_']) ITEMS.get(`blockbound:${w}${p}copper_door`)!.icon = `${p}copper_door`;
 for (const id of ['lever', 'repeater', 'comparator', 'hopper']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
 ITEMS.get('blockbound:iron_door')!.icon = 'iron_door';
@@ -534,7 +544,7 @@ for (const t of EGG_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:azalea', 100], ['blockbound:flowering_azalea', 100], ['blockbound:bowl', 100],
-  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
+  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:chiseled_bookshelf', 300], ['blockbound:scaffolding', 50], ['blockbound:straw_bed', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of [...WOOD_KINDS, 'bamboo']) { ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200; ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300; }
@@ -587,6 +597,8 @@ export const TAGS: Record<string, string[]> = {
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
+  eggs: ['blockbound:egg'],
+  beds: [...ITEMS.keys()].filter((id) => id.endsWith('_bed') && id !== 'blockbound:straw_bed'),
   wool_slabs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_slab')),
   wool_stairs: [...ITEMS.keys()].filter((id) => id.endsWith('_wool_stairs')),
   carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),

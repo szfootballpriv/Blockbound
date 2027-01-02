@@ -360,7 +360,7 @@ export class EntityManager {
   /** Turn the block at (x, y, z) into a falling block entity (the cell becomes air). */
   startFalling(x: number, y: number, z: number): FallingBlock | null {
     const block = this.world.getBlock(x, y, z);
-    if (!GRAVITY[block] && !stOf(block, 'spike')) return null;
+    if (!GRAVITY[block] && !stOf(block, 'spike') && !stOf(block, 'scaffolding')) return null;
     const e = this.spawnFalling(block, x + 0.5, y, z + 0.5);
     this.world.setBlock(x, y, z, remnant(block));
     return e;
@@ -628,7 +628,7 @@ export class EntityManager {
     }
     if (s.kind === 'fallingBlock') {
       const block = blockByName(s.block);
-      if (block && (GRAVITY[block.id] || s.fuse !== undefined) && [s.x, s.y, s.z].every(Number.isFinite)) {
+      if (block && (GRAVITY[block.id] || stOf(block.id, 'scaffolding') || s.fuse !== undefined) && [s.x, s.y, s.z].every(Number.isFinite)) {
         const e = this.spawnFalling(block.id, s.x, s.y, s.z);
         e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
         e.time = Math.max(0, s.time | 0);

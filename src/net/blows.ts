@@ -1,7 +1,7 @@
 import { getItem } from '../inventory/items';
 import type { FxKind } from '../game/protocol';
 import type { Pushed } from './playback';
-import { collectCollisions, moveBox, type BlockSource } from '../player/physics';
+import { collectCollisions, onSoles, moveBox, type BlockSource } from '../player/physics';
 
 /** Whoever strikes, as they are in that moment. */
 export interface Striker {
@@ -25,7 +25,7 @@ const GRAVITY = 0.08, AIR = 0.91, GROUND = 0.546, RESTING = -0.0784;
 const FLIGHT = 24;
 
 /** Is there something right under these feet? */
-export const stands = (world: BlockSource, x: number, y: number, z: number, h: number): boolean => collectCollisions(world, { minX: x - h, minY: y - 0.06, minZ: z - h, maxX: x + h, maxY: y + 0.01, maxZ: z + h }, []).length > 0;
+export const stands = (world: BlockSource, x: number, y: number, z: number, h: number): boolean => onSoles(y, () => collectCollisions(world, { minX: x - h, minY: y - 0.06, minZ: z - h, maxX: x + h, maxY: y + 0.01, maxZ: z + h }, [])).length > 0;
 
 /** (See GameServer.blow, pvp.attackPlayer and GameServer.knock: this side of the same rules.) */
 export function foresee(world: BlockSource, by: Striker, at: Struck): Blow {

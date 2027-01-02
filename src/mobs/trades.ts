@@ -83,7 +83,7 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
     [buy('wheat', 20, 16, 2), buy('potato', 26, 16, 2), buy('carrot', 22, 16, 2), buy('beetroot', 15, 16, 2), sell('bread', 1, 6, 16, 1)],
     [sell('pumpkin_pie', 1, 4, 12, 5), sell('apple', 1, 4, 16, 5), buy('pumpkin', 6, 12, 10)],
     [buy('melon', 4, 12, 20), sell('cookie', 3, 18, 12, 10)],
-    [sell('suspicious_stew', 1, 1, 12, 15)],
+    [sell('suspicious_stew', 1, 1, 12, 15), sell('cake', 1, 1, 12, 15)],
     [sell('golden_carrot', 3, 3, 12, 30), sell('glistering_melon_slice', 4, 3, 12, 30)],
   ],
   fisherman: [
@@ -96,7 +96,7 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
   shepherd: [
     [...['white', 'brown', 'black', 'gray'].map((c) => buy(`${c}_wool`, 18, 16, 2)), sell('shears', 2, 1, 12, 1)],
     [...dyes(['white', 'gray', 'black', 'light_blue', 'lime'], 16, 10), ...COLOURS.map((c) => sell(`${c}_wool`, 1, 1, 16, 5)), ...COLOURS.map((c) => sell(`${c}_carpet`, 1, 4, 16, 5))],
-    [...dyes(['yellow', 'light_gray', 'orange', 'red', 'pink'], 16, 20), sell('white_bed', 3, 1, 12, 10)],
+    [...dyes(['yellow', 'light_gray', 'orange', 'red', 'pink'], 16, 20), ...COLOURS.map((c) => sell(`${c}_bed`, 3, 1, 12, 10))],
     [...dyes(['brown', 'purple', 'blue', 'green', 'magenta', 'cyan'], 16, 30), ...COLOURS.map((c) => sell(`${c}_banner`, 3, 1, 12, 15))],
     [],
   ],
@@ -125,7 +125,7 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
     [buy('clay_ball', 10, 16, 2), sell('brick', 1, 10, 16, 1)],
     [buy('stone', 20, 16, 10), sell('chiseled_stone_bricks', 1, 4, 16, 5)],
     [...['granite', 'andesite', 'diorite'].map((s) => buy(s, 16, 16, 20)), ...['granite', 'andesite', 'diorite'].map((s) => sell(`polished_${s}`, 1, 4, 16, 10)), sell('dripstone_block', 1, 4, 16, 10)],
-    [buy('quartz', 12, 12, 30), ...COLOURS.map((c) => sell(`${c}_terracotta`, 1, 1, 12, 15))],
+    [buy('quartz', 12, 12, 30), ...COLOURS.map((c) => sell(`${c}_terracotta`, 1, 1, 12, 15)), ...COLOURS.map((c) => sell(`${c}_glazed_terracotta`, 1, 1, 12, 15))],
     [sell('quartz_block', 1, 1, 12, 30), sell('quartz_pillar', 1, 1, 12, 30)],
   ],
   toolsmith: [
@@ -161,7 +161,7 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
     [buy('book', 4, 12, 10), tome(5), sell('lantern', 1, 1, 12, 5)],
     [buy('ink_sac', 5, 12, 20), sell('glass', 1, 4, 12, 10), tome(10)],
     [tome(15), sell('clock', 5, 1, 12, 15), sell('compass', 4, 1, 12, 15)],
-    [],
+    [sell('yellow_candle', 3, 1, 12, 30), sell('red_candle', 3, 1, 12, 30)],
   ],
   cartographer: [
     [buy('paper', 24, 12, 2), sell('map', 7, 1, 12, 1)],

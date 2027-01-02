@@ -5,6 +5,8 @@ import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { DX, DY, DZ, wayOf } from '../world/signals';
 import { backs, heartState, paleCarpet, smallLeafStands, soaked, spikePart, wetSource, withFace } from '../world/growths';
+import { TOO_FAR, scaffoldDistance, scaffoldHere } from '../world/scaffolds';
+import { ORIENTATIONS, type Orientation } from '../world/restBlocks';
 import { ATTACH_STEP, canSurvive, fullCube, partnerOf, sturdyBottom, vineForSide } from '../world/rules';
 
 /**
@@ -34,7 +36,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   let def = BLOCKS[block];
   // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
   /** How many candles stand here, if one more can join them (vanilla CandleBlock.canBeReplaced). */
-  const candles = (id: number) => { const c = B.stOf(id, 'candle'); return B.stOf(def.id, 'candle') && c && c.count < 4 ? c : null; };
+  const candles = (id: number) => { const c = B.stOf(id, 'candle'); return c && c.count < 4 && B.stOf(def.id, 'candle')?.colour === c.colour ? c : null; };
   /** What more of the same can join, up to four in a cell: petals, wildflowers, fallen leaves, sea pickles. */
   const more = (id: number): number | null => {
     const a = B.ST_STATE[def.id], b = B.ST_STATE[id];
@@ -43,7 +45,8 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     return null;
   };
   const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
-  if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) return 'no target';
+  const light = def.item === 'blockbound:light' && B.stOf(clicked, 'light');
+  if (!onWater && !light && (clicked === AIR || !getBlock(clicked).selectable)) return 'no target';
   if (!inReach()) return 'out of reach';
   // Another turtle egg joins the ones already there, up to four (vanilla TurtleEggBlock.canBeReplaced).
   const laying = def.id === B.TURTLE_EGG;
@@ -53,7 +56,9 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const halfOf = (id: number) => { const s = B.SHAPE_STATE[id]; return cut && s?.kind === 'slab' && s.base === cut.base && s.half !== 'double' ? s.half : null; };
   const open = halfOf(clicked), upperClick = height > 0.5, side = face !== 2 && face !== 3;
   const fills = open === 'bottom' ? face === 2 || (side && upperClick) : open === 'top' ? face === 3 || (side && !upperClick) : false;
-  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : !p.sneaking && ((laying && roomy(clicked)) || candles(clicked) || more(clicked) !== null) ? [x, y, z] : placementTarget(world, x, y, z, face);
+  const poles = B.stOf(def.id, 'scaffolding') ? scaffoldSpot(world, p, x, y, z, face) : undefined;
+  if (poles === null) return 'needs support';
+  const [tx, ty, tz] = poles ?? (fills ? [x, y, z] : onWater ? [x, y + 1, z] : !p.sneaking && ((laying && roomy(clicked)) || candles(clicked) || more(clicked) !== null) ? [x, y, z] : placementTarget(world, x, y, z, face));
   if (ty < world.minY || ty >= world.maxY || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
   const existing = world.getBlock(tx, ty, tz);
   const existingDef = getBlock(existing);
@@ -88,7 +93,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   }
   // A lantern stands or hangs, whichever is nearer to what was clicked (vanilla LanternBlock.getStateForPlacement).
   if (def.survive === 'lantern') {
-    const kind = def.id === B.SOUL_LANTERN.floor ? B.SOUL_LANTERN : B.LANTERN, hang = face === 3 || (face !== 2 && p.pitch > 0);
+    const swung = B.LANTERN_HANGS.get(def.id), kind = swung !== undefined ? { floor: def.id, hanging: swung } : def.id === B.SOUL_LANTERN.floor ? B.SOUL_LANTERN : B.LANTERN, hang = face === 3 || (face !== 2 && p.pitch > 0);
     const order = hang ? [kind.hanging, kind.floor] : [kind.floor, kind.hanging], fits = order.find((id) => canSurvive(world, tx, ty, tz, id));
     if (fits === undefined) return 'needs support';
     def = BLOCKS[fits];
@@ -101,7 +106,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   }
   // Torches: on the clicked side of a wall, or standing on the floor (vanilla StandingAndWallBlockItem).
   if (def.survive === 'torch' && !B.RS_STATE[def.id]) {
-    const t = torchFor(world, tx, ty, tz, face, p.yaw, def.id === B.SOUL_TORCH ? { floor: B.SOUL_TORCH, wall: B.SOUL_WALL_TORCHES } : undefined);
+    const t = torchFor(world, tx, ty, tz, face, p.yaw, def.id === B.SOUL_TORCH ? { floor: B.SOUL_TORCH, wall: B.SOUL_WALL_TORCHES } : def.id === B.COPPER_TORCH ? { floor: B.COPPER_TORCH, wall: B.COPPER_WALL_TORCHES } : undefined);
     if (t < 0) return 'needs support';
     def = BLOCKS[t];
   }
@@ -121,8 +126,9 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const hx = tx + fx, hz = tz + fz;
     const hd = getBlock(world.getBlock(hx, ty, hz));
     if (!world.isLoadedAt(hx, hz) || !hd.replaceable || hd.fluid) return 'occupied';
-    def = BLOCKS[B.bedBlock('foot', facing)];
-    bedHead = [hx, ty, hz, B.bedBlock('head', facing)];
+    const colour = def.item!.slice(11, -4);
+    def = BLOCKS[B.bedBlock('foot', facing, colour)];
+    bedHead = [hx, ty, hz, B.bedBlock('head', facing, colour)];
   }
   // Logs lie along the axis of the clicked face (vanilla RotatedPillarBlock.getStateForPlacement).
   const axes = B.LOG_AXES.get(def.id);
@@ -132,7 +138,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
     const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
     def = BLOCKS[B.FACING_OF[def.id]?.[facing] ?? furnaceFacing(facing)];
-  } else if (B.FACING_OF[def.id] && !B.IS_SHULKER_BOX[def.id] && (!st || st.kind === 'frame' || st.kind === 'vault' || st.kind === 'decorated_pot')) {
+  } else if (B.FACING_OF[def.id] && !B.IS_SHULKER_BOX[def.id] && (!st || /^(frame|vault|decorated_pot|glazed|ender_chest|books)$/.test(st.kind))) {
     // So do looms, stonecutters, grindstones and barrels; a barrel put down looking down stands up (vanilla getNearestLookingDirection).
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw), way = B.FACING_OF[def.id]!;
     const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
@@ -283,8 +289,33 @@ function structural(world: World, p: Placer, st: B.StState, x: number, y: number
     // (The pose is that of the one it was: see GameServer.)
     case 'statue': return B.stBlock({ ...st, facing: OPPOSITE[lookOf(p.yaw)], wet: false });
     case 'calibrated': return B.stBlock({ ...st, facing: lookOf(p.yaw), power: 0 });
+    case 'rod': return B.stBlock({ ...st, facing: FACE_WAY[face], powered: false });
+    case 'scaffolding': return scaffoldHere(world, x, y, z);
+    case 'cocoa': { const at = walls.map((w) => B.stBlock({ kind: 'cocoa', age: 0, facing: OPPOSITE[w] })).find((id) => canSurvive(world, x, y, z, id)); return at ?? null; }
+    // vanilla CrafterBlock: its front looks at whoever puts it down; JigsawBlock: away from what was clicked.
+    case 'crafter': { const front = TURNED[looking(p)[0]], look = lookOf(p.yaw); return B.stBlock({ kind: 'crafter', front: frontTop(front, front === 'down' ? OPPOSITE[look] : front === 'up' ? look : 'up'), triggered: false, crafting: false }); }
+    case 'jigsaw': { const front = FACE_WAY[face]; return B.stBlock({ kind: 'jigsaw', front: frontTop(front, front === 'down' || front === 'up' ? OPPOSITE[lookOf(p.yaw)] : 'up') }); }
     default: return -1;
   }
+}
+
+const frontTop = (front: B.Way, top: B.Way): Orientation => { const o = `${front}_${top}`; return (o in ORIENTATIONS ? o : 'north_up') as Orientation; };
+/**
+ * Where scaffolding goes that is put against other scaffolding: to its top
+ * when its side was clicked, out ahead when its top was; sneaking, where one
+ * clicked (vanilla ScaffoldingBlockItem). Undefined: like any block; null: nowhere.
+ */
+function scaffoldSpot(world: World, p: Placer, x: number, y: number, z: number, face: number): [number, number, number] | null | undefined {
+  const is = (a: number, b: number, c: number) => B.stOf(world.getBlockOr(a, b, c, AIR), 'scaffolding') !== undefined;
+  if (!is(x, y, z)) { const [a, b, c] = placementTarget(world, x, y, z, face); return is(a, b, c) ? null : scaffoldDistance(world, a, b, c) >= TOO_FAR ? null : undefined; }
+  const way = p.sneaking ? FACE_WAY[face] : face === 2 ? lookOf(p.yaw) : 'up', d = wayOf(way), level = way !== 'up' && way !== 'down';
+  for (let i = 1; level ? i <= TOO_FAR : i < 400; i++) {
+    const a = x + DX[d] * i, b = y + DY[d] * i, c = z + DZ[d] * i;
+    if (b < world.minY || b >= world.maxY || !world.isLoadedAt(a, c)) return null;
+    if (is(a, b, c)) continue;
+    return getBlock(world.getBlock(a, b, c)).replaceable && scaffoldDistance(world, a, b, c) < TOO_FAR ? [a, b, c] : null;
+  }
+  return null;
 }
 
 /** Which way round slabs, stairs, gates, trapdoors and buttons go in (each one's vanilla getStateForPlacement). */

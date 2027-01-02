@@ -16,6 +16,7 @@ import { paintEnd } from './endTiles';
 import { paintCopper } from './copperTiles';
 import { paintAncient } from './ancientTiles';
 import { paintColours } from './colourTiles';
+import { paintRest } from './restTiles';
 import { paintRedstone } from './redstoneTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
@@ -444,6 +445,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintCopper(make);
   paintAncient(make);
   paintColours(make);
+  paintRest(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);
   make('mossy_stone_bricks', (t) => {
@@ -1110,7 +1112,12 @@ function paintBedsAndTorches(make: Make, r: Random): void {
     t.set(7, 7, [255, 216, 96]); t.set(8, 7, [250, 172, 52]);
   });
 
-  const wool: RGB = [236, 238, 238];
+  paintBed(make, r, [236, 238, 238]);
+}
+
+/** A bed in the colour of its wool. What does not take the colour is painted once, with the white one. */
+export function paintBed(make: Make, r: Random, wool: RGB, colour = ''): void {
+  const name = (tile: string) => (colour ? `${colour}_${tile}` : tile);
   const sheet: RGB = [224, 219, 204];
   const wood: RGB = [150, 116, 68];
   const n = (c: RGB, k: number) => scale(c, k * (0.97 + r.next() * 0.05));
@@ -1120,7 +1127,7 @@ function paintBedsAndTorches(make: Make, r: Random): void {
     return n(wool, stitch);
   };
   // Top of the foot half: blanket, edges shaded where it drapes, a hem at the foot (rows 14..15).
-  make('bed_foot_top', (t) => {
+  make(name('bed_foot_top'), (t) => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       let c = blanket(x, y);
       if (x === 0 || x === 15) c = scale(c, 0.86);
@@ -1129,7 +1136,7 @@ function paintBedsAndTorches(make: Make, r: Random): void {
     }
   });
   // Top of the head half: a plump pillow on the cream sheet, then the turned-down blanket fold.
-  make('bed_head_top', (t) => {
+  make(name('bed_head_top'), (t) => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       let c: RGB;
       if (y < 7) {
@@ -1166,8 +1173,8 @@ function paintBedsAndTorches(make: Make, r: Random): void {
       t.set(x, y, c);
     }
   };
-  make('bed_head_side', sideTile(true));
-  make('bed_foot_side', sideTile(false));
+  make(name('bed_head_side'), sideTile(true));
+  make(name('bed_foot_side'), sideTile(false));
   const endTile = (head: boolean) => (t: Tile) => {
     clear(t);
     for (let y = 7; y <= 12; y++) for (let x = 0; x < S; x++) {
@@ -1179,12 +1186,12 @@ function paintBedsAndTorches(make: Make, r: Random): void {
       t.set(x, y, c);
     }
   };
-  make('bed_head_end', endTile(true));
-  make('bed_foot_end', endTile(false));
-  make('bed_bottom', (t) => planks(t, r, [134, 104, 62]));
+  if (!colour) make('bed_head_end', endTile(true));
+  make(name('bed_foot_end'), endTile(false));
+  if (!colour) make('bed_bottom', (t) => planks(t, r, [134, 104, 62]));
 
   // Item icon: a three-quarter view of the bed, pillow to the left.
-  make('white_bed', (t) => {
+  make(`${colour || 'white'}_bed`, (t) => {
     clear(t);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       // Top surface: a parallelogram (rows 5..8), front face (rows 9..11), legs (rows 12..13).

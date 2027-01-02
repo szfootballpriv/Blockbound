@@ -668,3 +668,33 @@ export function fuelTicks(item: string): number {
   for (const c of BOX_COLOURS) if (c) shapeless(boxName(c), ['#shulker_boxes', `${c}_dye`], boxName(c));
   shapeless('firework_rocket', ['gunpowder', 'paper'], 'firework_rocket', 3);
 }
+
+// --- Stage 13: what Java has and this had not yet ---------------------------------------------------------
+{
+  const cuts = (from: string, ...to: string[]) => { const l = (STONECUTTING[ns(from)] ??= []); for (const t of to) if (!l.includes(ns(t))) l.push(ns(t)); };
+  for (const c of PAINTS) {
+    if (c !== 'white') shaped(`${c}_bed`, ['WWW', '###'], { W: `${c}_wool`, '#': '#planks' }, `${c}_bed`);
+    shapeless(`dye_${c}_bed`, [`${c}_dye`, '#beds'], `${c}_bed`);
+    shapeless(`${c}_candle`, ['candle', `${c}_dye`], `${c}_candle`);
+    shaped(`${c}_stained_glass_pane`, ['###', '###'], { '#': `${c}_stained_glass` }, `${c}_stained_glass_pane`, 16);
+    shaped(`${c}_stained_glass_pane_from_glass_pane`, ['###', '#$#', '###'], { '#': 'glass_pane', $: `${c}_dye` }, `${c}_stained_glass_pane`, 8);
+    smelt(`${c}_terracotta`, `${c}_glazed_terracotta`, 0.1);
+    const k = `${c}_concrete`;
+    shaped(`${k}_slab`, ['###'], { '#': k }, `${k}_slab`, 6); shaped(`${k}_stairs`, ['#  ', '## ', '###'], { '#': k }, `${k}_stairs`, 4);
+    cuts(k, `${k}_slab`, `${k}_stairs`);
+  }
+  shaped('straw_bed', ['XXX'], { X: 'hay_block' }, 'straw_bed', 4);
+  shaped('cake', ['AAA', 'BEB', 'CCC'], { A: 'milk_bucket', B: 'sugar', C: 'wheat', E: '#eggs' }, 'cake');
+  shaped('copper_bars', ['###', '###'], { '#': 'copper_ingot' }, 'copper_bars', 16);
+  shaped('copper_chain', ['N', 'I', 'N'], { N: 'copper_nugget', I: 'copper_ingot' }, 'copper_chain');
+  shaped('copper_torch', ['C', 'X', '#'], { C: 'copper_nugget', X: '#coals', '#': 'stick' }, 'copper_torch', 4);
+  shaped('copper_lantern', ['XXX', 'X#X', 'XXX'], { X: 'copper_nugget', '#': 'copper_torch' }, 'copper_lantern');
+  shaped('lightning_rod', ['#', '#', '#'], { '#': 'copper_ingot' }, 'lightning_rod');
+  for (const a of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const k of ['copper_bars', 'copper_chain', 'copper_lantern', 'lightning_rod']) shapeless(`waxed_${a}${k}`, [`${a}${k}`, 'honeycomb'], `waxed_${a}${k}`);
+  shaped('ender_chest', ['###', '#E#', '###'], { '#': 'obsidian', E: 'ender_eye' }, 'ender_chest');
+  shaped('beacon', ['GGG', 'GSG', 'OOO'], { G: 'glass', S: 'nether_star', O: 'obsidian' }, 'beacon');
+  shaped('crafter', ['###', '#C#', 'RDR'], { '#': 'iron_ingot', C: 'crafting_table', D: 'dropper', R: 'redstone' }, 'crafter');
+  shaped('chiseled_bookshelf', ['###', 'XXX', '###'], { '#': '#planks', X: '#wooden_slabs' }, 'chiseled_bookshelf');
+  shaped('scaffolding', ['I~I', 'I I', 'I I'], { I: 'bamboo', '~': 'string' }, 'scaffolding', 6);
+  shapeless('brown_dye_from_cocoa_beans', ['cocoa_beans'], 'brown_dye');
+}

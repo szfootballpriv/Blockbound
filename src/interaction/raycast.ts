@@ -1,7 +1,8 @@
-import { bambooShiftX, bambooShiftZ, getBlock } from '../world/blocks';
+import { ST_STATE, bambooShiftX, bambooShiftZ, getBlock } from '../world/blocks';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../engine/tiles';
 
+const CELL = [0, 0, 0, 1, 1, 1];
 const FLUID_BOX = [0, 0, 0, 1, 8 / 9, 1];
 
 export interface RayHit {
@@ -53,7 +54,9 @@ export function rayBox(
  * with small boxes can be looked past. Liquids are not selectable unless
  * `fluidSources` is set (used for placing lily pads on water).
  */
-export function raycast(world: BlockReader, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, fluidSources = false): RayHit | null {
+export function raycast(world: BlockReader, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, fluidSources = false, held: string | null = null): RayHit | null {
+  // vanilla: light is only there for whoever holds some, and with more scaffolding in hand the whole cell of some is aimed at.
+  const lights = held === 'blockbound:light', poles = held === 'blockbound:scaffolding';
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
   const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
@@ -67,9 +70,10 @@ export function raycast(world: BlockReader, ox: number, oy: number, oz: number, 
     const id = world.getBlock(x, y, z);
     const def = getBlock(id);
     const fluidHit = fluidSources && def.fluid !== null && def.fluid.level === 0;
-    if (def.selectable || fluidHit) {
-      let b = fluidHit ? FLUID_BOX : def.selectionBox;
-      if (IS_SHAPED[id]) {
+    const whole = (lights && ST_STATE[id]?.kind === 'light') || (poles && ST_STATE[id]?.kind === 'scaffolding');
+    if (def.selectable || fluidHit || whole) {
+      let b = fluidHit ? FLUID_BOX : whole ? CELL : def.selectionBox;
+      if (IS_SHAPED[id] && !whole) {
         // The nearest of its parts.
         let near = Infinity;
         const cx = x, cy = y, cz = z;

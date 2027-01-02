@@ -51,7 +51,7 @@ const title = (s: string): string => s.split('_').map((w) => w[0].toUpperCase() 
 
 /** What a family of building blocks is cut from. */
 interface Material { base: string; display: string; hardness: number; tool: 'pickaxe' | 'axe' | 'shears'; side: string; top?: string; bottom?: string }
-export type Family = Material & { wall?: true; slabHardness?: number };
+export type Family = Material & { wall?: true; slabHardness?: number; resistance?: number; /** There are no stairs of it. */ slabOnly?: boolean; };
 const FAMILIES: Family[] = [
   { base: 'nether_brick', display: 'Nether Brick', hardness: 2, tool: 'pickaxe', side: 'nether_bricks', wall: true },
   { base: 'red_nether_brick', display: 'Red Nether Brick', hardness: 2, tool: 'pickaxe', side: 'red_nether_bricks', wall: true },
@@ -229,7 +229,7 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
   const tiles = (m: Material): string[] => [m.side, m.side, m.top ?? m.side, m.bottom ?? m.top ?? m.side, m.side, m.side];
 
   for (const m of families) {
-    const needs = m.tool === 'pickaxe', common = { ...(needs ? {} : flammable), tool: m.tool, requiresTool: needs, resistance: 6, textures: faces(m) };
+    const needs = m.tool === 'pickaxe', common = { ...(needs ? {} : flammable), tool: m.tool, requiresTool: needs, resistance: m.resistance ?? 6, textures: faces(m) };
     // Slabs: the lower half, the upper half, and both in one block.
     const slab = `${m.base}_slab`, slabs = { ...common, displayName: `${m.display} Slab`, hardness: m.slabHardness ?? m.hardness, item: B(slab), drops: B(slab) };
     for (const half of ['bottom', 'top'] as const) {
@@ -237,6 +237,7 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
       put({ kind: 'slab', base: m.base, half }, boxed({ ...slabs, name: B(half === 'bottom' ? slab : `${slab}_top`), creative: half === 'bottom', selectionBox: cell(box), collisionBox: cell(box) }, [{ box, tiles: tiles(m) }]));
     }
     put({ kind: 'slab', base: m.base, half: 'double' }, id({ ...slabs, name: B(`${slab}_double`), creative: false }));
+    if (m.slabOnly) continue;
     // Stairs by the side their step is on and which way up. The shape at a corner comes from the neighbours (shapes.ts).
     const stairs = `${m.base}_stairs`;
     for (const half of ['bottom', 'top'] as const) for (const facing of ['north', 'south', 'east', 'west'] as const) {

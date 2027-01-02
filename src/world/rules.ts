@@ -78,7 +78,9 @@ export function sturdyBottom(id: number): boolean {
 }
 
 /** Something narrow that still holds up the middle of what is under or over it: a fence, a wall, an upright chain (vanilla SupportType.CENTER). */
-const narrow = (id: number): boolean => IS_TALL[id] === 1 || id === B.IRON_CHAIN[0] || B.SHAPE_STATE[id]?.kind === 'wall';
+const narrow = (id: number): boolean => IS_TALL[id] === 1 || UPRIGHT[id] === 1 || B.SHAPE_STATE[id]?.kind === 'wall';
+/** Chains that hang down, panes and bars, and rods that stand. */
+const UPRIGHT = Uint8Array.from(BLOCKS, (b) => { const s = B.ST_STATE[b.id]; return b.renderType === 'pane' || (/_chain$/.test(b.name) && B.LOG_AXES.get(b.id)?.[0] === b.id) || ((s?.kind === 'rod' || s?.kind === 'end_rod') && (s.facing === 'up' || s.facing === 'down')) ? 1 : 0; });
 /** Can something small stand on it, or hang under it? */
 export const holdsAbove = (id: number): boolean => sturdyTop(id) || narrow(id) || (B.SIGN_STATE[id]?.hanging === true && B.SIGN_STATE[id]!.on === 'wall');
 export const holdsBelow = (id: number): boolean => sturdyBottom(id) || narrow(id) || B.SIGN_STATE[id]?.hanging === true;
@@ -104,6 +106,9 @@ export function bedPartnerStep(id: number): [number, number] {
   const [fx, fz] = B.FACING_STEP[def.facing ?? 'south'];
   return def.bedPart === 'foot' ? [fx, fz] : [-fx, -fz];
 }
+
+/** What cocoa grows on (vanilla #jungle_logs). */
+const COCOA_WOOD = new Set(BLOCKS.filter((b) => /:(stripped_)?jungle_(log|wood)(_[xz])?$/.test(b.name)).map((b) => b.id));
 
 const SIDES6: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -213,6 +218,9 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       return held === 1;
     }
     case 'crystal': case 'spike': case 'growth': case 'cave_vines': case 'azalea': case 'dripleaf': case 'small_dripleaf': case 'propagule': case 'pale_carpet': case 'hanging_moss': case 'litter': case 'kelp': case 'pickle': case 'coral': case 'cactus_flower': case 'shelf_mushroom': return holds(w, x, y, z, id);
+    // vanilla CakeBlock: on anything solid; CocoaBlock: on the side of a jungle tree.
+    case 'cake': return isFirm(w.getBlock(x, y - 1, z));
+    case 'cocoa': { const [dx, dz] = B.FACING_STEP[(B.ST_STATE[id] as B.StOf<'cocoa'>).facing]; return COCOA_WOOD.has(w.getBlock(x + dx, y, z + dz)); }
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;

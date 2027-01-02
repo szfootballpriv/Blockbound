@@ -7,7 +7,10 @@ import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines, ladders). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || b.survive === 'cave_vines' || ST_STATE[b.id]?.kind === 'ladder' ? 1 : 0;
+for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || b.survive === 'cave_vines' || ST_STATE[b.id]?.kind === 'ladder' || ST_STATE[b.id]?.kind === 'scaffolding' ? 1 : 0;
+/** Scaffolding: 1, with a floor under it as well: 2. */
+const SCAFFOLD = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) { const s = ST_STATE[b.id]; if (s?.kind === 'scaffolding') SCAFFOLD[b.id] = s.distance > 0 && s.bottom ? 2 : 1; }
 
 /**
  * Blocks that catch whoever is inside them (vanilla Entity.makeStuckInBlock):
@@ -30,6 +33,17 @@ export function onSnow<T>(feet: number | null, fn: () => T): T {
   treads = feet;
   try { return fn(); } finally { treads = before; }
 }
+/** Feet height of the body that moves just now, for what holds only those who are over it (scaffolding); null: nobody's. */
+let soles: number | null = null;
+/** They want to go down through it: they sneak. */
+let sinks = false;
+/** Ask for what is solid to a body with its feet here (vanilla CollisionContext.isAbove). */
+export function onSoles<T>(feet: number | null, fn: () => T): T {
+  const before = soles;
+  soles = feet;
+  try { return fn(); } finally { soles = before; }
+}
+const sinking = <T>(on: boolean, fn: () => T): T => { const before = sinks; sinks = on; try { return fn(); } finally { sinks = before; } };
 /** Boots that carry over powder snow. */
 export const snowBoots = (item: string | null | undefined): boolean => item === 'blockbound:leather_boots';
 /** Are the feet in powder snow? */
@@ -216,7 +230,7 @@ export function fitsPose(world: BlockSource, s: { x: number; y: number; z: numbe
 function backOffFromEdge(s: PhysicsState, world: BlockSource, dx: number, dz: number): [number, number] {
   const box = playerBox(s);
   const step = 0.05;
-  const hasGround = (mx: number, mz: number) => collectCollisions(world, offset(box, mx, -STEP_HEIGHT, mz), []).length > 0;
+  const hasGround = (mx: number, mz: number) => onSoles(s.y, () => collectCollisions(world, offset(box, mx, -STEP_HEIGHT, mz), [])).length > 0;
   while (dx !== 0 && !hasGround(dx, 0)) dx = Math.abs(dx) < step ? 0 : dx - Math.sign(dx) * step;
   while (dz !== 0 && !hasGround(0, dz)) dz = Math.abs(dz) < step ? 0 : dz - Math.sign(dz) * step;
   while (dx !== 0 && dz !== 0 && !hasGround(dx, dz)) {
@@ -263,6 +277,15 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
     const id = world.getBlockOr(x, y, z, BEDROCK), o = id * 6;
     if (treads !== null && id === POWDER_SNOW && y + 1 <= treads + 1e-4) {
       const c = { minX: x, minY: y, minZ: z, maxX: x + 1, maxY: y + 1, maxZ: z + 1 };
+      if (boxesIntersect(c, box)) out.push(c);
+      continue;
+    }
+    if (SCAFFOLD[id]) {
+      // vanilla ScaffoldingBlock.getCollisionShape: a floor to whoever is over it and does not sneak; one that hangs out has another at its bottom.
+      if (soles === null) continue;
+      const top = y + 1 <= soles + 1e-4, lo = top && !sinks ? 0.875 : SCAFFOLD[id] === 2 && y <= soles + 1e-4 ? 0 : -1;
+      if (lo < 0) continue;
+      const c = { minX: x, minY: y + lo, minZ: z, maxX: x + 1, maxY: y + lo + 0.125, maxZ: z + 1 };
       if (boxesIntersect(c, box)) out.push(c);
       continue;
     }
@@ -369,6 +392,11 @@ export interface MovingBody {
  * ground, and zeroes the velocity on blocked axes.
  */
 export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number, step: boolean, stepHeight = STEP_HEIGHT): void {
+  const before = soles;
+  soles = s.y;
+  try { moveOver(s, hw, h, world, dx, dy, dz, step, stepHeight); } finally { soles = before; }
+}
+function moveOver(s: MovingBody, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number, step: boolean, stepHeight: number): void {
   const box: Box = { minX: s.x - hw, minY: s.y, minZ: s.z - hw, maxX: s.x + hw, maxY: s.y + h, maxZ: s.z + hw };
   const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
   let [mx, my, mz] = collide(boxes, box, dx, dy, dz);
@@ -461,7 +489,7 @@ export function moveBody(b: Body, hw: number, h: number, world: BlockSource, dx:
     b.vx = b.vy = b.vz = 0;
   }
   const box: Box = { minX: b.x - hw, minY: b.y, minZ: b.z - hw, maxX: b.x + hw, maxY: b.y + h, maxZ: b.z + hw };
-  const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
+  const boxes = onSoles(b.y, () => collectCollisions(world, expandTowards(box, dx, dy, dz), scratch));
   const [mx, my, mz] = collide(boxes, box, dx, dy, dz);
   b.x += mx; b.y += my; b.z += mz;
   b.onGround = my !== dy && dy < 0;
@@ -547,11 +575,14 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
   return CLIMBABLE[world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0)] === 1;
 }
 
+/** In scaffolding sneaking lets one down instead of holding on (vanilla handleOnClimbable). */
+const inScaffold = (world: BlockSource, s: { x: number; y: number; z: number }): boolean => SCAFFOLD[world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0)] > 0;
+
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.careful = !!input.sneak;
   s.weaves = !!input.weaves;
-  onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => tickMovement(s, input, world));
+  onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => sinking(!!input.sneak, () => tickMovement(s, input, world)));
   s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
   if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
@@ -665,7 +696,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     // vanilla handleOnClimbable: slow sideways motion, fall at most 0.15 per tick, hold still while sneaking.
     s.vx = Math.max(-0.15, Math.min(0.15, s.vx));
     s.vz = Math.max(-0.15, Math.min(0.15, s.vz));
-    s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
+    s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 && !inScaffold(world, s) ? 0 : -0.15);
   }
   const powder = !!input.snowshoes && inPowder(world, s);
   moveWithCollision(s, world, s.vx, s.vy, s.vz);

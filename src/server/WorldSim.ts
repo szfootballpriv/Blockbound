@@ -15,6 +15,7 @@ import { MAX_Y, NO_HEIGHT, SECTIONS_PER_CHUNK, sectionBottom, sectionIndex } fro
 import { GRAVITY, isFree, wetted } from './entities';
 import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
 import { RESHAPES, reshape } from '../world/growths';
+import { TOO_FAR, scaffoldHere } from '../world/scaffolds';
 import { CAVE_GROWS, CAVE_TICKS, CaveLife } from './caveLife';
 import { GROVE_GROWS, GROVE_TICKS, GroveLife } from './groveLife';
 import { skyDarken, timeOfDay } from '../world/daytime';
@@ -66,6 +67,8 @@ export function defaultWeather(): WeatherState {
 /** Ticks from one stage of a dried ghast to the next (vanilla HYDRATION_TICK_DELAY). */
 export const HYDRATION_TICKS = 5000;
 
+/** Scaffolding. */
+const POLES = Uint8Array.from(B.BLOCKS, (b) => (B.ST_STATE[b.id]?.kind === 'scaffolding' ? 1 : 0));
 const NEIGHBOURS: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 /**
@@ -167,6 +170,7 @@ export class WorldSim {
     if (ghast && (ghast.wet || ghast.hydration > 0) && !this.world.ticks.isScheduled(ch.x, ch.y, ch.z)) this.world.ticks.schedule(ch.x, ch.y, ch.z, HYDRATION_TICKS);
     // vanilla FrostedIceBlock.onPlace: it holds for three to six seconds.
     if (ch.id === B.FROSTED_ICE[0] && ch.prev !== ch.id) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(60, 120));
+    if (POLES[ch.id] && POLES[ch.id] !== POLES[ch.prev]) this.world.ticks.schedule(ch.x, ch.y, ch.z, 1);
     if (CAVE_TICKS[ch.id]) this.caves.placed(ch.x, ch.y, ch.z, ch.id);
     // vanilla ComposterBlock: a full one is ready a second later.
     if (B.COMPOST_LEVEL[ch.id] === 7) this.world.ticks.schedule(ch.x, ch.y, ch.z, 20);
@@ -217,6 +221,7 @@ export class WorldSim {
         continue;
       }
       if (GROVE_TICKS[id]) this.groves.touched(nx, ny, nz, id);
+      if (POLES[id]) { w.ticks.schedule(nx, ny, nz, 1); continue; }
       if (id === B.SPONGE || id === B.WET_SPONGE) this.onSponge?.(nx, ny, nz, id);
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
@@ -268,6 +273,13 @@ export class WorldSim {
     w.ticks.schedule(x, y, z, this.range(20, 40));
   }
 
+  /** vanilla ScaffoldingBlock.tick: how far it is from firm ground has changed; too far out it breaks, and with nothing at all to hold it, it falls. */
+  private tickScaffold(x: number, y: number, z: number, id: number): void {
+    const to = scaffoldHere(this.reader, x, y, z), far = B.stOf(to, 'scaffolding')!.distance;
+    if (far < TOO_FAR) { if (to !== id) this.world.setBlock(x, y, z, to); return; }
+    if (B.stOf(id, 'scaffolding')!.distance === TOO_FAR) this.onFall?.(x, y, z); else this.world.setBlock(x, y, z, B.AIR);
+  }
+
   /** Block reader with light for survival rules. */
   readonly reader = {
     getBlock: (x: number, y: number, z: number) => this.world.getBlock(x, y, z),
@@ -299,6 +311,8 @@ export class WorldSim {
         }
       } else if (id >= B.FROSTED_ICE[0] && id <= B.FROSTED_ICE[3]) {
         this.tickFrost(x, y, z, id);
+      } else if (POLES[id]) {
+        this.tickScaffold(x, y, z, id);
       } else if (isSwitch(id)) {
         this.onSwitch?.(x, y, z);
       } else if (B.HIVE_STATE[id]) {

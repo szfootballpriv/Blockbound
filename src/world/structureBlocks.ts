@@ -3,6 +3,7 @@ import type { CrossedPlanes } from './buildingBlocks';
 import type { Way } from './redstoneBlocks';
 import type { CaveState } from './caveBlocks';
 import type { GroveState } from './groveBlocks';
+import type { RestState } from './restBlocks';
 import { registerShapes, trapdoors, turnBox, type Family, type Registrar } from './netherBlocks';
 
 /**
@@ -41,7 +42,8 @@ export type StState =
   | { kind: 'shrieker'; shrieking: boolean; summons: boolean }
   | { kind: 'catalyst'; bloom: boolean }
   | { kind: 'sculk_vein'; side: Horizontal | 'up' | 'down' }
-  | { kind: 'candle'; count: number; lit: boolean }
+  /** `colour`: '' is one that was never dyed. */
+  | { kind: 'candle'; colour: string; count: number; lit: boolean }
   | { kind: 'bulb'; copper: string; lit: boolean; powered: boolean }
   | { kind: 'skull'; skull: SkullKind; on: 'floor' | 'wall'; turn: number }
   // Stage 11 (endBlocks.ts).
@@ -50,7 +52,9 @@ export type StState =
   /** `colour`: '' is one that was never dyed. */
   | { kind: 'shulker_box'; colour: string; facing: Way }
   // Stage 12 (caveBlocks.ts).
-  | CaveState | GroveState;
+  | CaveState | GroveState
+  // Stage 13 (restBlocks.ts).
+  | RestState;
 export type StKind = StState['kind'];
 export type StOf<K extends StKind> = Extract<StState, { kind: K }>;
 
@@ -231,7 +235,7 @@ export function registerStructures(reg: Registrar & {
   const REINFORCED_DEEPSLATE = id({ name: B('reinforced_deepslate'), displayName: 'Reinforced Deepslate', hardness: 55, resistance: 1200, drops: null, textures: { side: 'reinforced_deepslate_side', top: 'reinforced_deepslate_top', bottom: 'reinforced_deepslate_bottom' } });
   const STICKS = [[[8, 8, 6]], [[6, 9, 5], [10, 7, 6]], [[6, 10, 3], [8, 7, 6], [11, 9, 5]], [[6, 5, 5], [10, 5, 6], [5, 10, 3], [9, 10, 5]]] as const;
   for (const lit of [false, true]) for (let count = 1; count <= 4; count++) {
-    const i = put({ kind: 'candle', count, lit }, boxed({ name: B(`candle${count > 1 ? `_${count}` : ''}${lit ? '_lit' : ''}`), displayName: 'Candle', hardness: 0.1, survive: 'carpet', creative: count === 1 && !lit, item: B('candle'), drops: B('candle'), lightEmission: lit ? count * 3 : 0, textures: { all: 'candle' }, selectionBox: cell(count === 1 ? [7, 0, 7, 9, 6, 9] : [4, 0, 4, 12, 6, 12]), collisionBox: cell(count === 1 ? [7, 0, 7, 9, 6, 9] : [4, 0, 4, 12, 6, 12]) },
+    const i = put({ kind: 'candle', colour: '', count, lit }, boxed({ name: B(`candle${count > 1 ? `_${count}` : ''}${lit ? '_lit' : ''}`), displayName: 'Candle', hardness: 0.1, survive: 'carpet', creative: count === 1 && !lit, item: B('candle'), drops: B('candle'), lightEmission: lit ? count * 3 : 0, textures: { all: 'candle' }, selectionBox: cell(count === 1 ? [7, 0, 7, 9, 6, 9] : [4, 0, 4, 12, 6, 12]), collisionBox: cell(count === 1 ? [7, 0, 7, 9, 6, 9] : [4, 0, 4, 12, 6, 12]) },
       STICKS[count - 1].map(([x, z, h]): ModelBox => ({ box: [x - 1, 0, z - 1, x + 1, h, z + 1], tiles: six('candle'), uv: [0, 0, 0, 2, h, 2] }))));
     planes[i] = STICKS[count - 1].map(([x, z, h]) => ({ tile: lit ? 'candle_wick_lit' : 'candle_wick', x, z, half: 1.4, y0: h, y1: h + (lit ? 5 : 1), u0: 6.5, u1: 9.5, v0: 0, v1: lit ? 5 : 1, ...(lit ? { glow: true as const } : {}) }));
   }

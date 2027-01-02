@@ -21,7 +21,7 @@ import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
 import { registerAncient } from './ancientPlants';
 import { registerCopper } from './copperBlocks';
-import { MODEL_QUADS, SHORT_QUADS as SHORT, registerRedstone } from './redstoneBlocks';
+import { MODEL_QUADS, PART_BOXES, SHORT_QUADS as SHORT, registerRedstone } from './redstoneBlocks';
 import { sharer } from './sharing';
 import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
@@ -30,6 +30,7 @@ import { registerCaves } from './caveBlocks';
 import { registerHeads } from './headBlocks';
 import { NEW_TREES, registerGroves } from './groveBlocks';
 import { registerColours } from './colourBlocks';
+import { registerRest } from './restBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
@@ -52,7 +53,8 @@ export type SurviveRule =
   | 'wire' | 'diode' | 'hook' | 'rail'
   | 'chorus' | 'chorus_flower'
   | 'crystal' | 'spike' | 'growth' | 'cave_vines' | 'azalea' | 'dripleaf' | 'small_dripleaf'
-  | 'propagule' | 'pale_carpet' | 'hanging_moss' | 'litter' | 'kelp' | 'pickle' | 'coral' | 'cactus_flower' | 'shelf_mushroom';
+  | 'propagule' | 'pale_carpet' | 'hanging_moss' | 'litter' | 'kelp' | 'pickle' | 'coral' | 'cactus_flower' | 'shelf_mushroom'
+  | 'cake' | 'cocoa';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -517,22 +519,23 @@ for (const attach of ['north', 'south', 'east', 'west'] as const) {
  * placing it). 9/16 tall; sleeping in one at night skips to morning and sets
  * the sleeper's respawn point.
  */
-export const BEDS: Record<string, number> = {};
+export const BEDS: Record<string, Record<string, number>> = { white: {} };
 for (const facing of ['south', 'north', 'east', 'west'] as const) {
   for (const part of ['foot', 'head'] as const) {
     const other = part === 'foot' ? 'head' : 'foot';
-    BEDS[`${part}_${facing}`] = register({
+    BEDS.white[`${part}_${facing}`] = register({
       name: `blockbound:white_bed_${part}_${facing}`, displayName: 'White Bed', renderType: 'bed', solid: true, opaque: false, ao: false,
       hardness: 0.2, survive: 'bed', facing, bedPart: part, partner: `blockbound:white_bed_${other}_${facing}`,
       item: 'blockbound:white_bed', drops: 'blockbound:white_bed', creative: false, lightOpacity: 0,
-      textures: { top: `bed_${part}_top`, side: `bed_${part}_side`, bottom: 'bed_bottom' },
+      // (Drawn lying to the north, its head end and its foot end are its north and its south.)
+      textures: { all: `bed_${part}_side`, top: `bed_${part}_top`, bottom: 'bed_bottom', south: 'bed_foot_end', north: 'bed_head_end' },
       selectionBox: [0, 0, 0, 1, 9 / 16, 1], collisionBox: [0, 0, 0, 1, 9 / 16, 1],
     }).id;
   }
 }
-/** The bed half `part` facing `facing`. */
-export function bedBlock(part: 'foot' | 'head', facing: 'north' | 'south' | 'east' | 'west'): number {
-  return BEDS[`${part}_${facing}`];
+/** The bed half `part` facing `facing`, in a colour or of straw. */
+export function bedBlock(part: 'foot' | 'head', facing: 'north' | 'south' | 'east' | 'west', colour = 'white'): number {
+  return BEDS[colour][`${part}_${facing}`];
 }
 /** Horizontal step for a facing. */
 export const FACING_STEP: Record<'north' | 'south' | 'east' | 'west', [number, number]> = {
@@ -1428,6 +1431,11 @@ export const GRASS_KINDS = [
 export const GRASSES: readonly number[] = [GRASS_BLOCK, ...GRASS_KINDS.map(([name, title, dye]) => register({
   name: `blockbound:${name}_grass_block`, displayName: `${title} Grass Block`, hardness: 0.6, tool: 'shovel', drops: 'blockbound:dirt', textures: { top: 'grass_top', bottom: 'dirt', side: 'grass_side' }, tint: 'grass', dye,
 }).id)];
+
+// --- Stage 13: what Java has and this had not yet ---
+export const { CAKES, COPPER_TORCH, COPPER_WALL_TORCHES, LANTERN_HANGS, ENDER_CHEST, BEACON, LAVA_CAULDRON, SNOW_CAULDRONS, STRUCTURE_VOID, TEST_INSTANCE_BLOCK } = registerRest({ ...CAVE_REGISTRAR, planes: BLOCK_PLANES, turns: BLOCK_TURN, beds: BEDS, parts: PART_BOXES },
+  { next: COPPER_NEXT, before: COPPER_BEFORE, waxed: WAXED, unwaxed: UNWAXED });
+export { ORIENTATIONS, STRUCTURE_MODES, TEST_MODES, POTTED_LATER, candleName, type Orientation } from './restBlocks';
 
 // What looks alike is kept once.
 {
