@@ -10,7 +10,7 @@ export interface Speaker { type: MobType; flags: number; extra?: MobExtra | null
 export interface Said { name: SoundName; volume: number; pitch: number; spread: number }
 
 /** Mobs whose sounds go by another name than their own. */
-const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish', giant: 'hostile' };
+const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish', giant: 'hostile', mannequin: 'player' };
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
   warden: 4, wither: 4, zombie_horse: 0.8, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'copper_golem', 'allay', 'creeper', 'bee', 'slime', 'magma_cube', 'sulfur_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'mannequin', 'iron_golem', 'copper_golem', 'allay', 'creeper', 'bee', 'slime', 'magma_cube', 'sulfur_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;
@@ -138,6 +138,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'sulk': return plain('entity.panda.cant_breed', 1, own);
     case 'shake': return plain('entity.wolf.shake', 1, own, 0.2);
     case 'blink': return type === 'shulker' ? [] : plain('entity.enderman.teleport'); // (a shulker's comes from the server)
+    case 'totem': return plain('item.totem.use');
     case 'cure': return plain('entity.zombie_villager.cure', 1 + r(), r() * 0.7 + 0.3);
     case 'fed': return plain(mine('eat') ?? 'entity.generic.eat', type === 'llama' || familyOf(type) === 'camel' ? 1 : 0.8, own, 0.2);
     case 'eatItem': if (type === 'blue_whale') return []; return plain(mine('eat') ?? 'entity.generic.eat', 1, own, 0.2);

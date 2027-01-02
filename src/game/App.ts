@@ -138,7 +138,7 @@ export class App {
     if (!g) return;
     g.hand.setSkin(this.wardrobe.wornSkin ?? (g.link && me ? skinOfModel(playerModel('player', me.outfit)) : null));
     g.own.dress(g.link ? me?.outfit : undefined, this.wardrobe.wornSkin);
-    g.others.skins = this.wardrobe.others ? (own) => this.netSkins.get(own) : null;
+    g.mannequins.people.skins = g.others.skins = this.wardrobe.others ? (own) => this.netSkins.get(own) : null;
   }
   /** Counts comings and goings, so that what was on its way for an earlier one is dropped. */
   private trip = 0;

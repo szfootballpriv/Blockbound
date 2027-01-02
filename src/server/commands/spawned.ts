@@ -11,6 +11,7 @@ import { blockWith, defaultBlock } from '../../world/props';
 import { hungAt, isHung, isProp } from '../../mobs/props';
 import type { GameServer } from '../GameServer';
 import { bornAt, type Mob, type SavedMob } from '../mobs/Mob';
+import { FACES, LAYERS, MANNEQUIN_POSES, type Mannequin, type MannequinPose } from '../../mobs/mannequin';
 import { plainText, slotsOf, stackOf, type Nbt } from './stackData';
 export { slotsOf, stackOf, type Nbt };
 import { Being, type SpawnedThing } from './beings';
@@ -76,11 +77,30 @@ const MOB_DATA: Record<string, Put> = {
   fuse: (s, v, k) => { s.cart = { ...s.cart, fuse: num(k, v, -1, 32000) }; },
   Command: (s, v) => { s.cart = { ...s.cart, cell: { ...s.cart?.cell, command: String(v) } }; },
   ...Object.fromEntries(SPAWNER_KEYS.map((k) => [k, (s: SavedMob, v: Value) => { const cage = { ...s.cart?.cage }; putSpawner(cage, k, v); s.cart = { ...s.cart, cage }; }])),
+  profile: (s, v) => { s.man = { ...s.man, ...profileOf(v) }; },
+  pose: (s, v) => { const p = bare(String(v)) as MannequinPose; if (!MANNEQUIN_POSES.includes(p)) throw new CommandError(`Invalid value for pose: ${JSON.stringify(v)}`); s.man = { ...s.man, pose: p }; },
+  immovable: (s, v) => { s.man = { ...s.man, still: flag(v) || undefined }; },
+  description: (s, v) => { s.man = { ...s.man, says: s.man?.says === null ? null : plainText(v) }; },
+  hide_description: (s, v) => { if (flag(v)) s.man = { ...s.man, says: null }; },
+  main_hand: (s, v) => { if (v !== 'left' && v !== 'right') throw new CommandError(`Invalid value for main_hand: ${JSON.stringify(v)}`); s.lefty = v === 'left'; },
+  hidden_layers: (s, v) => {
+    if (!Array.isArray(v)) throw new CommandError('hidden_layers takes a list');
+    s.man = { ...s.man, bare: v.reduce<number>((n, o) => { const i = (LAYERS as readonly string[]).indexOf(bare(String(o))); if (i < 0) throw new CommandError(`Unknown layer '${String(o)}'`); return n | (1 << i); }, 0) };
+  },
   TrackOutput: (s, v) => { const { mute: _, ...cell } = s.cart?.cell ?? {}; s.cart = { ...s.cart, cell: v ? cell : { ...cell, mute: 1 } }; },
 };
+/** Whose clothes: a name, one of Java's nine faces by its texture, or (here) the clothes themselves. */
+function profileOf(v: Value): Partial<Mannequin> {
+  if (typeof v === 'string') return { of: v, outfit: undefined };
+  if (!isMap(v)) throw new CommandError('profile takes a name or a list of fields');
+  const face = typeof v.texture === 'string' ? FACES[v.texture.split('/').pop()!] : undefined;
+  if (v.texture !== undefined && !face) throw new CommandError(`There is no face '${String(v.texture)}'`);
+  return { ...(typeof v.name === 'string' ? { of: v.name } : {}), ...(face ? { outfit: face } : {}) };
+}
 const HOLDS: Partial<Record<MobType, number>> = { chest_minecart: 27, hopper_minecart: 5 };
 /** What only some have. */
 const ONLY: Record<string, (t: MobType) => boolean> = {
+  ...Object.fromEntries(['profile', 'pose', 'immovable', 'description', 'hide_description', 'main_hand', 'hidden_layers'].map((k) => [k, (t: MobType) => t === 'mannequin'])),
   Color: (t) => t === 'sheep', Sheared: (t) => t === 'sheep' || t === 'bogged', Size: (t) => t === 'slime' || t === 'magma_cube' || t === 'phantom', CollarColor: (t) => t === 'wolf' || t === 'cat', Fuel: (t) => t === 'furnace_minecart',
   fuse: (t) => t === 'tnt_minecart', Command: (t) => t === 'command_block_minecart', TrackOutput: (t) => t === 'command_block_minecart', ...Object.fromEntries(SPAWNER_KEYS.map((k) => [k, (t: MobType) => t === 'spawner_minecart'])),
 };
@@ -97,7 +117,7 @@ export function summon(server: GameServer, type: MobType | SpawnedThing, x: numb
   if (!(BODY_TYPES as readonly string[]).includes(type)) return thing(server, type as SpawnedThing, x, y, z, nbt);
   const t = type as MobType, def = MOBS[t];
   // (Java's nought is south; what moves by itself turns as it likes anyway.)
-  if (isProp(t)) yaw = Math.PI;
+  if (isProp(t) || t === 'mannequin') yaw = Math.PI;
   if (def.category === 'monster' && server.difficulty === 'peaceful' && !server.mobs.staysOnPeaceful(t)) throw new CommandError(`Monsters cannot be summoned in Peaceful difficulty`);
   const { Passengers, ...own } = nbt;
   let m: Mob;
@@ -112,6 +132,8 @@ export function summon(server: GameServer, type: MobType | SpawnedThing, x: numb
       if (!put || (isProp(t) && !OF_PROPS.has(k) && !(t === 'armor_stand' && OF_STANDS.has(k))) || (ONLY[k] && !ONLY[k](t))) throw new CommandError(`Nothing is known of '${k}' for ${def.displayName}`);
       put(s, v, k);
     }
+    // (Somebody who is here lends it what they wear; else it is dressed by the sound of the name.)
+    if (s.man?.of && !s.man.outfit) { const o = [...server.players.values()].find((p) => p.name.toLowerCase() === s.man!.of!.toLowerCase())?.outfit; if (o) s.man.outfit = o; }
     const got = server.mobs.load(s);
     if (!got) throw new CommandError('Unable to summon entity');
     if (!isProp(t) && (own.variant ?? own.Variant ?? own.Type) !== undefined && got.variant !== s.variant) { server.mobs.remove(got); throw new CommandError(`${def.displayName} does not come as '${s.variant}'`); }

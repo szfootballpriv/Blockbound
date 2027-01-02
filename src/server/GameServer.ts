@@ -234,6 +234,8 @@ export interface ServerPlayer {
   tracked: Set<number>;
   /** The head of the bed the player is lying in, or null. */
   sleeping: { x: number; y: number; z: number } | null;
+  /** Which way the bed lies that they are in, foot to head. */
+  bedYaw?: number;
   /** Ticks asleep, up to 100 (vanilla sleepCounter): the night passes when everyone reaches 100. */
   sleepTimer: number;
   /** The dimension it is in, or was last. */
@@ -2079,6 +2081,7 @@ export class GameServer {
     if (p.using) this.stopUsing(p, false);
     p.breaking = null;
     p.sleeping = { ...head };
+    p.bedYaw = Math.atan2(fdx, fdz) || 0; // (the way from head to foot is `fdx`, `fdz`)
     p.sleepTimer = 0;
     p.stats.rest = 0;
     p.sneaking = false; p.sprinting = false;

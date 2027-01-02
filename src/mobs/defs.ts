@@ -23,7 +23,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay' | 'sniffer' | 'nautilus' | 'zombie_nautilus' | 'sulfur_cube'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
-  | WildType | CraftType | CartType;
+  | WildType | CraftType | CartType | 'mannequin';
 /** What moves about and can be struck, but was never alive: crystals of the End, and what shulkers shoot. */
 export const THING_TYPES = ['end_crystal', 'shulker_bullet', ...PROP_TYPES] as const;
 export type ThingType = (typeof THING_TYPES)[number];
@@ -44,7 +44,7 @@ export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illu
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
 export const STRAYS: ReadonlySet<MobType> = new Set<MobType>(['camel_husk', 'zombie_horse']);
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
-export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...BOAT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
+export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...BOAT_TYPES, ...CART_TYPES, 'ender_dragon', 'mannequin', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'camel' | 'nautilus' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
@@ -456,6 +456,8 @@ const GRASSY = ['grass_block', 'dirt'].map(bb);
 const LEAVES = ['jungle_leaves', 'acacia_leaves', 'oak_leaves'].map(bb);
 const DEFS_COW: Parameters<typeof def>[0] = { type: 'cow' as MobType, eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature' as MobCategory, maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 };
 export const MOBS: Record<MobType, MobDef> = {
+  // (Its box is that of its pose: see mannequin.ts.)
+  mannequin: def({ type: 'mannequin', displayName: 'Mannequin', category: 'misc', maxHealth: 20, width: 0.6, height: 1.8, eyeHeight: 1.62, speed: 0.1, leashable: false }),
   pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], food: ['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot'], temptSpeed: 1.2 }),
   cow: def(DEFS_COW),
   sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),

@@ -1,25 +1,27 @@
 import { isEnchanted, loadTicks } from '../inventory/enchantments';
 import { CROSSBOW_LOAD_TICKS, getItem, type EffectId } from '../inventory/items';
 import {
-  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
+  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SLEEPING, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../game/protocol';
 import { effectColour, type EffectInstance } from '../mobs/effects';
 import type { Hand, ItemStack } from '../inventory/Inventory';
 import type { GameServer, ServerPlayer } from './GameServer';
 
-const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD | PLAYER_GLIDING | PLAYER_PRONE;
+const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD | PLAYER_GLIDING | PLAYER_PRONE | PLAYER_SLEEPING;
 
 /** How far off other players are told of, in blocks: as far as anyone sees online (vanilla: 32 chunks, or the view distance). */
 const PLAYER_RANGE = 176;
 
 function flagsOf(p: ServerPlayer): number {
   return FLAGS & ((p.sneaking ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (p.stats.fire > 0 ? PLAYER_ON_FIRE : 0)
-    | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0));
+    | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0) | (p.gliding ? PLAYER_GLIDING : 0) | (p.prone ? PLAYER_PRONE : 0) | (p.sleeping ? PLAYER_SLEEPING : 0));
 }
 
 function lookOf(p: ServerPlayer): PlayerLook {
-  return lookFrom(p.inventory.selectedStack(), p.inventory.offhand, p.inventory.armor, p.stats.effects, p.bobber && !p.bobber.removed ? p.bobber.hand : null, p.lefty, p.bare);
+  const look = lookFrom(p.inventory.selectedStack(), p.inventory.offhand, p.inventory.armor, p.stats.effects, p.bobber && !p.bobber.removed ? p.bobber.hand : null, p.lefty, p.bare);
+  if (p.sleeping) look.bed = p.bedYaw ?? 0;
+  return look;
 }
 /** What can be seen of somebody with these things in hand and on, and these effects. */
 export function lookFrom(hand: ItemStack | null, offhand: ItemStack | null, armor: readonly (ItemStack | null)[], effects: ReadonlyMap<EffectId, EffectInstance>, cast: Hand | null, lefty = false, bare = 0): PlayerLook {

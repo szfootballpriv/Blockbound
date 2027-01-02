@@ -1,4 +1,5 @@
 import { propBox, type Prop, type PropBox, type PropType } from '../../mobs/props';
+import { mannequinBox, type Mannequin } from '../../mobs/mannequin';
 import type { Dragon } from './dragon';
 import { SHUT_ARMOR, type Bullet, type Shell } from './shell';
 import { steerHappyGhast } from './ghastRide';
@@ -201,6 +202,7 @@ export interface SavedMob {
   uid?: string;
   /** What hangs, stands or shows something. */
   prop?: Prop;
+  man?: Mannequin;
   weightless?: boolean;
 }
 
@@ -412,6 +414,10 @@ export class Mob implements MovingBody {
   /** Ticks until a cart may pick it up again (vanilla boardingCooldown). */
   boardWait = 0;
   /** A boat or a cart: moved, struck and kept, but nothing lives in it. */
+  /** What absorption still takes of blows. */
+  soak = 0;
+  /** The body of a player that nobody is in (see mobs/mannequin.ts). */
+  man: Mannequin | null = null;
   /** What makes a picture, a frame, an armor stand or a cushion of it (see mobs/props.ts). */
   prop: Prop | null = null;
   private box: PropBox | null = null;
@@ -731,9 +737,9 @@ export class Mob implements MovingBody {
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get usesLadders(): boolean { return this.type === 'villager'; }
   get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator' || this.type === 'copper_golem'; }
-  get width(): number { return this.prop ? Math.max(this.own.hx, this.own.hz) * 2 : (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
-  get height(): number { return this.prop ? this.own.height : (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
-  get eyeY(): number { return this.prop ? this.y + this.own.height * (this.type === 'armor_stand' ? 0.9 : 0.5) : this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
+  get width(): number { return this.prop ? Math.max(this.own.hx, this.own.hz) * 2 : this.man ? mannequinBox(this.man)[0] : (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
+  get height(): number { return this.prop ? this.own.height : this.man ? mannequinBox(this.man)[1] : (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
+  get eyeY(): number { return this.prop ? this.y + this.own.height * (this.type === 'armor_stand' ? 0.9 : 0.5) : this.man ? this.y + mannequinBox(this.man)[2] : this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -839,12 +845,14 @@ export class Mob implements MovingBody {
     const cur = this.effects.get(id), more = { duration, amplifier };
     if (cur && !mergeEffect(cur, more)) return false;
     if (!cur) this.effects.set(id, more);
+    if (id === 'absorption') this.soak = Math.max(this.soak, 4 * (amplifier + 1));
     this.extraVersion++;
     return true;
   }
 
   removeEffect(id: EffectId): void {
     if (this.effects.delete(id)) this.extraVersion++;
+    if (id === 'absorption') this.soak = 0;
   }
 
   /** The mob at the bottom of a stack of riders. */
@@ -991,6 +999,7 @@ export class Mob implements MovingBody {
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; if (this.steed.body.dye !== undefined) (e.dyes ??= {}).body = this.steed.body.dye; }
     if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = Math.ceil(this.maxHealth); any = true; }
     if (this.prop) { e.prop = shownProp(this.prop); any = true; }
+    if (this.man) { e.man = { ...this.man }; any = true; }
     return any ? e : undefined;
   }
 
@@ -1010,6 +1019,7 @@ export class Mob implements MovingBody {
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
     };
     if (this.lefty) s.lefty = true;
+    if (this.man) s.man = { ...this.man };
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if ((this.type === 'bogged' || this.type === 'snow_golem') && this.sheared) s.sheared = true;
     if (this.creeper) { if (this.creeper.charged) s.charged = true; if (this.creeper.swell) s.swell = this.creeper.swell; if (this.creeper.lit) s.lit = true; }

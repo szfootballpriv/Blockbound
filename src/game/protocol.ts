@@ -4,6 +4,7 @@ import type { SoundCategory } from '../audio/SoundEngine';
 import type { BlockData } from '../world/blockData';
 import type { CommandMode } from '../world/redstoneBlocks';
 import type { Outfit } from '../net/wire';
+import type { Mannequin } from '../mobs/mannequin';
 import type { Rich } from '../commands/rich';
 import type { Waypoint } from './waypoints';
 import type { MapView } from './maps';
@@ -269,6 +270,8 @@ export interface MobState {
 
 /** What a mob wears and holds, what it rides and its effect swirls. */
 export interface MobExtra {
+  /** Mannequins: whose clothes they wear, how they stand and what is written under their name. */
+  man?: Mannequin;
   /** Item ids by equipment slot (mainhand, head, chest, legs, feet). */
   equip?: Partial<Record<EquipSlot, string>>;
   /** Which of it shimmers with enchantments, by the bits of PlayerLook.glint. */
@@ -368,13 +371,15 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** A frog croaks for 3 seconds. */
   | 'croak'
   /** Villagers: pleased (green sparks), put out (storm clouds), at their work, will not trade; a cure begins. */
-  | 'happy' | 'angry' | 'work' | 'no' | 'cure';
+  | 'happy' | 'angry' | 'work' | 'no' | 'cure'
+  /** A totem of undying went off in its hand. */
+  | 'totem';
 
 /** PLAYER_* flags of another player's pose, as others see it. */
-export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256;
+export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64, PLAYER_GLIDING = 128, PLAYER_PRONE = 256, PLAYER_SLEEPING = 512;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; /** Their main hand is the left one. */ lefty?: true; /** Parts of the outer layer of their skin that they do not show, a bit each. */ bare?: number; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; /** Lying in a bed: the way from its foot to its head, as a yaw. */ bed?: number; /** Their main hand is the left one. */ lefty?: true; /** Parts of the outer layer of their skin that they do not show, a bit each. */ bare?: number; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** What their leather is dyed, -1 where it is not. */ dyes?: number[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** What is in it is a firework rocket. */ rocket?: true; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {

@@ -62,6 +62,7 @@ import { HAND_FOV, HeldItem, drawnLook, loadOf, viewBob } from '../engine/HeldIt
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/WorldStorage';
+import { Mannequins } from '../engine/player/Mannequins';
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import { GateShafts, endFlash } from '../engine/EndLight';
 import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
@@ -175,6 +176,7 @@ export class Game {
   readonly arrows: ArrowRenderer;
   /** The other players in the world. */
   readonly others: PlayerRenderer;
+  readonly mannequins: Mannequins;
   /** Items cooling down: until which tick, of how many. */
   private cooldowns = new Map<string, { until: number; total: number }>();
   readonly particles: Particles;
@@ -384,6 +386,10 @@ export class Game {
     this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.others.group);
     this.others.seats = (id) => this.mobs.seatedOn(id);
+    this.mannequins = new Mannequins(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    this.mannequins.people.seats = (id) => this.mobs.seatedIn(Number(id.slice(4)));
+    this.mannequins.people.onPoof = null; // (the mob they are sees to that)
+    this.mobs.dummies = this.mannequins;
     this.own = new OwnBody(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     this.own.people.seats = (id) => this.mobs.seatedOn(id);
     this.own.people.inWater = (x, y, z) => this.others.inWater(x, y, z);
@@ -1278,7 +1284,7 @@ export class Game {
   private totems: { id: number | null; left: number }[] = [];
   private sprayTotems(): void {
     this.totems = this.totems.filter((t) => {
-      const at = t.id === null ? { ...this.physics, height: 1.8 } : this.others.positionOf(t.id);
+      const at = t.id === null ? { ...this.physics, height: 1.8 } : this.others.positionOf(t.id) ?? this.mobs.bulk(t.id);
       if (!at || --t.left < 0) return false;
       for (let i = 0; i < 16; i++) {
         const x = Math.random() * 2 - 1, y = Math.random() * 2 - 1, z = Math.random() * 2 - 1;
@@ -1353,6 +1359,7 @@ export class Game {
     const type = at.type;
     this.ear.mob(at, ev);
     switch (ev) {
+      case 'totem': this.totems.push({ id, left: 30 }); break;
       case 'eatItem': {
         // vanilla Fox entity event 45: crumbs of what it is eating, at its mouth.
         const at2 = this.mobs.mouthOf(id);

@@ -2,7 +2,7 @@ import type { ArrowTarget } from '../../server/arrows';
 import { markGlow } from '../glow';
 import * as THREE from 'three';
 import {
-  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
+  PLAYER_DEAD, PLAYER_GLIDING, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_PRONE, PLAYER_SLEEPING, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../../game/protocol';
 import { ARMOR_SLOTS, getItem } from '../../inventory/items';
@@ -70,6 +70,8 @@ interface Replica {
   /** How far stretched out to swim or crawl. */
   swim: number; wasSwim: number;
   labels: NameLabels;
+  /** What is written under its name. */
+  words: NameLabels | null;
   /** The skin it wears, if one of its own. */
   own?: string;
   /** The one it has, seen or not, and what it is drawn in without. */
@@ -82,7 +84,7 @@ interface Replica {
 /** On an animal, or in a boat that faces `yaw`, perhaps with the hands at its wheel. */
 export interface Seated { boat: boolean; yaw: number; helm: boolean }
 
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 const HANDS: Record<string, THREE.Matrix4> = {};
 const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
 
@@ -169,6 +171,8 @@ export class PlayerRenderer {
 
   /** The colour somebody's name is written in: that of their side. */
   nameColour: ((playerId: string) => string) | null = null;
+  /** A line under the name of somebody this far away. */
+  below: ((playerId: string, far: number) => string | null) | null = null;
   /** How much higher a name hangs, where many stand side by side. */
   nameLift: ((playerId: string) => number) | null = null;
 
@@ -181,7 +185,7 @@ export class PlayerRenderer {
       id: s.id, playerId: s.playerId, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
       light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, wet: false, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
-      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, wings: null, aloft: 0, lean: 0, wasLean: 0, swim: 0, wasSwim: 0, labels, skin: s.outfit?.own, plain: this.asset(look, make),
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, wings: null, aloft: 0, lean: 0, wasLean: 0, swim: 0, wasSwim: 0, labels, words: null, skin: s.outfit?.own, plain: this.asset(look, make),
     };
     this.players.set(s.id, r);
     this.group.add(mesh, labels.group);
@@ -222,6 +226,7 @@ export class PlayerRenderer {
     const r = this.players.get(id);
     if (!r) return;
     this.group.remove(r.mesh, r.labels.group);
+    if (r.words) this.group.remove(r.words.group);
     r.material.dispose();
     for (const a of r.armor) if (a) (a.material as THREE.Material).dispose();
     r.wings?.mesh.material.dispose();
@@ -312,7 +317,7 @@ export class PlayerRenderer {
     return { mob: false, x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r), onGround: (r.flags & PLAYER_ON_GROUND) !== 0, steady };
   }
 
-  private heightOf(r: Replica): number { return poseHeight((r.flags & PLAYER_SNEAKING) !== 0, (r.flags & PLAYER_PRONE) !== 0); }
+  private heightOf(r: Replica): number { return r.flags & PLAYER_SLEEPING ? 0.2 :  poseHeight((r.flags & PLAYER_SNEAKING) !== 0, (r.flags & PLAYER_PRONE) !== 0); }
 
   /** The first living player along a ray within `reach`. */
   pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null {
@@ -472,14 +477,15 @@ export class PlayerRenderer {
       const dead = (r.flags & PLAYER_DEAD) !== 0, gone = (dead && r.deathTime >= DEATH_TICKS) || r.id === this.unseen;
       r.mesh.visible = !gone;
       r.labels.begin();
+      r.words?.begin();
       if (!gone) {
         const x = ease(r.px, r.x), y = ease(r.py, r.y), z = ease(r.pz, r.z), body = turn(r.pbody, r.body), sneaking = (r.flags & PLAYER_SNEAKING) !== 0;
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
-        const prone = !dead && (r.flags & PLAYER_PRONE) !== 0, swim = dead || r.aloft ? 0 : ease(r.wasSwim, r.swim);
+        const asleep = !dead && (r.flags & PLAYER_SLEEPING) !== 0, prone = !dead && (r.flags & PLAYER_PRONE) !== 0, swim = dead || r.aloft ? 0 : ease(r.wasSwim, r.swim);
         // (vanilla AvatarRenderer.setupRotations: in the water the body lies along the look.)
         const tilt = r.aloft ? Math.min(1, ((r.aloft + a) / 10) ** 2) * (Math.PI / 2 - ease(r.ppitch, r.pitch)) : swim * (Math.PI / 2 - (r.wet ? ease(r.ppitch, r.pitch) : 0));
         posePlayer(r.pose, {
-          pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead || r.seated || r.aloft ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), seated: !dead && !!r.seated, helm: !!r.seated?.helm, headYaw: r.seated?.boat ? Math.max(-1.5, Math.min(1.5, wrap(turn(r.pyaw, r.yaw) - body))) : wrap(turn(r.pyaw, r.yaw) - body), pitch: prone ? Math.PI / 4 : ease(r.ppitch, r.pitch),
+          pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead || asleep || r.seated || r.aloft ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), seated: !dead && !!r.seated, helm: !!r.seated?.helm, headYaw: asleep ? 0 : r.seated?.boat ? Math.max(-1.5, Math.min(1.5, wrap(turn(r.pyaw, r.yaw) - body))) : wrap(turn(r.pyaw, r.yaw) - body), pitch: asleep ? 0 : prone ? Math.PI / 4 : ease(r.ppitch, r.pitch),
           time: r.age + a, swim, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff !== !!r.look.lefty, crouching: sneaking, right: this.armPose(r, r.look.lefty ? 'off' : 'main'), left: this.armPose(r, r.look.lefty ? 'main' : 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).
@@ -492,6 +498,7 @@ export class PlayerRenderer {
           poseMatrices(pose, mesh.material.uniforms.uBones.value as Float32Array);
         }
         const m = r.mesh.matrix.makeRotationY(body).setPosition(x, y - (sneaking ? 0.125 : 0), z).multiply(_m.makeScale(SCALE, SCALE, SCALE));
+        if (asleep) this.layDown(m, r.look.bed ?? null, body, x, y, z);
         if (tilt) { m.multiply(_m.makeRotationX(-tilt)); if (r.aloft) m.multiply(_m.makeRotationY(-ease(r.wasLean, r.lean))); else if (prone) m.multiply(_m.makeTranslation(0, -1 / SCALE, 0.3 / SCALE)); }
         if (dead) m.multiply(_m.makeRotationZ(Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6))) * Math.PI / 2));
         r.mesh.matrixWorldNeedsUpdate = true;
@@ -500,10 +507,24 @@ export class PlayerRenderer {
         if (r.wings) r.wings.mesh.material.uniforms.uHurt.value = r.material.uniforms.uHurt.value;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: prone ? 0.6 : 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible && r.name) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5 + (this.nameLift?.(r.playerId) ?? 0), z, this.nameColour?.(r.playerId), sneaking);
+        const far = Math.hypot(x - camX, y - camY, z - camZ), top = y + this.heightOf(r) + 0.5 + (this.nameLift?.(r.playerId) ?? 0), seen = !dead && !r.look.invisible, words = seen ? this.below?.(r.playerId, far) : null;
+        if (words) {
+          if (!r.words) this.group.add((r.words = new NameLabels()).group);
+          r.words.show(words, x, top, z, undefined, sneaking);
+        }
+        if (seen && far < range && r.name) r.labels.show(r.name, x, top + (words ? 0.27 : 0), z, this.nameColour?.(r.playerId), sneaking);
       }
       r.labels.end();
+      r.words?.end();
     }
+  }
+
+  /** On the back, head on the pillow (vanilla LivingEntityRenderer.setupRotations): the middle of the head's half of the bed is where they are. */
+  private layDown(m: THREE.Matrix4, bed: number | null, yaw: number, x: number, y: number, z: number): void {
+    const to = bed ?? yaw, dx = -Math.sin(to), dz = -Math.cos(to), back = bed === null ? 0 : 1.52;
+    // Up the body lies towards the pillow, and the face looks up.
+    _x.set(dz, 0, -dx); _y.set(dx, 0, dz); _z.set(0, -1, 0);
+    m.makeBasis(_x, _y, _z).setPosition(x - dx * back, y + (bed === null ? 0.125 : 0), z - dz * back).multiply(_m.makeScale(SCALE, SCALE, SCALE));
   }
 
   private placeHeld(r: Replica, hand: Hand): void {

@@ -76,6 +76,7 @@ import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { wornModel } from '../player/playerModel';
 import { blockModel, createItemMaterial, itemModel, lightPerObject } from '../itemModels';
+import { mannequinBox } from '../../mobs/mannequin';
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_TYPES, WILD_VARIANTS, sizeFactor, stretches, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { PROP_TYPES, isHung, propBox, type PropType } from '../../mobs/props';
 import { armorStandModel, poseStand } from './armorStand';
@@ -90,7 +91,7 @@ const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
-  ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
+  mannequin: 0.5, ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
   ...(Object.fromEntries(PROP_TYPES.map((t) => [t, 0])) as Record<PropType, number>),
   ...(Object.fromEntries(BOAT_TYPES.map((t) => [t, 0.8])) as Record<BoatType, number>),
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7, spawner_minecart: 0.7,
@@ -409,7 +410,23 @@ interface TypeAssets {
   material: THREE.ShaderMaterial;
 }
 
+/** What draws the bodies of players that nobody is in (see player/Mannequins.ts). */
+export interface DummyBody { readonly id: number; readonly x: number; readonly y: number; readonly z: number; readonly head: number; readonly pitch: number; readonly flags: number; readonly extra: MobExtra | null; readonly dying: boolean }
+export interface Dummies {
+  readonly group: THREE.Object3D;
+  put(r: DummyBody): void;
+  remove(id: number): void;
+  event(id: number, ev: MobEvent): void;
+  tick(): void;
+  update(a: number, camX: number, camY: number, camZ: number, unseen: number | null): void;
+}
+/** The size of its kind, or of the pose a mannequin has. */
+const bulkOf = (r: { type: MobType; extra: MobExtra | null }): { width: number; height: number } => { if (r.type !== 'mannequin') return MOBS[r.type]; const [width, height] = mannequinBox(r.extra?.man); return { width, height }; };
+
+/** (Mannequins have their bodies drawn elsewhere.) */
+const NOBODY: ModelDef = { parts: [{ name: 'body', pivot: [0, 0, 0], cubes: [{ from: [0, 0, 0], size: [1, 1, 1] }] }], paint: () => [0, 0, 0] };
 const MODELS: Record<MobType, ModelDef> = {
+  mannequin: NOBODY,
   ender_dragon: ENDER_DRAGON, end_crystal: END_CRYSTAL, shulker: SHULKER, shulker_bullet: SHULKER_BULLET,
   // (All but the armor stand are drawn by PropRenderer.)
   ...(Object.fromEntries(PROP_TYPES.map((t) => [t, armorStandModel(false, true)])) as Record<PropType, ModelDef>),
@@ -667,6 +684,10 @@ export class MobRenderer {
     this.props = new PropRenderer(uniforms, light);
     this.group.add(this.props.group);
   }
+  /** Who draws the mannequins. */
+  private dolls: Dummies | null = null;
+  get dummies(): Dummies | null { return this.dolls; }
+  set dummies(d: Dummies | null) { if (this.dolls) this.group.remove(this.dolls.group); this.dolls = d; if (d) this.group.add(d.group); }
   /** What hangs, lies and is shown. */
   readonly props: PropRenderer;
 
@@ -710,6 +731,7 @@ export class MobRenderer {
     this.mobs.set(s.id, r);
     this.applyLook(r);
     this.group.add(r.mesh);
+    if (r.type === 'mannequin') this.dolls?.put(r);
   }
   private make(s: MobState): Replica | null {
     const skin = skinOf(s.mob, s.flags, s.extra ?? null);
@@ -817,12 +839,13 @@ export class MobRenderer {
       if (!r) { this.props.move(data[i], data[i + 1], data[i + 2], data[i + 3], data[i + 4], data[i + 6]); continue; }
       r.x = data[i + 1]; r.y = data[i + 2]; r.z = data[i + 3];
       r.yaw = data[i + 4]; r.head = data[i + 5]; r.pitch = data[i + 6];
+      if (r.type === 'mannequin') this.dolls?.put(r);
     }
   }
 
   setFlags(id: number, flags: number): void {
     const r = this.mobs.get(id);
-    if (r) { const was = r.flags; r.flags = flags; this.applyLook(r); if (was !== flags) this.onTurn?.(r, was, r.extra?.puff ?? 0); }
+    if (r) { const was = r.flags; r.flags = flags; this.applyLook(r); if (r.type === 'mannequin') this.dolls?.put(r); if (was !== flags) this.onTurn?.(r, was, r.extra?.puff ?? 0); }
   }
 
   /** Coat, mood and collar colour, after its flags or extras changed. */
@@ -878,6 +901,11 @@ export class MobRenderer {
     for (const r of this.props.values()) if (r.extra?.riders?.includes(player)) return { boat: false, yaw: r.yaw, helm: false };
     return null;
   }
+  /** What another mob sits in. */
+  seatedIn(id: number): { boat: boolean; yaw: number; helm: boolean } | null {
+    const v = this.mobs.get(id)?.extra?.vehicle, on = v === undefined ? undefined : this.mobs.get(v);
+    return on ? { boat: craftOf(on.type) !== null, yaw: on.yaw, helm: false } : null;
+  }
 
   /** Whose eyes the player looks out of: that one is not drawn. */
   unseen: number | null = null;
@@ -898,7 +926,7 @@ export class MobRenderer {
   setExtra(id: number, extra: MobExtra | null): void {
     if (this.props.setExtra(id, extra)) return;
     const r = this.mobs.get(id);
-    if (r) { const puff = r.extra?.puff ?? 0; r.extra = extra; r.equipDirty = true; this.applyLook(r); if ((extra?.puff ?? 0) !== puff) this.onTurn?.(r, r.flags, puff); }
+    if (r) { const puff = r.extra?.puff ?? 0; r.extra = extra; r.equipDirty = true; if (r.type === 'mannequin') this.dolls?.put(r); this.applyLook(r); if ((extra?.puff ?? 0) !== puff) this.onTurn?.(r, r.flags, puff); }
   }
 
   /**
@@ -1103,7 +1131,7 @@ export class MobRenderer {
     const r = this.mobs.get(id);
     if (!r || r.dying || r.hurtTime > 0 || r.dragon || MOBS[r.type].thing || r.sway || r.cart || r.extra?.vehicle !== undefined) return null;
     const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
-    return { mob: true, x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, steady: d.steady };
+    return { mob: true, x: r.x, y: r.y, z: r.z, halfWidth: bulkOf(r).width * k / 2, height: bulkOf(r).height * k, steady: d.steady };
   }
 
   /** Everyone a shot or a throw can strike. */
@@ -1113,7 +1141,7 @@ export class MobRenderer {
       if (r.dragon) { for (const p of this.partsOf(r)) yield { kind: 'mob', id: r.id, x: p.x, y: p.y, z: p.z, halfWidth: p.width / 2, height: p.height }; continue; }
       const prop = r.extra?.prop;
       if (prop?.unseen || prop?.stand?.spot) continue;
-      const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : prop?.stand?.small ? 0.5 : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff), width = d.width * k, height = d.height * k;
+      const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : prop?.stand?.small ? 0.5 : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff), width = bulkOf(r).width * k, height = bulkOf(r).height * k;
       yield { kind: 'mob', id: r.id, x: r.x, y: r.y, z: r.z, halfWidth: width / 2, height };
       // (The head of a long one sticks out of its box: see GameServer.arrowTargets.)
       if (d.nose) for (const s of stretches(d, k)) yield { kind: 'mob', id: r.id, x: r.x - Math.sin(r.yaw) * s.ahead, y: r.y, z: r.z - Math.cos(r.yaw) * s.ahead, halfWidth: s.half, height };
@@ -1136,13 +1164,14 @@ export class MobRenderer {
         continue;
       }
       const k = (baby ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
-      yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, back: (!baby && r.type === 'happy_ghast') || r.type === 'shulker' };
+      yield { x: r.x, y: r.y, z: r.z, halfWidth: bulkOf(r).width * k / 2, height: bulkOf(r).height * k, back: (!baby && r.type === 'happy_ghast') || r.type === 'shulker' };
     }
   }
 
   event(id: number, ev: MobEvent): void {
     const r = this.mobs.get(id);
     if (!r) return;
+    if (r.type === 'mannequin') this.dolls?.event(id, ev);
     if (r.motion) {
       if (ev === 'attack') { r.motion.strike = STRIKE_TICKS; r.motion.paw ^= 1; return; }
       if (ev === 'special') { beginSpecial(r.motion, r.type as WildType); return; }
@@ -1200,6 +1229,11 @@ export class MobRenderer {
     return [...out.values()].map((o) => o[1]);
   }
 
+  /** Where one stands, and how tall it is. */
+  bulk(id: number): { x: number; y: number; z: number; height: number } | null {
+    const r = this.mobs.get(id);
+    return r ? { x: r.x, y: r.y, z: r.z, height: bulkOf(r).height * ((r.flags & MOB_BABY) !== 0 ? MOBS[r.type].babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff) } : null;
+  }
   /** Where a mob is now (for sounds and particles), or null. */
   positionOf(id: number): { id: number; x: number; y: number; z: number; type: MobType; baby: boolean; yaw: number; flags: number; extra: MobExtra | null; wet: boolean } | null {
     const r = this.mobs.get(id), o = r ? null : this.props.get(id);
@@ -1221,6 +1255,7 @@ export class MobRenderer {
 
   private drop(r: Replica): void {
     this.onGone?.(r.id);
+    if (r.type === 'mannequin') this.dolls?.remove(r.id);
     this.group.remove(r.mesh);
     r.material.dispose();
     for (const m of r.armor) if (m) (m.material as THREE.Material).dispose();
@@ -1238,12 +1273,12 @@ export class MobRenderer {
       const d = MOBS[r.type], stand = r.extra?.prop?.stand;
       if (stand?.spot) continue;
       const k = (r.flags & MOB_BABY ? d.babyScale : 1) * (stand?.small ? 0.5 : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
-      const h = d.width / 2 * k;
+      const h = bulkOf(r).width / 2 * k;
       // A boat is as long as it is: the ray against its hull, turned with it.
       const part = r.dragon ? dragonHit(this.partsOf(r), (x0, y0, z0, x1, y1, z1) => rayBox(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1)) : null;
       const c = d.craft, sy = Math.sin(r.yaw), cy = Math.cos(r.yaw), rx = ox - r.x, rz = oz - r.z;
       const t = r.dragon ? part?.t ?? null : c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
-        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (familyOf(r.type) === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
+        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (bulkOf(r).height - (familyOf(r.type) === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
           // The neck and head of a long animal, out ahead of its box.
           ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, d.tail * k) : null);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
@@ -1261,6 +1296,7 @@ export class MobRenderer {
   tick(who: { x: number; y: number; z: number } = this.eye): void {
     this.tickCages(who);
     this.props.tick();
+    this.dolls?.tick();
     for (const r of this.mobs.values()) {
       const dx = r.x - r.px, dy = r.y - r.py, dz = r.z - r.pz;
       const turned = r.sway ? lerpAngle(0, r.yaw - r.pyaw, 1) : 0;
@@ -1527,6 +1563,7 @@ export class MobRenderer {
     let shadows = 0;
     let fireQuads = 0;
     this.props.update(a, camX, camY, camZ);
+    this.dolls?.update(a, camX, camY, camZ, this.unseen);
     for (const s of this.props.shades()) this.guests.push({ id: 0, ...s, width: 0, height: 0, burning: false });
     const bodies = this.mobs.size + this.guests.length;
     if (bodies > this.shadowCap) this.growShadows(bodies);
@@ -1606,7 +1643,7 @@ export class MobRenderer {
       // Under an invisibility effect only what it wears and holds shows.
       const hidden = ((r.flags & MOB_INVISIBLE) !== 0 || !!r.extra?.prop?.unseen) && !r.dying;
       r.material.visible = !hidden;
-      if (!r.dragon) r.mesh.visible = r.id !== this.unseen;
+      if (!r.dragon) r.mesh.visible = r.id !== this.unseen && r.type !== 'mannequin';
       if (r.type === 'illusioner') this.mirror(r, hidden, a);
       // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
@@ -1737,7 +1774,7 @@ export class MobRenderer {
         this.plates.show(r.id, r.dying ? 0 : x.health, x.maxHealth ?? d.maxHealth, ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + d.height * k * (r.flags & MOB_LYING ? 0.75 : 1) + 0.35 + d.nose * 0.06 * k + (x.name && r.id === this.lookedAt ? 0.35 : 0), ease(r.pz, r.z) - Math.cos(yaw) * f, d.height * k, (r.flags & MOB_BABY) !== 0);
       }
       if (r.dying) continue;
-      if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? MOBS[r.type].babyScale : 1) + 0.5, ease(r.pz, r.z));
+      if (x.name && r.id === this.lookedAt && r.type !== 'mannequin') this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? MOBS[r.type].babyScale : 1) + 0.5, ease(r.pz, r.z));
       if (!x.leash) continue;
       const [nx, ny, nz] = neck(r);
       let end: [number, number, number] | null = null;
@@ -1979,7 +2016,7 @@ export class MobRenderer {
     const p = r.pose;
     p.reset();
     if (r.sway) { poseCraft(p, r.type as CraftType, r.sway, { a, age: r.age, id: r.id, hurt: Math.max(0, r.hurtTime - a), wet: r.wet, under: r.under }); return; }
-    if (r.cart) return;
+    if (r.cart || r.type === 'mannequin') return;
     if (r.type === 'armor_stand') { poseStand(p, r.extra?.prop?.stand, r.yaw); return; }
     if (r.dragon) { poseDragon(p, r.dragon, a, r.dying ? 'dying' : r.extra?.variant ?? '', Math.hypot(r.x, r.y - 64, r.z)); return; }
     if (r.type === 'end_crystal') { poseCrystal(p, r.age + a + r.id * 7, r.extra?.variant === 'based'); return; }

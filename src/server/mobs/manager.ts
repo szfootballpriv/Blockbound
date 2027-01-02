@@ -1,4 +1,5 @@
 import { hungAt, isProp, newProp, type Prop, type PropType } from '../../mobs/props';
+import { loadMannequin } from '../../mobs/mannequin';
 import { loadProp, strikeProp, tickProp } from './props';
 import { CAVE_TICKS } from '../caveLife';
 import { cauldronHolds, dousedIn } from '../restLife';
@@ -338,6 +339,7 @@ const RESTS: readonly (readonly [readonly [number, number], readonly [number, nu
   [[196, 3], [0, 8], [0, 24]],
 ];
 /** What a creeper leaves when a skeleton shoots it (vanilla #creeper_drop_music_discs; the ones this game has). */
+const TOTEM = 'blockbound:totem_of_undying';
 const HEAD_OF: Partial<Record<MobType, string>> = { creeper: 'creeper_head', zombie: 'zombie_head', skeleton: 'skeleton_skull', wither_skeleton: 'wither_skeleton_skull', piglin: 'piglin_head' };
 const CREEPER_DISCS = ['13', 'cat', 'blocks', 'chirp', 'far', 'mall', 'mellohi', 'stal', 'strad', 'ward', '11', 'wait'].filter((d) => !!getItem(`blockbound:music_disc_${d}`));
 const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
@@ -588,6 +590,7 @@ export class MobManager implements MobEnv {
   /** What some kinds have more than others, when they come and when they come back. */
   private endow(m: Mob): void {
     if (isProp(m.type)) m.prop = newProp(m.type);
+    if (m.type === 'mannequin') { m.man = {}; m.persistent = true; }
     if (m.type === 'shulker') m.shell = newShell();
     if (m.type === 'creeper') m.creeper = newCreeper();
     if (m.type === 'ravager') m.ravager = newRavager();
@@ -1528,7 +1531,7 @@ export class MobManager implements MobEnv {
   private add(m: Mob): void {
     this.mobs.set(m.id, m);
     if (this.squares) this.intoSquare(m);
-    if (m.lifeless || m.dragon || m.shell) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
+    if (m.lifeless || m.dragon || m.shell || m.man) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
     const goals = new GoalSelector(), targets = new GoalSelector();
     registerGoals(m, this, goals, targets);
     addTurtleGoals(m, this, goals, targets);
@@ -1627,7 +1630,7 @@ export class MobManager implements MobEnv {
   private push(list: Mob[], players: MobPlayer[]): void {
     const grid = new Map<number, Mob[]>();
     const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
-    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && !m.cart && !m.def.thing && !m.shell && m.type !== 'bat'; // vanilla Bat.isPushable
+    const pushable = (m: Mob) => m.alive && !m.man?.still && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && !m.cart && !m.def.thing && !m.shell && m.type !== 'bat'; // vanilla Bat.isPushable
     for (const m of list) {
       if (!pushable(m)) continue;
       const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
@@ -1842,7 +1845,7 @@ export class MobManager implements MobEnv {
     if (m.shell) { tickShulker(m, this); return; }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.ridden || (m.riders.length > 0 && (familyOf(m.type) === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
-    else if (m.noAi || (m.steed && mountBusy(m)) || reels(m) || (m.wither && m.wither.charge > 0) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
+    else if (m.noAi || m.man || (m.steed && mountBusy(m)) || reels(m) || (m.wither && m.wither.charge > 0) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
       // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
@@ -1875,6 +1878,8 @@ export class MobManager implements MobEnv {
       m.turnBody(0, 0);
       return;
     }
+    // vanilla Mannequin.isEffectiveAi: one that is not to be moved does not even fall.
+    if (m.man?.still) { m.vx = m.vy = m.vz = 0; m.fallDistance = 0; return; }
     const ox = m.x, oz = m.z;
     let fell = 0;
     eachStep(m, () => { fell = Math.max(fell, m.moveOn(this.world)); });
@@ -1895,7 +1900,7 @@ export class MobManager implements MobEnv {
       if (CAVE_TICKS[under]) this.host.treads(ex, ey, ez, m.y);
       if (EGG_STATE[under] && this.griefing) this.host.trampleEgg(ex, ey, ez, fell > 0 && familyOf(m.type) !== 'zombie' ? 3 : 100);
     }
-    m.turnBody(m.x - ox, m.z - oz);
+    if (!m.man) m.turnBody(m.x - ox, m.z - oz);
     if (m.slime && !m.noAi && m.type !== 'sulfur_cube') touchPlayers(m, this);
     if (m.canPickUpLoot && m.alive && this.rules.get('mob_griefing')) this.pickUpLoot(m);
     if (m.eatTime > 0) m.eatTime--;
@@ -2297,6 +2302,7 @@ export class MobManager implements MobEnv {
     dealt *= 1 - protection(ARMOR_EQUIP_SLOTS.map((s) => m.equipment[s]), src.cause);
     let absorbed = 0;
     if (m.wolfArmor && !BYPASSES_WOLF_ARMOR.has(src.cause)) { absorbed = dealt; dealt = 0; this.wearWolfArmor(m, absorbed); }
+    if (m.soak > 0) { const s = Math.min(m.soak, dealt); m.soak -= s; absorbed += s; dealt -= s; }
     const before = m.health;
     // vanilla Axolotl.hurt: one time in three a blow in the water makes it play dead, the likelier the harder it was hit.
     if (m.type === 'axolotl' && !m.noAi && m.inWater && !m.playDead && (src.player || src.mob) && dealt < m.health
@@ -2336,7 +2342,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'villager' && src.player && m.health > 0) { think(m.trader!, src.player.id, 'hurt', 25); this.event(m, 'angry'); }
     if (m.type === 'silverfish' && m.alarm === 0 && (src.player || src.mob || src.cause === 'magic')) m.alarm = ALARM_TICKS;
     if (dealt > 0 && m.effects.size && m.effects.has('infested')) this.host.stirs?.(m);
-    if (m.health <= 0) this.die(m, src);
+    if (m.health <= 0 && !this.spared(m, src)) this.die(m, src);
     else if (!m.noAi) {
       if (m.type === 'piglin') piglinHurt(m, src.mob ?? null, src.player?.id ?? null, this);
       if (m.shell) shulkerHurt(m, this, src);
@@ -2383,6 +2389,7 @@ export class MobManager implements MobEnv {
    * of the attacker - halving the current motion, and pop up off the ground.
    */
   knockback(m: Mob, strength: number, dx: number, dz: number): void {
+    if (m.man?.still) return;
     strength *= 1 - m.steady;
     if (strength <= 0) return;
     let len = Math.hypot(dx, dz);
@@ -2407,6 +2414,19 @@ export class MobManager implements MobEnv {
   }
   /** Does this kind stay where there are no monsters? */
   staysOnPeaceful(type: MobType): boolean { return PEACEABLE.has(type); }
+
+  /** A totem of undying in either hand saves whoever holds it, not only players (vanilla LivingEntity.checkTotemDeathProtection). */
+  private spared(m: Mob, src: MobDamage): boolean {
+    if (src.cause === 'outOfWorld') return false;
+    const main = m.equipment.mainhand?.item === TOTEM;
+    if (!main && m.offhand?.item !== TOTEM) return false;
+    if (main) m.setEquip('mainhand', null); else m.setOffhand(null);
+    m.health = 1;
+    for (const id of [...m.effects.keys()]) m.removeEffect(id);
+    this.addEffect(m, 'regeneration', 900, 1); this.addEffect(m, 'absorption', 100, 1); this.addEffect(m, 'fire_resistance', 800, 0);
+    this.event(m, 'totem');
+    return true;
+  }
 
   private die(m: Mob, src: MobDamage): void {
     if (m.type === 'villager') {
@@ -3466,6 +3486,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'shulker_bullet') return null;
     this.endow(m);
     m.lefty = s.lefty === true;
+    if (m.man) m.man = loadMannequin(s.man);
     if (m.shell && Number.isInteger(s.face)) m.shell.face = Math.max(0, Math.min(5, s.face!));
     if (m.prop) {
       const prop = loadProp(m.type as PropType, s.prop);
