@@ -43,8 +43,10 @@ const BURST_MS = 35;
 const LEAK = 0.26;
 /** A sound that is not decoded yet may start this late (on a slow phone it may take that); later it would no longer belong to what is seen. */
 const LATE_MS = 450;
-/** Decoded sounds kept: 32 MB is about three minutes. */
-const CACHE_BYTES = 32e6;
+/** Decoded sounds kept: 32 MB is about three minutes. What lives and lies about must all fit, or it is thrown out and unpacked again and again, and comes late each time. */
+const CACHE_BYTES = 110e6, CACHE_BYTES_TOUCH = 48e6;
+/** So many sounds are unpacked ahead of time at once; one that is needed now does not stand in that line. */
+const AHEAD = 2;
 const PRIORITY: Record<SoundCategory, number> = { ui: 5, player: 4, hostile: 3, effects: 2, friendly: 2, weather: 1, ambient: 1 };
 
 /** What each slider lets one hear. */
@@ -70,8 +72,10 @@ export function heard(volume: number, distance: number): number {
  * - The audio context starts on the first key press, click or touch
  *   (browsers refuse sound before that) and suspends while the tab is hidden.
  * - The recordings come in one file per group: blocks and the player first,
- *   the rest once those are here. They stay compressed; a sound is decoded
- *   when first needed and kept while there is room.
+ *   the rest once those are here. They stay compressed; what is likely to
+ *   be heard soon is decoded ahead of time and kept while there is room.
+ *   Of a sound in several takes, one that is ready is played rather than
+ *   one that would have to be waited for.
  * - Every sound goes through the gain of its category, then through the water
  *   when the ears are under it, then a limiter, then the master volume.
  */
@@ -84,6 +88,11 @@ export class SoundEngine {
   private fetching = new Map<number, Promise<void>>();
   private clips = new Map<string, Clip>();
   private decoding = new Map<string, Promise<Clip | null>>();
+  /** What is to be decoded ahead of time, and how many are at it. */
+  private queue = new Set<string>();
+  /** The other takes of those: once there is one of each. */
+  private spare = new Set<string>();
+  private ahead = 0;
   private cached = 0;
   private voices = new Set<Voice>();
   private loops = new Map<string, Loop>();
@@ -96,12 +105,15 @@ export class SoundEngine {
   /** Rises when the world's sounds are all stopped: what is still being decoded then is not played any more. */
   private era = 0;
   readonly maxVoices: number;
+  private readonly room: number;
   /** How many times each sound was asked for (for tests and the debug screen), and what became of them. */
   readonly played: Record<string, number> = {};
-  readonly stats = { started: 0, late: 0, faint: 0, crowded: 0, failed: 0, peak: 0 };
+  readonly stats = { started: 0, /** Had to be waited for, and the longest of it in ms. */ waited: 0, worst: 0, late: 0, faint: 0, crowded: 0, failed: 0, peak: 0 };
 
   constructor() {
-    this.maxVoices = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? MAX_VOICES_TOUCH : MAX_VOICES;
+    const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    this.maxVoices = touch ? MAX_VOICES_TOUCH : MAX_VOICES;
+    this.room = touch ? CACHE_BYTES_TOUCH : CACHE_BYTES;
     if (typeof window === 'undefined') return;
     const unlock = () => this.unlock();
     for (const ev of ['pointerdown', 'pointerup', 'keydown', 'touchend']) window.addEventListener(ev, unlock, { capture: true, passive: true });
@@ -201,16 +213,35 @@ export class SoundEngine {
   /** What is heard in the first minute is decoded before it is asked for. */
   private warm(): void {
     if (!this.ctx) return;
-    for (const n of ['ui.button.click', 'ui.hotbar.select', 'ui.screen.open', 'ui.screen.close', 'ui.item.pick', 'ui.item.place', 'ui.item.move', 'ui.craft', 'block.chest.open', 'block.chest.close', 'block.wooden_door.open', 'block.wooden_door.close', 'entity.item.pickup', 'entity.player.hurt', 'entity.player.attack.strong', 'entity.player.attack.weak', 'entity.player.attack.nodamage',
-      'entity.player.attack.sweep', 'entity.player.attack.crit', 'item.shield.block', 'entity.arrow.shoot', 'block.grass.step', 'block.grass.break', 'block.gravel.step', 'block.gravel.break',
-      'block.stone.step', 'block.stone.break', 'block.wood.step', 'block.wood.break', 'block.sand.step']) if (hasSound(n)) this.ready(n);
+    for (const n of ['ui.button.click', 'ui.hotbar.select', 'ui.screen.open', 'ui.screen.close', 'entity.player.hurt', 'entity.player.attack.strong', 'entity.player.attack.weak', 'entity.player.attack.crit', 'entity.item.pickup',
+      'block.grass.step', 'block.grass.break', 'block.gravel.step', 'block.gravel.break', 'block.stone.step', 'block.stone.break', 'block.wood.step', 'block.wood.break', 'block.sand.step']) if (hasSound(n)) this.ready(n);
   }
 
-  /** Decode a sound ahead of time. */
+  /** Decode a sound ahead of time, when nothing more urgent is to be done; one that is here already is kept longer. */
   ready(name: SoundName): void {
     const of = INDEX.same[name]?.[0] ?? name, ev = INDEX.events[of];
     if (!this.ctx || !this.banks.has(ev[0])) return;
-    for (let v = 0; v < ev[2].length / 3; v++) void this.clip(of, v);
+    const missing: string[] = [], n = ev[2].length / 3;
+    for (let v = 0; v < n; v++) {
+      const key = `${of}/${v}`, have = this.clips.get(key);
+      if (have) have.used = performance.now();
+      else if (!this.decoding.has(key)) missing.push(key);
+    }
+    if (!missing.length) return;
+    const none = missing.length === n && !missing.some((k) => this.queue.has(k));
+    missing.forEach((k, i) => { if (none && i === 0) this.queue.add(k); else if (!this.queue.has(k)) this.spare.add(k); });
+    this.pump();
+  }
+
+  private pump(): void {
+    for (const from of [this.queue, this.spare]) for (const key of from) {
+      if (this.ahead >= AHEAD) return;
+      from.delete(key);
+      if (this.clips.has(key) || this.decoding.has(key)) continue;
+      const cut = key.lastIndexOf('/');
+      this.ahead++;
+      void Promise.resolve(this.clip(key.slice(0, cut), Number(key.slice(cut + 1)))).finally(() => { this.ahead--; this.pump(); });
+    }
   }
 
   private clip(of: string, variant: number): Clip | Promise<Clip | null> {
@@ -249,13 +280,13 @@ export class SoundEngine {
 
   /** Forget the sounds longest unheard when there are too many. */
   private trim(): void {
-    if (this.cached <= CACHE_BYTES) return;
+    if (this.cached <= this.room) return;
     const looping = new Set([...this.loops.values()].map((l) => INDEX.same[l.name]?.[0] ?? l.name));
     for (const [key, c] of [...this.clips].sort((a, b) => a[1].used - b[1].used)) {
       if (looping.has(key.slice(0, key.lastIndexOf('/')))) continue;
       this.clips.delete(key);
       this.cached -= c.bytes;
-      if (this.cached <= CACHE_BYTES * 0.8) break;
+      if (this.cached <= this.room * 0.8) break;
     }
   }
 
@@ -326,13 +357,24 @@ export class SoundEngine {
     const n = INDEX.events[of][2].length / 3, last = this.lastVariant.get(of);
     let v = Math.floor(Math.random() * (last === undefined || n < 2 ? n : n - 1));
     if (last !== undefined && n > 1 && v >= last) v++;
+    if (!this.clips.has(`${of}/${v}`)) {
+      // Another take that is ready beats the right one a moment too late; the others are got ready meanwhile.
+      const have: number[] = [];
+      for (let i = 0; i < n; i++) if (this.clips.has(`${of}/${i}`)) have.push(i);
+      const fresh = have.filter((i) => i !== last), from = fresh.length ? fresh : have;
+      if (from.length) v = from[Math.floor(Math.random() * from.length)];
+    }
     this.lastVariant.set(of, v);
     const go = (c: Clip) => this.start(of, c, cat, volume, (o.pitch ?? 1) * pitch, near, placed ? [o.x!, o.y!, o.z!] : null);
     const c = this.clip(of, v), era = this.era;
+    if (n > 1) this.ready(of as SoundName);
     if (!(c instanceof Promise)) { go(c); return; }
     void c.then((r) => {
       if (!r || era !== this.era) return;
-      if (performance.now() - now > (o.patience ?? LATE_MS)) { this.stats.late++; return; }
+      const ms = performance.now() - now;
+      this.stats.waited++;
+      this.stats.worst = Math.max(this.stats.worst, Math.round(ms));
+      if (ms > (o.patience ?? LATE_MS)) { this.stats.late++; return; }
       go(r);
     });
   }

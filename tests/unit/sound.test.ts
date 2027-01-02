@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_SOUNDS, SOUND_CATEGORIES, hasSound, heard, variantCount, type PlayOptions, type SoundEngine } from '../../src/audio/SoundEngine';
 import { blockSounds, clickSound, openSound } from '../../src/audio/blocks';
 import { fxSounds } from '../../src/audio/effects';
+import { ALWAYS, soundsOfBlock, soundsOfItem } from '../../src/audio/foresee';
 import { QUIET, ambientOf, mobCategory, mobKey, mobSays, mobStep, mobSwim, mobTurns, type Speaker } from '../../src/audio/voices';
 import { HALLS, Soundscape, type Surroundings } from '../../src/audio/Soundscape';
 import { UiSounds } from '../../src/audio/UiSounds';
@@ -324,5 +325,20 @@ describe('heard by everyone near (the server)', () => {
     expect(f.server.portals.light(0, 65, -3)).toBe(true);
     f.world.setBlock(-1, 66, -3, B.AIR); f.run(3);
     expect(names().filter((n) => n === 'block.portal.break')).toHaveLength(1);
+  });
+});
+
+describe('what is got ready before it is heard', () => {
+  it('knows the sounds of what is in the hand and of what one can open', () => {
+    expect(soundsOfItem('blockbound:bow')).toContain('entity.arrow.shoot');
+    expect(soundsOfItem('blockbound:mace')).toEqual(expect.arrayContaining(['item.mace.smash_ground', 'entity.player.attack.strong']));
+    expect(soundsOfItem('blockbound:bread')).toContain('entity.generic.eat');
+    expect(soundsOfItem('blockbound:dirt')).toEqual([]);
+    const id = (n: string) => B.BLOCKS.find((b) => b.name.startsWith(`blockbound:${n}`))!.id;
+    expect(soundsOfBlock(id('chest'))).toEqual(['block.chest.open', 'block.chest.close']);
+    expect(soundsOfBlock(id('iron_door'))).toEqual(['block.iron_door.open', 'block.iron_door.close']);
+    expect(soundsOfBlock(id('stone'))).toEqual([]);
+    for (const n of ALWAYS) expect(hasSound(n), n).toBe(true);
+    expect(ALWAYS.length).toBeGreaterThan(24); // none was written wrong and left out
   });
 });

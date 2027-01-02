@@ -2,6 +2,7 @@ import type { PlayOptions, SoundCategory, SoundEngine } from '../audio/SoundEngi
 import { HALLS, Soundscape } from '../audio/Soundscape';
 import { blockSounds } from '../audio/blocks';
 import { fxSounds } from '../audio/effects';
+import { ALWAYS, soundsOfBlock, soundsOfItem } from '../audio/foresee';
 import { mobCategory, mobSays, mobSound, mobStep, mobSwim, mobTurns, type Speaker } from '../audio/voices';
 import type { SoundName } from '../audio/names';
 import { CRAFTS, type CraftType } from '../mobs/crafts';
@@ -27,6 +28,8 @@ const WOOD = new Uint8Array(B.BLOCKS.length);
 for (const b of B.BLOCKS) WOOD[b.id] = /planks|_log|_wood|_stem|_hyphae/.test(b.name) ? 1 : 0;
 /** Those whose feet are seldom on the ground, and make nothing of it when they are. */
 const FLIERS: ReadonlySet<MobType> = new Set<MobType>(['bat', 'bee', 'parrot', 'ghast', 'happy_ghast', 'blaze', 'phantom']);
+/** What a mob is heard to do most. */
+const VOICED: readonly MobEvent[] = ['ambient', 'hurt', 'death', 'attack', 'warn', 'shoot'];
 /** Buzzing bees heard at once. */
 const BUZZING = 4;
 
@@ -233,24 +236,34 @@ export class GameSounds {
 
   /** Have the voice of a mob at hand before it speaks. */
   expect(m: HeardMob): void {
-    if (!this.snd || this.known.has(m.type) || !this.snd.started) return;
-    this.known.add(m.type);
-    for (const ev of ['ambient', 'hurt', 'death', 'attack'] as MobEvent[]) for (const s of mobSays(m, ev)) this.snd.ready(s.name);
-    const step = mobStep(m, false);
+    if (!this.snd?.started) return;
+    for (const ev of VOICED) for (const s of mobSays(m, ev)) this.snd.ready(s.name);
+    const step = mobStep(m, false), swim = m.wet ? mobSwim(m.type) : null;
     if (step) this.snd.ready(step.name);
+    if (swim) this.snd.ready(swim);
   }
-  private known = new Set<MobType>();
   private ticks = 0;
+  /** Set by the game: one of each kind of mob about (within hearing), and what is in people's hands here. */
+  about: { kinds(within: number): Iterable<HeardMob>; items(): Iterable<string> } | null = null;
 
-  /** Once a second: what lies underfoot is about to be walked on, or dug. */
+  /**
+   * Once a second: what lies underfoot is about to be walked on, or dug, or
+   * opened; what stands about will speak; what is in the hand will be used.
+   * Said again each time, so that it is not thrown out while it is here.
+   */
   private foresee(w: World, x: number, y: number, z: number): void {
     if (!this.snd || this.ticks++ % 20) return;
-    const names = new Set<SoundName>();
+    const names = new Set<SoundName>(this.ticks % 200 === 1 ? ALWAYS : []);
+    for (const item of this.about?.items() ?? []) for (const n of soundsOfItem(item)) names.add(n);
     for (let dy = -2; dy <= 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
       const id = w.getBlockOr(x + dx, y + dy - 1, z + dz, B.AIR);
-      if (id !== B.AIR && !B.FLUID_KIND[id]) { const s = blockSounds(id); names.add(s.step).add(s.hit).add(s.break).add(s.place); }
+      if (id === B.AIR || B.FLUID_KIND[id]) continue;
+      const s = blockSounds(id);
+      names.add(s.step).add(s.hit).add(s.break).add(s.place);
+      for (const n of soundsOfBlock(id)) names.add(n);
     }
     for (const n of names) this.snd.ready(n);
+    for (const m of this.about?.kinds(28) ?? []) this.expect(m);
   }
 
   // ---- One's own body ----

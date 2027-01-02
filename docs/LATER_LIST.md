@@ -24,7 +24,7 @@ Written down from the user's messages. **Order the user set: first the stage (al
 - [x] 4. Water pushes mobs
 - [x] 5. Mobs see a trapdoor as a full block
 - [x] 6. Iron sword looks like stone in the hand
-- [ ] 7. Sounds are sometimes late
+- [x] 7. Sounds are sometimes late
 - [x] 8. Mob spawner (monster farm) much, much faster; once the group it spawned is dead, the next one comes at once
 - [x] 9. Skin does not show to the friend online (live since Update 13.0)
 - [x] 10. The player's wind charges throw higher

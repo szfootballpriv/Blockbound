@@ -327,6 +327,11 @@ export class PlayerRenderer {
     for (const r of this.players.values()) if (!(r.flags & PLAYER_DEAD)) yield { x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r) };
   }
 
+  /** What they hold, all of them. */
+  *carried(): Generator<string> {
+    for (const r of this.players.values()) for (const hand of ['main', 'off'] as const) if (r.look[hand]) yield r.look[hand]!;
+  }
+
   /** Give a body the armor and items it carries. */
   private dress(r: Replica): void {
     ARMOR_SLOTS.forEach((slot, i) => {

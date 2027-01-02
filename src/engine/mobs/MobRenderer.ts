@@ -1149,6 +1149,16 @@ export class MobRenderer {
     return out.length > 1 ? out.sort((a, b) => d(a) - d(b)).slice(0, most) : out;
   }
 
+  /** The nearest of each kind there is within a distance. */
+  kinds(x: number, y: number, z: number, within: number): Iterable<Readonly<Replica>> {
+    const out = new Map<MobType, [number, Replica]>();
+    for (const r of this.mobs.values()) {
+      const d = (r.x - x) ** 2 + (r.y - y) ** 2 + (r.z - z) ** 2, had = out.get(r.type);
+      if (d < within * within && (!had || d < had[0])) out.set(r.type, [d, r]);
+    }
+    return [...out.values()].map((o) => o[1]);
+  }
+
   /** Where a mob is now (for sounds and particles), or null. */
   positionOf(id: number): { id: number; x: number; y: number; z: number; type: MobType; baby: boolean; yaw: number; flags: number; extra: MobExtra | null; wet: boolean } | null {
     const r = this.mobs.get(id);

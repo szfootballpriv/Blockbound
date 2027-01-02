@@ -339,6 +339,7 @@ export class Game {
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     this.mobs.playerAt = (id, a) => this.others.whereIs(id, a);
+    this.ear.about = { kinds: (within) => { const p = this.physics; return this.mobs.kinds(p.x, p.y, p.z, within); }, items: () => this.atHand() };
     this.fangs = new FangsRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     this.fangs.onBite = (x, y, z) => {
       this.ear.play('entity.evoker_fangs.attack', { x, y, z, volume: 1, pitch: Math.random() * 0.2 + 0.85, category: 'hostile' });
@@ -1374,6 +1375,13 @@ export class Game {
   /** Vanilla's usual random pitch spread: 1 + (r - r) * spread. */
   private static jitter(spread: number): number {
     return 1 + (Math.random() - Math.random()) * spread;
+  }
+
+  /** What may be used here the next moment: all one has in reach, and what the others hold. */
+  private *atHand(): Generator<string> {
+    for (let i = 0; i < 9; i++) { const it = this.inventory.slots[i]; if (it) yield it.item; }
+    if (this.inventory.offhand) yield this.inventory.offhand.item;
+    yield* this.others.carried();
   }
 
   /** World light at a position as (sky, block) in 0..1 for entity and hand lighting. */
