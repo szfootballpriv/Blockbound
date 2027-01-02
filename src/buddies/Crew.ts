@@ -1,9 +1,9 @@
-import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
+import { Inventory, type InventorySnapshot, type ItemStack } from '../inventory/Inventory';
 import type { GameMode } from '../game/protocol';
 import type { Outfit } from '../net/wire';
 import { PlayerStats, type SavedStats } from '../server/PlayerStats';
 import type { Dimensions } from '../server/Dimensions';
-import { createServerPlayer, type ServerPlayer, type SpawnPoint } from '../server/GameServer';
+import { createServerPlayer, savedEnder, type ServerPlayer, type SpawnPoint } from '../server/GameServer';
 import type { Rich } from '../commands/rich';
 import { BUILDINGS } from './plans';
 import { getItem } from '../inventory/items';
@@ -32,6 +32,7 @@ export interface SavedBuddy {
   inventory?: InventorySnapshot;
   stats?: SavedStats;
   spawnPoint?: SpawnPoint | null;
+  ender?: (ItemStack | null)[];
   stance?: Stance;
 }
 export interface SavedCrew { buddies: SavedBuddy[]; home?: Spot & { dimension: string } }
@@ -132,7 +133,7 @@ export class Crew {
     if (s.inventory) inv.load(s.inventory);
     if (s.stats) stats.load(s.stats);
     const mode: GameMode = o.gameMode === 'creative' ? 'creative' : 'survival';
-    const p = createServerPlayer({ id: `buddy-${s.look}`, name: s.name, ...at, yaw: s.yaw, gameMode: mode, inventory: inv, stats, send: () => undefined, spawnPoint: s.spawnPoint ?? null, dimension: o.dimension });
+    const p = createServerPlayer({ id: `buddy-${s.look}`, name: s.name, ...at, yaw: s.yaw, gameMode: mode, inventory: inv, stats, send: () => undefined, ender: s.ender, spawnPoint: s.spawnPoint ?? null, dimension: o.dimension });
     p.outfit = LOOKS[s.look].outfit;
     p.helper = true;
     const b = new Buddy(this, p);
@@ -149,7 +150,7 @@ export class Crew {
     return {
       buddies: [...this.buddies.filter((b) => !(this.hardcore && b.player.stats.dead)).map((b): SavedBuddy => {
         const p = b.player, dead = p.stats.dead;
-        return { name: p.name, look: look(b), x: p.x, y: p.y, z: p.z, yaw: p.yaw, dimension: p.dimension, inventory: b.body.here ? b.body.server.savedInventory(p) : p.inventory.snapshot(), ...(dead ? {} : { stats: p.stats.save() }), spawnPoint: p.spawnPoint, stance: b.stance };
+        return { name: p.name, look: look(b), x: p.x, y: p.y, z: p.z, yaw: p.yaw, dimension: p.dimension, inventory: b.body.here ? b.body.server.savedInventory(p) : p.inventory.snapshot(), ...(dead ? {} : { stats: p.stats.save() }), spawnPoint: p.spawnPoint, ender: savedEnder(p), stance: b.stance };
       }), ...this.coming.map((b) => ({ ...b }))],
       ...(this.home ? { home: this.home } : {}),
     };

@@ -136,7 +136,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | 'cartography' | 'shulker' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | 'cartography' | 'shulker' | 'ender_chest' | 'crafter' | 'beacon' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**

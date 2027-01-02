@@ -11,9 +11,11 @@ import { Furnace } from '../server/blockEntities';
 import { BrewingStand } from '../server/brewingStand';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from '../server/menus';
 import type { Mob } from '../server/mobs/Mob';
+import { BeaconMenu, CrafterMenu } from '../server/restMenus';
 import { AnvilMenu, BrewingMenu, CartographyMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from '../server/stationMenus';
 import * as B from '../world/blocks';
 import { lidFree } from '../world/boxLid';
+import { fullCube } from '../world/rules';
 import type { World } from '../world/World';
 
 /** What the bag has to know of the game, and tells it. */
@@ -68,7 +70,7 @@ const at = (inv: Inventory, i: number): ItemStack | null => (i >= ARMOR_SLOT_BAS
 const put = (inv: Inventory, i: number, s: ItemStack | null): void => { if (i >= ARMOR_SLOT_BASE && i < ARMOR_SLOT_BASE + ARMOR_COUNT) inv.armor[i - ARMOR_SLOT_BASE] = s; else inv.put(i, s); };
 const NO_OFFERS = [{ level: 0 }, { level: 0 }, { level: 0 }];
 /** Screens that show what a block keeps for itself: what was in one when it was last seen is shown until the server says what is in it now. */
-const KEEPS: ReadonlySet<string> = new Set(['chest', 'furnace', 'brewing', 'mount']);
+const KEEPS: ReadonlySet<string> = new Set(['chest', 'furnace', 'brewing', 'mount', 'crafter', 'beacon']);
 /** So many blocks are remembered that way. */
 const MEMORY = 64;
 /** On these the inventory key opens theirs, not one's own (as far as can be told from here). */
@@ -319,6 +321,8 @@ export class Bag {
       case 'loom': return new LoomMenu(o, yes, works('loom'));
       // (How big a map is and whether it is locked its owner's page does not know: what comes out is for the server to say.)
       case 'cartography': return new CartographyMenu(o, yes, () => null, works('chart'));
+      case 'crafter': return new CrafterMenu(o, { data: { kind: 'crafter', items: s.slots.slice(0, 9).map(() => null), off: 0, busy: 0 }, version: 0 }, yes, nothing, () => !!s.on);
+      case 'beacon': return new BeaconMenu(o, { data: { kind: 'beacon', levels: 0, primary: '', secondary: '' }, version: 0 }, yes, nothing);
       case 'anvil': return new AnvilMenu(o, yes, works('anvilUse'));
       case 'brewing': return new BrewingMenu(o, new BrewingStand(0, 0, 0), yes);
       case 'enchanting': return new EnchantingMenu(o, yes, () => s.power ?? 0, nothing);
@@ -339,12 +343,12 @@ export class Bag {
 }
 
 /** The screen of a block: empty; the place its contents are remembered by; and where its lid creaks, if it has one. */
-export interface Screen { at: string; menu: MenuSnapshot; lid?: { kind: 'chest' | 'barrel' | 'shulker_box'; x: number; y: number; z: number } }
+export interface Screen { at: string; menu: MenuSnapshot; lid?: { kind: 'chest' | 'barrel' | 'shulker_box' | 'ender_chest'; x: number; y: number; z: number } }
 /** The screen a click on a block opens; null if it opens none here. */
 export function screenOf(world: World, x: number, y: number, z: number): Screen | null {
   const id = world.getBlock(x, y, z), kind = B.getBlock(id).menu;
   const slots = (n: number): (ItemStack | null)[] => new Array(n).fill(null);
-  const of = (m: Omit<MenuSnapshot, 'id'>, lid?: 'chest' | 'barrel' | 'shulker_box', cells: [number, number][] = [[x, z]]): Screen => {
+  const of = (m: Omit<MenuSnapshot, 'id'>, lid?: 'chest' | 'barrel' | 'shulker_box' | 'ender_chest', cells: [number, number][] = [[x, z]]): Screen => {
     const mid = (k: 0 | 1) => cells.reduce((n, c) => n + c[k], 0) / cells.length + 0.5;
     return { at: `${cells[0][0]},${y},${cells[0][1]}`, menu: { id: 0, ...m }, ...(lid ? { lid: { kind: lid, x: mid(0), y: y + 0.5, z: mid(1) } } : {}) };
   };
@@ -356,6 +360,9 @@ export function screenOf(world: World, x: number, y: number, z: number): Screen 
       if (cells.some(([cx, cz]) => { const above = world.getBlock(cx, y + 1, cz); return B.IS_SOLID[above] && B.IS_OPAQUE[above]; })) return null;
       return of({ kind, slots: slots(27 * cells.length) }, 'chest', cells);
     }
+    case 'ender_chest': return fullCube(world.getBlock(x, y + 1, z)) ? null : of({ kind: 'chest', title: 'Ender Chest', slots: slots(27) }, 'ender_chest');
+    case 'crafter': return of({ kind, slots: slots(10), off: 0, on: B.stOf(id, 'crafter')?.triggered === true });
+    case 'beacon': return of({ kind, slots: slots(1), level: 0, powers: ['', ''] });
     case 'barrel': return of({ kind: 'chest', title: 'Barrel', slots: slots(27) }, 'barrel');
     case 'shulker': return lidFree(world, x, y, z, id) ? of({ kind: 'chest', title: 'Shulker Box', picky: true, slots: slots(27) }, 'shulker_box') : null;
     case 'hopper': return of({ kind: 'chest', title: 'Item Hopper', slots: slots(5) });

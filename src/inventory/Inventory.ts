@@ -42,6 +42,8 @@ export interface ItemStack {
   rocket?: Rocket;
   star?: FireworkStar;
 }
+/** Places that were saved: what cannot be read is empty. */
+export const loadStacks = (n: number, v: unknown): (ItemStack | null)[] => Array.from({ length: n }, (_, i) => { const s = (Array.isArray(v) ? v[i] : null) as ItemStack | null; return s && getItem(s.item) && s.count > 0 ? sanitize(s) : null; });
 /** Places in a shulker box. */
 export const BOX_SIZE = 27;
 /** May it go into a shulker box (vanilla canFitInsideContainerItems: no box in a box)? */

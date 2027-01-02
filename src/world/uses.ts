@@ -2,6 +2,7 @@ import { ROOTED_DIRT, BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT
 import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
+import { POTTED_LATER } from './restBlocks';
 import { findSmeltingRecipe } from '../inventory/recipes';
 
 /**
@@ -22,7 +23,13 @@ export const axeWorks = (id: number): boolean => STRIPPED.has(id) || UNWAXED.has
 const PATHS: ReadonlySet<number> = new Set([...GRASSES, DIRT, PODZOL, COARSE_DIRT]);
 export const flattens = (id: number): boolean => PATHS.has(id);
 /** What grows in a flower pot, by the item in hand. */
-export const pots = (item: string | null): string | null => { const n = item?.slice(11) ?? ''; return (POTTED as readonly string[]).includes(n) ? n : null; };
+export const pots = (item: string | null): string | null => { const n = item?.slice(11) ?? ''; return (POTTED as readonly string[]).includes(n) || Object.hasOwn(POTTED_LATER, n) ? n : null; };
+/** What stands in a chiseled bookshelf (vanilla #bookshelf_books). */
+export const shelves = (item: string): boolean => /^blockbound:((enchanted|knowledge|written|writable)_)?book$/.test(item);
+/** The place of a chiseled bookshelf that was hit, 0 to 5 from the upper left: `across` and `height` are parts of its front. */
+export const bookPlace = (across: number, height: number): number => (across < 0.375 ? 0 : across < 0.6875 ? 1 : 2) + (height >= 0.5 ? 0 : 3);
+/** A candle as an item, and its colour ('' for one that was never dyed); null for anything else. */
+export const candleOf = (item: string | null | undefined): string | null => { const m = /^blockbound:(?:(\w+)_)?candle$/.exec(item ?? ''); return m ? m[1] ?? '' : null; };
 /** Does a bell ring when it is hit on this face (vanilla BellBlock.isProperHit)? */
 export function bellRings(id: number, face: number): boolean {
   const st = ST_STATE[id];
@@ -47,6 +54,10 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
     case 'decorated_pot': return true;
     case 'vault': return st.mode === 'active' && /trial_key$/.test(held ?? '');
     case 'bell': return bellRings(id, face);
+    case 'cake': return true;
+    // (Fire lights its candle.)
+    case 'candle_cake': return st.lit || (held !== 'blockbound:flint_and_steel' && held !== 'blockbound:fire_charge');
+    case 'books': return st.facing === SIDE[face];
     case 'statue': return held?.endsWith('_axe') ? st.age === 0 && !st.waxed : held !== 'blockbound:honeycomb';
   }
   return false;

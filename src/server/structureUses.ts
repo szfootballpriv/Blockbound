@@ -114,7 +114,7 @@ export class StructureUses {
   }
 
   /** Another block here that keeps what the old one was turned to (both halves of a door). */
-  private change(x: number, y: number, z: number, to: number): void {
+  change(x: number, y: number, z: number, to: number): void {
     const w = this.s.world, id = w.getBlock(x, y, z), door = B.DOOR_STATE[id];
     if (!door) { w.setBlock(x, y, z, to); return; }
     const oy = door.half === 'lower' ? y + 1 : y - 1, kind = B.DOOR_STATE[to]!.kind, other = B.DOOR_STATE[w.getBlock(x, oy, z)];
@@ -123,7 +123,7 @@ export class StructureUses {
 
   /** Flint and steel or a fire charge on a candle. */
   kindle(x: number, y: number, z: number): boolean {
-    const w = this.s.world, st = stOf(w.getBlock(x, y, z), 'candle');
+    const w = this.s.world, id = w.getBlock(x, y, z), st = stOf(id, 'candle') ?? stOf(id, 'candle_cake');
     if (!st || st.lit) return false;
     w.setBlock(x, y, z, stBlock({ ...st, lit: true }));
     return true;

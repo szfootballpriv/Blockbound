@@ -5,10 +5,12 @@ import { getItem } from '../inventory/items';
 import { fuelTicks } from '../inventory/recipes';
 import { BLOCKS, CHEST_STATE, COMPOST_LEVEL, HIVE_STATE, IS_SHULKER_BOX, RS_STATE, STAND_BOTTLES } from '../world/blocks';
 import { fullCube } from '../world/rules';
+import { shelves } from '../world/uses';
 import { DOWN, DX, DY, DZ, UP, wayOf } from '../world/signals';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, HOPPER_WAIT, type Chest, type Hopper } from './blockEntities';
 import { BREW_FUEL, BREW_INGREDIENT } from './brewingStand';
 import { compostChance } from './composting';
+import { crafterTakes } from './restUses';
 import type { ItemEntity } from './entities';
 import type { GameServer } from './GameServer';
 
@@ -112,6 +114,14 @@ export function containerAt(s: GameServer, x: number, y: number, z: number): Con
     mayTake: (_i, _s, _d, into) => all(into.size).some((i) => !into.get(i)),
     changed: () => be.changed(k!),
   };
+  // vanilla ChiseledBookShelfBlockEntity: a book in each place, and the block shows which are taken.
+  if (d?.kind === 'books') return {
+    size: 6, get: (i) => d.items[i], set: (i, st) => s.uses.rest.shelve(k!, i, st), reach: () => all(6),
+    mayPut: (i, st) => !d.items[i] && shelves(st.item) && st.count === 1,
+    mayTake: (_i, st, _d, into) => all(into.size).some((i) => { const o = into.get(i); return !o || (sameItem(o, st) && o.count < maxStack(o.item)); }),
+    changed: () => be.changed(k!),
+  };
+  if (d?.kind === 'crafter') return { size: 9, get: (i) => d.items[i], set: (i, st) => { d.items[i] = st; }, reach: () => all(9), mayPut: (i, st) => crafterTakes(d, i, st), mayTake: () => true, changed: () => be.changed(k!) };
   if (d?.kind === 'shelf') return { size: 3, get: (i) => d.items[i], set: (i, st) => { d.items[i] = st; }, reach: () => all(3), mayPut: () => true, mayTake: () => true, changed: () => be.changed(k!) };
   return null;
 }

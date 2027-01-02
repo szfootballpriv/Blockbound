@@ -9,6 +9,7 @@ import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import type { SoundName } from '../../audio/names';
 import type { GameServer } from '../GameServer';
 import { openPot } from '../blockEntities';
+import { crafterFull } from '../restUses';
 import type { ChestMenu } from '../menus';
 import type { Pushed, RedstoneHost, Weight } from './engine';
 import { canSurvive } from '../../world/rules';
@@ -61,6 +62,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
     prime: (x, y, z) => s.lightTnt(x, y, z),
     damp: () => !s.gamerules.get('tnt_explodes'),
     dispense: (x, y, z, id) => s.dispensers.fire(x, y, z, id),
+    craft: (x, y, z, id) => s.uses.rest.craft(x, y, z, id),
     wreck: (x, y, z) => s.wreck(x, y, z),
     quietly: (cells, f) => s.quietly(cells, f),
     holds: (x, y, z, id) => canSurvive(s.sim.reader, x, y, z, id),
@@ -110,7 +112,13 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   const statue = B.stOf(id, 'statue');
   if (statue) return STATUE_POSES.indexOf(statue.pose) + 1;
   if (B.stOf(id, 'heart')) return heartSignal(s, x, y, z);
+  const st = B.ST_STATE[id];
+  if (st?.kind === 'cake') return 14 - 2 * st.bites;
+  if (st?.kind === 'candle_cake') return 14;
+  if (st?.kind === 'full_cauldron') return st.level;
   const k = be.keptAt(x, y, z)?.data;
+  if (k?.kind === 'books') return k.last + 1;
+  if (k?.kind === 'crafter') return crafterFull(k);
   if (k?.kind === 'sculk') return k.heard;
   if (k?.kind === 'pot') { openPot(k); return fullness([k.item]); }
   if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;

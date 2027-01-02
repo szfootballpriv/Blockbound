@@ -19,7 +19,7 @@ export const CW = [0, 1, EAST, WEST, NORTH, SOUTH], CCW = [0, 1, WEST, EAST, SOU
 
 /** What a block is to the engine. */
 export const NOTHING = 0, WIRE = 1, TORCH = 2, LEVER = 3, BUTTON = 4, PLATE = 5, REPEATER = 6, COMPARATOR = 7, OBSERVER = 8, TARGET = 9, DAYLIGHT = 10, HOOK = 11, STRING = 12, LAMP = 13, NOTE = 14,
-  EXPLOSIVE = 15, PISTON = 16, HEAD = 17, MOVING = 18, DISPENSER = 19, HOPPER = 20, RAIL = 21, COMMAND = 22, DOOR = 23, FLAP = 24, TRAPPED = 25, JUKEBOX = 26, POWER = 27, BULB = 28, SENSOR = 29;
+  EXPLOSIVE = 15, PISTON = 16, HEAD = 17, MOVING = 18, DISPENSER = 19, HOPPER = 20, RAIL = 21, COMMAND = 22, DOOR = 23, FLAP = 24, TRAPPED = 25, JUKEBOX = 26, POWER = 27, BULB = 28, SENSOR = 29, CRAFTER = 30, ROD = 31;
 export const KIND = new Uint8Array(BLOCK_COUNT);
 /** Passes a strong signal into it on to what is beside it (vanilla isRedstoneConductor). */
 export const CONDUCTS = new Uint8Array(BLOCK_COUNT);
@@ -93,6 +93,12 @@ const ALL_SIDES = 0b111111;
       case 'command': KIND[id] = COMMAND; ticks(); break;
     }
     if (B.ST_STATE[id]?.kind === 'bulb') KIND[id] = BULB;
+    const crafter = B.stOf(id, 'crafter'), rod = B.stOf(id, 'rod');
+    if (crafter) { KIND[id] = CRAFTER; ticks(); }
+    if (rod) {
+      KIND[id] = ROD; JOINS[id] = ALL_SIDES; ticks();
+      if (rod.powered) { give(15); into(wayOf(rod.facing), 15); }
+    }
     const ear = B.stOf(id, 'sensor') ?? B.stOf(id, 'calibrated');
     if (ear) {
       KIND[id] = SENSOR; JOINS[id] = ALL_SIDES;
@@ -217,13 +223,13 @@ export function sideSignal(w: SignalReader, x: number, y: number, z: number, d: 
 /** Is one of these the other, but for the signal in it? Nothing that rests on it, flows past it or grows by it need care. */
 export const SAME = new Uint16Array(BLOCK_COUNT);
 /** What of a component's state comes and goes with the signal, or is set by hand. */
-const PASSING: ReadonlySet<string> = new Set(['power', 'powered', 'pressed', 'lit', 'delay', 'locked', 'subtract', 'inverted', 'attached', 'disarmed', 'note', 'triggered', 'enabled', 'dot']);
+const PASSING: ReadonlySet<string> = new Set(['power', 'powered', 'pressed', 'lit', 'delay', 'locked', 'subtract', 'inverted', 'attached', 'disarmed', 'note', 'triggered', 'crafting', 'enabled', 'dot']);
 {
   const seen = new Map<string, number>();
   for (const b of BLOCKS) {
     const k = KIND[b.id], s = RS_STATE[b.id], shape = SHAPE_STATE[b.id], door = DOOR_STATE[b.id];
     if (!k || k === PISTON || k === HEAD || k === MOVING) continue;
-    const key = `${b.item ?? b.name}|${JSON.stringify(s ?? shape ?? door ?? '', (f, v) => (PASSING.has(f) || (door && f === 'open') ? undefined : v))}`;
+    const key = `${b.item ?? b.name}|${JSON.stringify(s ?? shape ?? door ?? (k === CRAFTER || k === ROD ? B.ST_STATE[b.id] : ''), (f, v) => (PASSING.has(f) || (door && f === 'open') ? undefined : v))}`;
     let n = seen.get(key);
     if (!n) seen.set(key, n = seen.size + 1);
     SAME[b.id] = n;

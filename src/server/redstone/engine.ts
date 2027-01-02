@@ -3,8 +3,8 @@ import { BLOCKS, BLOCK_COUNT, DOOR_STATE, RS_STATE, SHAPE_STATE, rsBlock, stBloc
 import { fullCube } from '../../world/rules';
 import { IS_TALL, joinMask, stairShape, wallShape } from '../../world/shapes';
 import {
-  BULB, BUTTON, CARRIES, CCW, COMMAND, COMPARATOR, CONDUCTS, CW, DAYLIGHT, DISPENSER, DOOR, DOWN, DX, DY, DZ, EAST, EXPLOSIVE, FACES, FLAP, HOOK, HOPPER, JOINS, JUKEBOX, KIND, LAMP, LEVER, LOOK_AGAIN, NORTH, NOTE,
-  OBSERVER, PLATE, POWER_IN, RAIL, REPEATER, SAME, SOUTH, STRING, TARGET, TICKER, TORCH, TRAPPED, UP, WEST, WIRE, isPowered, seatOf, sideSignal, signalFrom, wayOf, wireShape, type SignalReader,
+  BULB, BUTTON, CARRIES, CCW, COMMAND, COMPARATOR, CONDUCTS, CRAFTER, CW, DAYLIGHT, DISPENSER, DOOR, DOWN, DX, DY, DZ, EAST, EXPLOSIVE, FACES, FLAP, HOOK, HOPPER, JOINS, JUKEBOX, KIND, LAMP, LEVER, LOOK_AGAIN, NORTH, NOTE,
+  OBSERVER, PLATE, POWER_IN, RAIL, REPEATER, ROD, SAME, SOUTH, STRING, TARGET, TICKER, TORCH, TRAPPED, UP, WEST, WIRE, isPowered, seatOf, sideSignal, signalFrom, wayOf, wireShape, type SignalReader,
 } from '../../world/signals';
 import type { BlockChange, World } from '../../world/World';
 import type { SignalTick } from '../../world/ticks';
@@ -39,6 +39,8 @@ export interface RedstoneHost {
   note(x: number, y: number, z: number, note: number): void;
   /** A dispenser or a dropper has its turn. */
   dispense(x: number, y: number, z: number, id: number): void;
+  /** A crafter has its turn. */
+  craft(x: number, y: number, z: number, id: number): void;
   /** TNT here is set off; the block is gone already. */
   prime(x: number, y: number, z: number): void;
   /** Does TNT not go off here (the rule tnt_explodes)? */
@@ -93,7 +95,7 @@ export const READABLE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const id = b.id, k = KIND[id], s = RS_STATE[id];
   if (b.menu === 'furnace' || b.menu === 'chest' || b.menu === 'barrel' || b.menu === 'shulker' || B.CHEST_STATE[id] || B.IS_BARREL[id] || B.STAND_BOTTLES[id] >= 0 || B.HIVE_STATE[id] || B.COMPOST_LEVEL[id] >= 0 || B.CAULDRON_LEVEL[id] >= 0 || B.ANCHOR_CHARGE[id] >= 0
-    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
+    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor|books|cake|candle_cake|crafter|full_cauldron)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
 }
 
 /** Buttons that an arrow can hold in, and how long each sort stays in by itself. */
@@ -548,6 +550,17 @@ export class Redstone implements SignalReader {
       },
       tick: (x, y, z, id) => this.host.dispense(x, y, z, id),
     };
+    // --- Crafters and lightning rods (vanilla CrafterBlock, LightningRodBlock)
+    const rings = (x: number, y: number, z: number, id: number) => {
+      const s = stOf(id, 'crafter')!, on = this.powered(x, y, z);
+      if (on === s.triggered) return;
+      if (on) this.schedule(x, y, z, id, 4);
+      this.put(x, y, z, stBlock({ ...s, triggered: on, crafting: on && s.crafting }));
+    };
+    parts[CRAFTER] = { tell: rings, placed: rings, tick: (x, y, z, id) => this.host.craft(x, y, z, id) };
+    const calm = (x: number, y: number, z: number, id: number) => { const s = stOf(id, 'rod')!; if (!s.powered) return; this.put(x, y, z, stBlock({ ...s, powered: false })); this.rodTold(x, y, z); };
+    parts[ROD] = { tick: calm, placed: (x, y, z, id) => { if (stOf(id, 'rod')!.powered && !this.waits(x, y, z, id)) calm(x, y, z, id); } };
+
     const open = (x: number, y: number, z: number, id: number) => {
       const s = rs<'hopper'>(id), on = !this.powered(x, y, z);
       if (on !== s.enabled) this.put(x, y, z, rsBlock({ ...s, enabled: on }));
@@ -783,6 +796,21 @@ export class Redstone implements SignalReader {
     const id = this.world.getBlock(x, y, z);
     this.around(x, y, z, id);
     if (KIND[id] === TRAPPED) this.around(x, y - 1, z, id);
+  }
+
+  /** Lightning struck a rod: a signal for eight ticks. */
+  strikeRod(x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z), s = stOf(id, 'rod');
+    if (!s) return;
+    const on = stBlock({ ...s, powered: true });
+    if (!s.powered) { this.put(x, y, z, on); this.rodTold(x, y, z); }
+    this.schedule(x, y, z, on, 8);
+  }
+  /** What a rod is fixed to passes its signal on. */
+  private rodTold(x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z), d = wayOf(stOf(id, 'rod')!.facing) ^ 1;
+    this.around(x, y, z, id);
+    this.around(x + DX[d], y + DY[d], z + DZ[d], id);
   }
 
   // --- Doors, notes, TNT ------------------------------------------------------------------------------------

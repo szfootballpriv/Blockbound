@@ -1429,3 +1429,33 @@ body:has(.mcc-hud:not(.hidden):is([data-game=hole_in_the_wall], [data-game=tgtto
   body:has(.mcc-hud:not(.hidden)) .chat:not(.open) .chat-log .line.old { display: none; }
   .mcc-hud .m-feed { top: calc(21 * var(--px) + var(--said, 0px)); } .mcc-hud.many .m-feed { top: calc(34 * var(--px) + var(--said, 0px)); }
 }
+
+/* Crafter: places that are switched off, and whether a signal reaches it. */
+.crafter-mid { display: flex; flex-direction: column; align-items: center; gap: calc(4 * var(--px)); }
+.crafter-signal { width: calc(10 * var(--px)); height: calc(10 * var(--px)); image-rendering: pixelated; }
+.crafter-area .inv-slot.shut { background: #8b8b8b; }
+.crafter-area .inv-slot.shut::before { content: ''; position: absolute; inset: calc(3 * var(--px)); background: linear-gradient(45deg, transparent 42%, #4a4a4a 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, #4a4a4a 42% 58%, transparent 58%); opacity: .75; }
+.crafter-makes { cursor: default; }
+/* Beacon: the steps of its pyramid, the powers, and what pays for them. */
+.beacon-area { display: flex; flex-direction: column; gap: calc(5 * var(--px)); margin-bottom: calc(6 * var(--px)); }
+.beacon-sides { display: flex; gap: calc(6 * var(--px)); background: #2b2f38; padding: calc(4 * var(--px)); box-shadow: inset var(--px) var(--px) 0 #14161b, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #4d5360; }
+.beacon-side { flex: 1; }
+.beacon-side .title { color: #e6e6e6; text-align: center; white-space: nowrap; margin-bottom: calc(3 * var(--px)); }
+.beacon-row { display: flex; align-items: center; justify-content: flex-start; gap: calc(2 * var(--px)); margin-bottom: calc(2 * var(--px)); min-height: calc(22 * var(--px)); }
+.beacon-step { width: calc(20 * var(--px)); display: flex; flex-direction: column; align-items: center; opacity: .35; }
+.beacon-step.on { opacity: 1; }
+.beacon-step i { height: calc(3 * var(--px)); background: #59d7dd; box-shadow: inset 0 calc(-1 * var(--px)) 0 #2b8d99; display: none; }
+.beacon-step i:nth-child(1) { width: calc(4 * var(--px)); } .beacon-step i:nth-child(2) { width: calc(8 * var(--px)); } .beacon-step i:nth-child(3) { width: calc(12 * var(--px)); } .beacon-step i:nth-child(4) { width: calc(16 * var(--px)); }
+.beacon-step[data-step='1'] i:nth-child(-n+1), .beacon-step[data-step='2'] i:nth-child(-n+2), .beacon-step[data-step='3'] i:nth-child(-n+3), .beacon-step[data-step='4'] i { display: block; }
+.beacon-power, .beacon-go { position: relative; width: calc(22 * var(--px)); height: calc(22 * var(--px)); padding: 0; border: 0; cursor: pointer; background: #8b8b8b; box-shadow: inset var(--px) var(--px) 0 #dcdcdc, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #4a4a4a; }
+.beacon-power img { width: calc(18 * var(--px)); height: calc(18 * var(--px)); image-rendering: pixelated; vertical-align: middle; }
+.beacon-go img { max-width: calc(13 * var(--px)); max-height: calc(13 * var(--px)); transform: scale(1.1); image-rendering: pixelated; vertical-align: middle; }
+.beacon-power:not(.off):hover, .beacon-power:focus-visible, .beacon-go:not(.off):hover, .beacon-go:focus-visible { background: #a3a7d6; }
+.beacon-power.picked { background: #5aa64a; box-shadow: inset var(--px) var(--px) 0 #2c5a22, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #a5e094; }
+.beacon-power.off, .beacon-go.off { background: #4c4c4c; cursor: default; }
+.beacon-power.off img, .beacon-go.off img { filter: grayscale(1) brightness(.6); }
+.beacon-power.hidden { display: none; }
+.beacon-power b { position: absolute; right: calc(1 * var(--px)); bottom: 0; font-size: calc(8 * var(--px)); color: #fff; text-shadow: var(--px) var(--px) 0 #222; }
+.beacon-pay { display: flex; align-items: center; justify-content: flex-end; gap: calc(3 * var(--px)); }
+.beacon-takes { display: flex; gap: calc(2 * var(--px)); margin-right: auto; }
+.beacon-takes img { width: calc(16 * var(--px)); height: calc(16 * var(--px)); image-rendering: pixelated; }

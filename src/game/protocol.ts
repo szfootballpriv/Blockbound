@@ -37,7 +37,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'cartography';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'cartography' | 'crafter' | 'beacon';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
 export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean; /** How often it can still be had. */ left?: number }
@@ -52,7 +52,8 @@ export interface MenuSnapshot {
    * mount: [saddle, body armor], then the 15 slots of its chest if it carries one;
    * stonecutter: [input, result]; grindstone, anvil and merchant: [input, input, result];
    * enchanting: [item, lapis lazuli]; brewing: [three bottles, ingredient, blaze powder];
-   * smithing: [template, what to upgrade, material, result]; loom: [banner, dye, pattern, result].
+   * smithing: [template, what to upgrade, material, result]; loom: [banner, dye, pattern, result];
+   * crafter: [9 grid, what it makes]; beacon: [what pays].
    */
   slots: (ItemStack | null)[];
   /** Furnace and brewing stand: remaining fuel (0-1) and progress (0-1); and the ticks a brew still takes. */
@@ -68,6 +69,11 @@ export interface MenuSnapshot {
   /** Stonecutters and looms: what the stone can be cut to or the patterns there are, and which is chosen (-1: none). */
   cuts?: string[];
   picked?: number;
+  /** Crafters: a bit for each place that is switched off, and whether a signal reaches it. */
+  off?: number;
+  on?: boolean;
+  /** Beacons: the powers it gives (`level`: the steps of its pyramid). */
+  powers?: [primary: string, secondary: string];
   /** Traders: their list, and for villagers their level and how far they are to the next (0-1). */
   offers?: OfferSnapshot[];
   level?: number;

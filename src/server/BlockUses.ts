@@ -8,6 +8,7 @@ import { copyStack, type Hand, type ItemStack } from '../inventory/Inventory';
 import { OPPOSITE, lookOf } from './placement';
 import { discOf } from '../inventory/discs';
 import type { GameServer, ServerPlayer } from './GameServer';
+import { RestUses } from './restUses';
 import { StructureUses } from './structureUses';
 import { Trials } from './trials';
 import { Sculk } from './sculk';
@@ -30,16 +31,20 @@ export class BlockUses {
 
   /** What the blocks of the structures do. */
   readonly more: StructureUses;
+  /** What cakes, bookshelves one can take from, crafters, beacons, cauldrons and lightning rods do. */
+  readonly rest: RestUses;
   readonly trials: Trials;
   readonly sculk: Sculk;
-  constructor(private s: GameServer) { this.more = new StructureUses(s); this.trials = new Trials(s); this.sculk = new Sculk(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
+  constructor(private s: GameServer) { this.more = new StructureUses(s); this.rest = new RestUses(s); this.trials = new Trials(s); this.sculk = new Sculk(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
-  use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {
+  use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand, height = 0.5): boolean | null {
     const id = this.s.world.getBlock(x, y, z), held = p.inventory.selectedStack();
     if (!blockAnswers(id, held?.item ?? null, face)) return null;
     if (id === B.DRAGON_EGG) { this.s.eggLeaps(x, y, z); return true; }
-    if (B.ST_STATE[id]) return this.more.use(p, x, y, z, face);
+    const st = B.ST_STATE[id];
+    if (st?.kind === 'cake' || st?.kind === 'candle_cake' || st?.kind === 'books') return this.rest.use(p, x, y, z, st, across ?? acrossOf(face, 0.5, 0.5), height);
+    if (st) return this.more.use(p, x, y, z, face);
     if (B.SIGN_STATE[id]) return this.sign(p, x, y, z, held);
     const kept = this.s.blockEntities.keptAt(x, y, z);
     if (!kept) return false;
@@ -254,6 +259,7 @@ export class BlockUses {
       const d = k.data;
       if (d.kind === 'sculk') { this.sculk.tick(k); continue; }
       if (d.kind === 'trial' || d.kind === 'vault') { this.trials.tick(k); continue; }
+      if (d.kind === 'crafter' || d.kind === 'beacon') { this.rest.tick(k); continue; }
       if (d.kind === 'jukebox') {
         if (d.disc && this.s.tickCount - k.since >= (discOf(d.disc.item)?.seconds ?? 0) * 20 && k.since >= 0) { k.since = -1; this.s.redstone.gaveOther(k.x, k.y, k.z); }
         continue;

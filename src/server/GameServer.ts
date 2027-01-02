@@ -15,10 +15,10 @@ import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { givesWay, isLoose } from '../world/fluids';
 import { BEET, growCropAt, TORCH } from '../world/crops';
-import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
+import { bedPartnerStep, canSurvive, fullCube, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
-import { Inventory, copyStack, loadedTip, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
+import { BOX_SIZE, Inventory, copyStack, loadStacks, loadedTip, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, tipOf, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { charge, jab, type Charge } from './spears';
@@ -73,6 +73,7 @@ import { headOf, packMoving, type Moving } from '../world/moving';
 import { BlockEntityManager, type Chest } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
+import { BeaconMenu, CrafterMenu } from './restMenus';
 import { AnvilMenu, BrewingMenu, CartographyMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
 import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { recipeById } from '../inventory/recipeBook';
@@ -118,7 +119,7 @@ import { CommandBlocks } from './commands/blocks';
 
 /** Things a player did or that happened to them, for statistics. */
 /** What has a lid, by the name of its sound. */
-type LidKind = 'barrel' | 'shulker_box' | ReturnType<typeof chestVoice>;
+type LidKind = 'barrel' | 'shulker_box' | 'ender_chest' | ReturnType<typeof chestVoice>;
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 
 /** Where someone comes back to life: a bed's head, or a respawn anchor. Without a dimension, the overworld (older saves). */
@@ -153,6 +154,8 @@ export interface ServerPlayer {
   /** Tags commands gave them. */
   tags: Set<string>;
   inventory: Inventory;
+  /** What is in their ender chest, wherever one stands. */
+  ender: { items: (ItemStack | null)[]; version: number; removed: boolean };
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number; /** The same by the clock on the wall (ms). */ startAt?: number } | null;
   /** From how high up they were flung by a charge of wind or struck with a mace: a fall counts only below that. */
@@ -263,18 +266,21 @@ export interface ServerPlayer {
   send: (msg: ServerMessage) => void;
 }
 
+/** What of an ender chest is saved: nothing when there is nothing in it. */
+export const savedEnder = (p: ServerPlayer): (ItemStack | null)[] | undefined => (p.ender.items.some((s) => s) ? p.ender.items.map((s) => (s ? copyStack(s) : null)) : undefined);
+
 /** A new player record with default stats; the transport supplies `send`. */
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; rank?: number; tags?: string[]; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
-  spawnPoint?: SpawnPoint | null; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
+  spawnPoint?: SpawnPoint | null; ender?: (ItemStack | null)[]; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
 }): ServerPlayer {
   const inventory = init.inventory ?? new Inventory(), stats = init.stats ?? new PlayerStats();
   stats.burning = (ticks) => burnTicks(ticks, inventory.armor);
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
-    inventory, stats, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
+    inventory, stats, ender: { items: loadStacks(BOX_SIZE, init.ender), version: 0, removed: false }, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, wingless: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, gateRest: 0, gliding: false, prone: false, glide: { ticks: 0, vx: 0, vz: 0 }, rockets: [], portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, stirred: 0, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
@@ -449,7 +455,7 @@ export class GameServer {
     this.sim.onLightning = (x, y, z) => {
       // vanilla ServerLevel.tickThunder: sometimes a bolt burns nothing and leaves a skeleton horse standing there.
       if (this.mobs.spawning && this.rng.next() < this.localDifficultyAt(x, z) * 0.01) { this.mobs.setTrap(x + 0.5, y, z + 0.5); this.flash(x + 0.5, y, z + 0.5); }
-      else this.lightning(x, y, z);
+      else this.lightning(...this.uses.rest.drawn(x, y, z));
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.sim.caves.host = caveHost(this);
@@ -3641,6 +3647,9 @@ export class GameServer {
       case 'chest': { const c = this.chestParts(x, y, z); if (c) menu = new ChestMenu(o, c, here, none); break; }
       case 'barrel': case 'dispenser': case 'hopper': { const c = this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none); break; }
       case 'shulker': { const c = lidFree(this.world, x, y, z, this.world.getBlock(x, y, z)) && this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none, c.name || 'Shulker Box', true); break; }
+      case 'crafter': { const k = this.blockEntities.keptAt(x, y, z); if (k) menu = new CrafterMenu(o, k as never, here, none, () => B.stOf(this.world.getBlock(x, y, z), 'crafter')?.triggered === true); break; }
+      case 'beacon': { const k = this.blockEntities.keptAt(x, y, z); if (k) menu = new BeaconMenu(o, k as never, here, none); break; }
+      case 'ender_chest': if (!fullCube(this.world.getBlock(x, y + 1, z))) menu = new ChestMenu(o, [p.ender], here, none, 'Ender Chest'); break;
       case 'brewing': { const s = this.blockEntities.standAt(x, y, z); if (s) menu = new BrewingMenu(o, s, here); break; }
       case 'furnace': { const f = this.blockEntities.furnaceAt(x, y, z, true); if (f) menu = new FurnaceMenu(o, f, here); break; }
     }
@@ -3655,13 +3664,23 @@ export class GameServer {
     if (kind === 'command') return this.commandBlocks.show(p, x, y, z);
     this.closeMenu(p, false);
     // vanilla: piglins who see it take it ill when their chests are opened.
-    if (kind === 'chest' || kind === 'barrel' || kind === 'shulker') this.mobs.angerPiglins(this.mobPlayer(p), true);
+    if (kind === 'chest' || kind === 'barrel' || kind === 'shulker' || kind === 'ender_chest') this.mobs.angerPiglins(this.mobPlayer(p), true);
     const valid = () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead;
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
     } else if (kind === 'barrel') {
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.filled(c), 'Barrel'));
       this.lift(p, 'barrel', x + 0.5, y + 0.5, z + 0.5);
+    } else if (kind === 'ender_chest') {
+      // vanilla EnderChestBlock: the same 27 places in all of them, and only whoever opens it sees their own.
+      if (fullCube(this.world.getBlock(x, y + 1, z))) return true;
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [p.ender], valid, () => { p.ender.version++; }, 'Ender Chest'));
+      this.lift(p, 'ender_chest', x + 0.5, y + 0.5, z + 0.5);
+    } else if (kind === 'crafter' || kind === 'beacon') {
+      const k = this.blockEntities.keptAt(x, y, z)!, here = () => this.blockEntities.keptAt(x, y, z) === k && this.nearBlock(p, x, y, z) && !p.stats.dead;
+      const told = () => this.blockEntities.changed(k);
+      this.openMenu(p, kind === 'crafter' ? new CrafterMenu(this.menuOwner(p), k as never, here, told, () => B.stOf(this.world.getBlock(x, y, z), 'crafter')?.triggered === true)
+        : new BeaconMenu(this.menuOwner(p), k as never, here, () => { told(); this.sound('block.beacon.power_select', x + 0.5, y + 0.5, z + 0.5); }));
     } else if (kind === 'shulker') {
       // (With something solid before its lid it stays shut.)
       if (!lidFree(this.world, x, y, z, id)) return true;
@@ -4141,13 +4160,13 @@ export class GameServer {
       return true;
     }
     if (!bypass && B.ANCHOR_CHARGE[this.world.getBlock(x, y, z)] >= 0 && this.inReach(p, x, y, z) && this.useAnchor(p, x, y, z)) return true;
-    if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || this.useCauldron(p, x, y, z))) return true;
+    if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || (this.mayChange(x, y, z) && p.gameMode !== 'spectator' && !p.stats.dead && this.uses.rest.cauldron(p, x, y, z)))) return true;
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
     }
     if (!p.stats.dead && p.gameMode !== 'spectator' && this.inReach(p, x, y, z)) {
-      const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand)) ?? (p.gameMode === 'adventure' ? null : this.uses.work(p, x, y, z, face));
+      const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand, height)) ?? (p.gameMode === 'adventure' ? null : this.uses.work(p, x, y, z, face));
       if (done !== null) return done;
     }
     if (p.gameMode === 'adventure') { this.reject(p, 'placeBlock', 'adventure'); return false; }
@@ -4184,33 +4203,6 @@ export class GameServer {
     this.sound(grew ? 'block.composter.fill_success' : 'block.composter.fill', x + 0.5, y + 0.5, z + 0.5);
     if (B.COMPOST_LEVEL[this.world.getBlock(x, y, z)] >= 7) this.sound('block.composter.ready', x + 0.5, y + 0.5, z + 0.5);
     if (grew) this.fxAt('bonemeal', x + 0.5, y + 0.8, z + 0.5, 8);
-  }
-
-  /** Buckets fill and empty cauldrons (vanilla CauldronInteraction). */
-  private useCauldron(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    const level = B.CAULDRON_LEVEL[this.world.getBlock(x, y, z)], st = p.inventory.selectedStack();
-    if (level < 0 || !st) return false;
-    // A bottle holds a third of it, either way.
-    if ((st.item === 'blockbound:glass_bottle' && level > 0) || (st.item === potionItem('water') && level < 3)) {
-      const out = st.item === 'blockbound:glass_bottle';
-      this.world.setBlock(x, y, z, B.CAULDRONS[level + (out ? -1 : 1)]);
-      if (out) this.fx('fillBottle', x + 0.5, y + 0.5, z + 0.5); else this.sound('item.bottle.empty', x + 0.5, y + 0.5, z + 0.5);
-      this.turnInto(p, out ? potionItem('water') : 'blockbound:glass_bottle');
-      return true;
-    }
-    // vanilla CauldronInteraction.shulkerBoxInteraction: the dye washes off, and what is in the box stays.
-    if (level > 0 && /_shulker_box$/.test(st.item)) {
-      this.world.setBlock(x, y, z, B.CAULDRONS[level - 1]);
-      p.inventory.put(p.inventory.selected, { ...copyStack(st), item: 'blockbound:shulker_box' });
-      this.markInv(p);
-      return true;
-    }
-    const fill = st.item === 'blockbound:water_bucket';
-    if (!fill && !(st.item === 'blockbound:bucket' && level === 3)) return false;
-    this.world.setBlock(x, y, z, B.CAULDRONS[fill ? 3 : 0]);
-    this.fx(fill ? 'emptyWater' : 'fillWater', x + 0.5, y + 0.5, z + 0.5);
-    if (!fill || p.gameMode !== 'creative') this.turnInto(p, fill ? 'blockbound:bucket' : 'blockbound:water_bucket');
-    return true;
   }
 
   /** May this block be changed by using something on it? */
@@ -4683,7 +4675,7 @@ export class GameServer {
       if (!this.gamerules.get('tnt_explodes')) { p.send({ t: 'message', text: 'TNT explosions are disabled' }); this.reject(p, 'placeBlock', 'disabled'); return false; }
       strike(x, y, z); this.detonate(x, y, z, p.id); return spent();
     }
-    if ((B.CAMPFIRE_STATE[clicked]?.lit === false || B.ST_STATE[clicked]?.kind === 'candle') && this.mayChange(x, y, z) && (this.uses.kindle(x, y, z) || this.uses.more.kindle(x, y, z))) { strike(x, y, z); return spent(); }
+    if ((B.CAMPFIRE_STATE[clicked]?.lit === false || /^(candle|candle_cake)$/.test(B.ST_STATE[clicked]?.kind ?? '')) && this.mayChange(x, y, z) && (this.uses.kindle(x, y, z) || this.uses.more.kindle(x, y, z))) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
     if (ty < this.world.minY || ty >= this.world.maxY || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }

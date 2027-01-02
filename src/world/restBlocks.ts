@@ -242,18 +242,18 @@ export function registerRest(reg: CaveRegistrar & { planes: (CrossedPlanes[] | u
   for (const facing of FACINGS) {
     const s = 'ender_chest_side', l = 'ender_chest_lock', body = cell([1, 0, 1, 15, 14, 15]);
     ENDER_CHEST[facing] = put({ kind: 'ender_chest', facing }, turned({
-      ...pick, name: B(facing === 'south' ? 'ender_chest' : `ender_chest_${facing}`), displayName: 'Ender Chest', hardness: 22.5, resistance: 600, lightEmission: 7, facing, creative: facing === 'south', item: B('ender_chest'), drops: B('obsidian'), lightOpacity: 0,
+      ...pick, name: B(facing === 'south' ? 'ender_chest' : `ender_chest_${facing}`), displayName: 'Ender Chest', hardness: 22.5, resistance: 600, lightEmission: 7, facing, menu: 'ender_chest', creative: facing === 'south', item: B('ender_chest'), drops: B('obsidian'), lightOpacity: 0,
       textures: { all: s, top: 'ender_chest_top', bottom: 'ender_chest_top' }, selectionBox: body, collisionBox: body,
     }, TURN[facing], [{ box: [1, 0, 1, 15, 14, 15], tiles: [s, s, 'ender_chest_top', 'ender_chest_top', s, s] }, { box: [7, 7, 15, 9, 11, 16], tiles: [l, l, l, l, l, null], uv: [7, 7, 7, 9, 11, 8] }]));
   }
   turning(ENDER_CHEST);
-  const BEACON = boxed({ name: B('beacon'), displayName: 'Beacon', hardness: 3, lightEmission: 15, lightOpacity: 0, textures: { all: 'glass' } }, [
+  const BEACON = boxed({ name: B('beacon'), displayName: 'Beacon', hardness: 3, menu: 'beacon', lightEmission: 15, lightOpacity: 0, textures: { all: 'glass' } }, [
     { box: [0, 0, 0, 16, 16, 16], tiles: six('glass') }, { box: [2, 0.1, 2, 14, 3, 14], tiles: six('obsidian') }, { box: [3, 3, 3, 13, 14, 13], tiles: six('beacon') },
   ]);
   for (const triggered of [false, true]) for (const crafting of [false, true]) for (const front of Object.keys(ORIENTATIONS) as Orientation[]) {
     const first = front === 'north_up' && !triggered && !crafting, end = crafting ? '_crafting' : triggered ? '_triggered' : '', c = (s: string, e = end) => `crafter_${s}${e}`;
     put({ kind: 'crafter', front, triggered, crafting }, id({
-      name: B(first ? 'crafter' : `crafter_${front}${triggered ? '_triggered' : ''}${crafting ? '_crafting' : ''}`), displayName: 'Crafter', hardness: 1.5, resistance: 3.5, tool: 'pickaxe', creative: first, item: B('crafter'), drops: B('crafter'),
+      name: B(first ? 'crafter' : `crafter_${front}${triggered ? '_triggered' : ''}${crafting ? '_crafting' : ''}`), displayName: 'Crafter', menu: 'crafter', hardness: 1.5, resistance: 3.5, tool: 'pickaxe', creative: first, item: B('crafter'), drops: B('crafter'),
       ...cube({ u: [c('top'), 2], d: 'crafter_bottom', n: c('north', crafting ? '_crafting' : ''), s: c('south', triggered || crafting ? '_triggered' : ''), e: c('side'), w: c('side') }, ORIENTATIONS[front]),
     }));
   }

@@ -34,7 +34,7 @@ export const REACTION = new Uint8Array(BLOCK_COUNT);
 {
   const breaks = /^(\w+_leaves|persistent_\w+|cobweb|melon|(carved_)?pumpkin|jack_o_lantern)|_skull|shulker_box|^dragon_egg|(?<!piston)_head(_|$)|^turtle_egg|^tripwire/;
   // (Those that keep something of their own beside the world stay: vanilla moves no block entity.)
-  const stays = /^(obsidian|crying_obsidian|respawn_anchor|lodestone|spawner|jukebox|beehive|bee_nest|lectern)|^((chipped|damaged)_)?anvil|^grindstone|^(\w+_)?campfire|_shelf(_|$)|^daylight_detector|^enchanting_table|^brewing_stand|_banner|_sign/;
+  const stays = /^(obsidian|crying_obsidian|respawn_anchor|lodestone|spawner|jukebox|beehive|bee_nest|lectern)|^((chipped|damaged)_)?anvil|^grindstone|^(\w+_)?campfire|_shelf(_|$)|^daylight_detector|^enchanting_table|^brewing_stand|^chiseled_bookshelf|_banner|_sign/;
   for (const b of BLOCKS) {
     const name = b.name.slice(11), rs = RS_STATE[b.id];
     const kept = !!b.menu && !/^(crafting|loom|smithing|stonecutter|shulker)$/.test(b.menu);

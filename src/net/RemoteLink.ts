@@ -378,7 +378,7 @@ export class RemoteLink implements FrameSink {
     if (!t || !k || k !== this.faced?.k) { this.faced = t && k ? { k, ticks: 0 } : null; return; }
     if (++this.faced.ticks % 60 !== 2 || this.game!.mode() === 'spectator') return; // (and every three seconds from then on)
     const s = screenOf(this.game!.world, t.x, t.y, t.z);
-    if (s && (s.menu.kind === 'chest' || s.menu.kind === 'furnace' || s.menu.kind === 'brewing')) this.out.push({ t: 'peek', x: t.x, y: t.y, z: t.z });
+    if (s && (s.menu.kind === 'chest' || s.menu.kind === 'crafter' || s.menu.kind === 'beacon' || s.menu.kind === 'furnace' || s.menu.kind === 'brewing')) this.out.push({ t: 'peek', x: t.x, y: t.y, z: t.z });
   }
   private faced: { k: string; ticks: number } | null = null;
 

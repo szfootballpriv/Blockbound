@@ -23,6 +23,7 @@ import { BookPreview } from './BookPreview';
 import { RecipeBook, type Ghost } from './RecipeBook';
 import type { BindId } from '../input/bindings';
 import { chartPanel, renderChart, loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
+import { BeaconChoice, beaconPanel, crafterPanel, renderCrafter } from './restPanels';
 
 export interface InventoryActions {
   /** The recipe book: a recipe to lay out in the grid, and whether it is open and shows only what can be made. */
@@ -207,6 +208,8 @@ export class InventoryScreen {
   }
   private wasNarrow = false;
 
+  private beacon: BeaconChoice | null = null;
+
   private layoutKey(): string {
     const k = this.menu?.kind ?? 'inventory';
     if (k === 'chest') return `chest${this.menu!.slots.length}`;
@@ -297,6 +300,8 @@ export class InventoryScreen {
     else if (L === 'brewing') top = brewingPanel();
     else if (L === 'smithing') top = smithingPanel();
     else if (L === 'loom') top = loomPanel();
+    else if (L === 'crafter') top = crafterPanel();
+    else if (L === 'beacon') top = beaconPanel();
     else if (L === 'cartography') top = chartPanel();
     else if (L === 'anvil') { top = anvilPanel(); this.onAnvil = '-'; }
     else if (L.startsWith('merchant')) {
@@ -343,6 +348,7 @@ export class InventoryScreen {
     }
     if (creative || L === 'inventory') this.root.appendChild(this.effects.root);
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());
+    this.beacon = L === 'beacon' ? new BeaconChoice(this.root, { button: (i) => this.actions.button(i), close: () => this.actions.close(), tip: (t) => { if (t) this.showTip(t); else this.tooltip.classList.add('hidden'); } }) : null;
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
       search.addEventListener('input', () => { this.search = search.value.toLowerCase(); if (this.search) this.page = 'all'; this.renderPalette(); });
@@ -646,6 +652,8 @@ export class InventoryScreen {
     if (m?.kind === 'anvil') this.onAnvil = renderAnvil(this.root, m, this.onAnvil, this.mode === 'creative');
     if (m?.kind === 'brewing') renderBrewing(this.root, m);
     if (m?.kind === 'smithing') renderSmithing(this.root, m);
+    if (m?.kind === 'crafter') renderCrafter(this.root, m);
+    if (m?.kind === 'beacon') this.beacon?.update(m);
     if (m?.kind === 'furnace') {
       const flame = this.root.querySelector<HTMLElement>('[data-flame]');
       const arrow = this.root.querySelector<HTMLElement>('[data-arrow]');

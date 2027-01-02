@@ -29,7 +29,7 @@ import type { Waypoint } from './waypoints';
 import { MapSheets } from '../engine/MapSheets';
 import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
-import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
+import { GameServer, createServerPlayer, savedEnder, type ServerPlayer } from '../server/GameServer';
 import { Haunts } from '../server/mobs/haunts';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
@@ -885,7 +885,7 @@ export class Game {
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
-      spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
+      spawnPoint: saved?.spawnPoint ?? null, ender: saved?.ender, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
       rank: this.cheats ? 4 : 0, tags: saved?.tags,
     });
     const { server } = dims.main;
@@ -2083,7 +2083,7 @@ export class Game {
           x: at.x, y: at.y, z: at.z, dimension: this.serverPlayer.dimension, portalWait: this.serverPlayer.portal.wait || undefined, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
-          spawnPoint: this.serverPlayer.spawnPoint, shoulders: this.serverPlayer.shoulders,
+          spawnPoint: this.serverPlayer.spawnPoint, ender: savedEnder(this.serverPlayer), shoulders: this.serverPlayer.shoulders,
           gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
           tags: this.serverPlayer.tags.size ? [...this.serverPlayer.tags] : undefined,
           waypoints: main.waypoints.savePlayer(this.playerId),

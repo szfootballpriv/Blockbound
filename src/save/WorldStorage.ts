@@ -7,7 +7,7 @@ import type { SavedMob } from '../server/mobs/Mob';
 import type { TimeState, WeatherState } from '../server/WorldSim';
 import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
-import type { InventorySnapshot } from '../inventory/Inventory';
+import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import type { Difficulty, GameMode } from '../game/protocol';
 import type { SavedStats } from '../server/PlayerStats';
 
@@ -67,6 +67,8 @@ export interface PlayerData {
   pitch: number;
   flying: boolean;
   inventory: InventorySnapshot;
+  /** What is in their ender chest, 27 places (missing: nothing). */
+  ender?: (ItemStack | null)[];
   /** Health, food, air, fire (missing in Stage 1-2 saves: full health). */
   stats?: SavedStats;
   /** The dimension it is in (missing in saves from before there were others: the overworld). */
